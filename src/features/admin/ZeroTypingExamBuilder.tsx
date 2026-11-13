@@ -70,6 +70,13 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
         .single();
 
       if (!error && data) {
+        await supabase.from('lesson_items').insert({
+          lesson_id: selectedLessonId,
+          title: data.title,
+          item_type: examType,
+          exam_id: data.id,
+          sort_order: examType === 'quiz' ? 3 : 4,
+        });
         setExams((prev) => [data, ...prev]);
         onSelectExam(data);
         setTitle('');

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 540" style="direction: rtl; font-family: 'Cairo', 'Tajawal', 'Segoe UI', Arial, sans-serif;">
+  <rect width="800" height="540" rx="24" fill="#f8fafc" stroke="#0f766e" stroke-width="3"/>
+  <rect x="24" y="20" width="752" height="46" rx="12" fill="#0f766e"/>
+  <text x="756" y="49" fill="#ffffff" font-size="18" font-weight="700" text-anchor="start">سؤال أحياء (3) — فقرات العمود الفقري والضلوع</text>
+
+  <!-- Diagram Box: Spine Regions -->
+  <rect x="24" y="80" width="290" height="190" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+  <text x="169" y="106" fill="#0f766e" font-size="14" font-weight="700" text-anchor="middle">تقسيم فقرات العمود الفقري</text>
+  <rect x="54" y="120" width="230" height="28" rx="6" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="169" y="139" fill="#1e40af" font-size="12" font-weight="700" text-anchor="middle">العنقية: 7 فقرات (1 إلى 7)</text>
+  <rect x="54" y="156" width="230" height="32" rx="6" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+  <text x="169" y="177" fill="#166534" font-size="12" font-weight="700" text-anchor="middle">الظهرية: 12 فقرة (8 إلى 19)</text>
+  <rect x="54" y="196" width="230" height="28" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="1.5"/>
+  <text x="169" y="215" fill="#92400e" font-size="12" font-weight="700" text-anchor="middle">القطنية: 5 فقرات (20 إلى 24)</text>
+  <text x="169" y="252" fill="#475569" font-size="11" font-weight="700" text-anchor="middle">الزوجان 11 و 12 ضلوع عائمة</text>
+
+  <!-- Question Stem -->
+  <rect x="330" y="80" width="446" height="190" rx="16" fill="#ffffff" stroke="#99f6e4" stroke-width="2"/>
+  <text x="756" y="122" fill="#0f172a" font-size="19" font-weight="700" text-anchor="start">ما رقم الفقرة المنصّفة لعنق الإنسان،</text>
+  <text x="756" y="158" fill="#0f172a" font-size="19" font-weight="700" text-anchor="start">وما رقم الفقرة المتصلة بالضلع العائم</text>
+  <text x="756" y="194" fill="#0f766e" font-size="19" font-weight="700" text-anchor="start">الثاني في القفص الصدري؟</text>
+
+  <!-- Options -->
+  <g transform="translate(24, 290)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#0f766e"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">أ</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">الفقرة 4 العنقية والفقرة 19 الظهرية</text>
+  </g>
+  <g transform="translate(24, 350)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#0f766e"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">ب</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">الفقرة 3 العنقية والفقرة 18 الظهرية</text>
+  </g>
+  <g transform="translate(24, 410)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#0f766e"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">ج</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">الفقرة 4 العنقية والفقرة 17 القطنية</text>
+  </g>
+  <g transform="translate(24, 470)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#0f766e"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">د</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">الفقرة 5 العنقية والفقرة 12 الظهرية</text>
+  </g>
+</svg>

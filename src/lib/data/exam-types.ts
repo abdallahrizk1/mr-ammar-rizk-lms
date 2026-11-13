@@ -3,9 +3,11 @@ export interface ExamQuestion {
   questionNumber: number;
   questionText: string;
   diagramTitle?: string;
+  imageUrl?: string | null;
+  points?: number;
   choices: [string, string, string, string];
-  correctChoiceIndex: number;
-  explanation: string;
+  correctChoiceIndex?: number;
+  explanation?: string;
 }
 
 export interface ExamResultSummary {
@@ -29,10 +31,14 @@ export interface StudentMistakeItem {
   questionId: string;
   questionText: string;
   diagramTitle?: string;
+  imageUrl?: string | null;
   choices: [string, string, string, string];
   studentChoiceIndex: number;
-  correctChoiceIndex: number;
-  explanation: string;
+  studentOption?: string | null;
+  correctChoiceIndex?: number | null;
+  correctOption?: string | null;
+  canRevealCorrect?: boolean;
+  explanation?: string;
 }
 
 export interface WatchHistoryItem {

@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Award, CheckCircle2, XCircle, AlertCircle, ArrowLeft, RotateCcw } from 'lucide-react';
+import { Award, CheckCircle2, XCircle, AlertCircle, ArrowLeft, RotateCcw, Eye } from 'lucide-react';
 import { ExamSubmissionResult } from './exams-types';
 
 interface ExamResultModalProps {
@@ -11,6 +11,7 @@ interface ExamResultModalProps {
   result: ExamSubmissionResult;
   wrongCount: number;
   onRetake: () => void;
+  onViewAnswers?: () => void;
 }
 
 export function ExamResultModal({
@@ -19,6 +20,7 @@ export function ExamResultModal({
   result,
   wrongCount,
   onRetake,
+  onViewAnswers,
 }: ExamResultModalProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-4" dir="rtl">
@@ -86,9 +88,20 @@ export function ExamResultModal({
             prefetch={false}
             className="flex-1 w-full flex items-center justify-center gap-1.5 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 py-2.5 text-xs font-bold text-white shadow-sm transition active:scale-95"
           >
-            <span>العودة لصفحة الكورس</span>
+            <span>العودة للكورس</span>
             <ArrowLeft className="h-4 w-4" />
           </Link>
+
+          {onViewAnswers && (
+            <button
+              type="button"
+              onClick={onViewAnswers}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-3.5 py-2.5 text-xs font-bold shadow-sm transition active:scale-95"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              <span>عرض الإجابات</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -96,7 +109,7 @@ export function ExamResultModal({
             className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 dark:border-teal-500/30 px-3.5 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#071719] transition active:scale-95"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span>إعادة المحاولة</span>
+            <span>إعادة</span>
           </button>
         </div>
       </div>

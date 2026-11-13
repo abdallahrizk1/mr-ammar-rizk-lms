@@ -81,8 +81,9 @@ export default function CourseDetailPage({ params }: PageProps) {
       const rawModules = Array.isArray(treeRes.data) ? mapTreeDataToModules(treeRes.data) : [];
       return { course: cItem, rawModules };
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: 30 * 1000,
     gcTime: 10 * 60 * 1000,
+    refetchOnMount: 'always',
     refetchOnWindowFocus: false,
   });
 
@@ -95,12 +96,14 @@ export default function CourseDetailPage({ params }: PageProps) {
       const dynamicLectures: LectureMaterials[] = [];
       for (let i = 0; i < mod.lectures.length; i++) {
         const orig = mod.lectures[i];
-        const subQ = submissions[orig.quiz.id];
-        const subHw = submissions[orig.homework.id];
-        const isQuizPassed = subQ ? subQ.isPassed : orig.quiz.isPassed;
-        const isHwSubmitted = subHw ? true : orig.homework.isSubmitted;
+        const subQ = orig.quiz.id ? submissions[orig.quiz.id] : undefined;
+        const subHw = orig.homework.id ? submissions[orig.homework.id] : undefined;
+        const isQuizPassed = orig.quiz.isPassed || !!subQ?.isPassed;
+        const isHwSubmitted = orig.homework.isSubmitted || !!subHw;
         const prev = dynamicLectures[i - 1];
-        const isUnlocked = i === 0 || !!(prev && prev.quiz.isPassed && prev.homework.isSubmitted);
+        const prevQuizDone = prev ? (!prev.quiz.id || prev.quiz.isPassed) : false;
+        const prevHwDone = prev ? (!prev.homework.id || prev.homework.isSubmitted) : false;
+        const isUnlocked = orig.isUnlocked || i === 0 || !!(prev && prevQuizDone && prevHwDone);
         dynamicLectures.push({
           ...orig,
           isUnlocked,

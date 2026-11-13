@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 540" style="direction: rtl; font-family: 'Cairo', 'Tajawal', 'Segoe UI', Arial, sans-serif;">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#fefce8"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="540" rx="24" fill="url(#bg2)" stroke="#0f766e" stroke-width="3"/>
+  <rect x="24" y="20" width="752" height="46" rx="12" fill="#0f766e"/>
+  <text x="756" y="49" fill="#ffffff" font-size="18" font-weight="700" text-anchor="start">سؤال أحياء (2) — الدعامة التركيبية في الأنسجة النباتية</text>
+
+  <!-- Diagram Box: Plant Epidermis Cuticle -->
+  <rect x="24" y="80" width="290" height="190" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+  <text x="169" y="106" fill="#0f766e" font-size="14" font-weight="700" text-anchor="middle">قطاع في بشرة ورقة نباتية</text>
+  <!-- Cuticle waxy top layer -->
+  <rect x="44" y="122" width="250" height="18" rx="6" fill="#facc15" stroke="#ca8a04" stroke-width="2"/>
+  <text x="169" y="135" fill="#713f12" font-size="11" font-weight="700" text-anchor="middle">طبقة شمعية خارجية غير منفذة للماء</text>
+  <!-- Epidermal cells -->
+  <rect x="44" y="144" width="60" height="54" rx="6" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <rect x="108" y="144" width="60" height="54" rx="6" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <rect x="172" y="144" width="60" height="54" rx="6" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <rect x="236" y="144" width="58" height="54" rx="6" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="169" y="176" fill="#166534" font-size="13" font-weight="700" text-anchor="middle">خلايا البشرة</text>
+  <!-- Collenchyma layer -->
+  <rect x="44" y="206" width="250" height="36" rx="8" fill="#bae6fd" stroke="#0284c7" stroke-width="2"/>
+  <text x="169" y="229" fill="#0369a1" font-size="12" font-weight="700" text-anchor="middle">خلايا كولنشيمية مرنة</text>
+
+  <!-- Question Stem -->
+  <rect x="330" y="80" width="446" height="190" rx="16" fill="#ffffff" stroke="#99f6e4" stroke-width="2"/>
+  <text x="756" y="122" fill="#0f172a" font-size="19" font-weight="700" text-anchor="start">أي المواد التالية يرسّبها النبات على</text>
+  <text x="756" y="156" fill="#0f172a" font-size="19" font-weight="700" text-anchor="start">السطح الخارجي لخلايا البشرة لتقليل</text>
+  <text x="756" y="190" fill="#0f172a" font-size="19" font-weight="700" text-anchor="start">فقد الماء بالنتح وإكسابها دعامة</text>
+  <text x="756" y="224" fill="#0f766e" font-size="19" font-weight="700" text-anchor="start">تركيبية وفسيولوجية معاً؟</text>
+
+  <!-- Options -->
+  <g transform="translate(24, 290)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#0f766e"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">أ</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">اللجنين في أوعية الخشب</text>
+  </g>
+  <g transform="translate(24, 350)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#0f766e"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">ب</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">السيوبرين في الخلايا الفلينية</text>
+  </g>
+  <g transform="translate(24, 410)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#0f766e"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">ج</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">الكيوتين على السطح الخارجي للبشرة</text>
+  </g>
+  <g transform="translate(24, 470)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#0f766e"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">د</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">السليلوز في الخشب فقط</text>
+  </g>
+</svg>

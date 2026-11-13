@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, use } from 'react';
 import Link from 'next/link';
-import { ArrowRight, ChevronRight, ChevronLeft, CheckSquare, AlertTriangle, AlertCircle } from 'lucide-react';
+import { ArrowRight, ChevronRight, ChevronLeft, CheckSquare, AlertCircle } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ExamTimer } from '@/features/exams/ExamTimer';
 import { QuestionCard } from '@/features/exams/QuestionCard';
 import { QuestionNavigator } from '@/features/exams/QuestionNavigator';
@@ -11,65 +12,64 @@ import { UnansweredWarningModal } from '@/features/exams/UnansweredWarningModal'
 import { ExamSubmissionResult } from '@/features/exams/exams-types';
 import { ExamQuestion } from '@/lib/data/exam-types';
 import { createClient } from '@/lib/supabase/client';
-import { recordExamSubmission, removeMistakeByQuestionId } from '@/lib/utils/student-storage';
+// Note: removeMistakeByQuestionId handled server-authoritatively via submit_exam_attempt
+import { AnswerReviewModal } from '@/features/account/AnswerReviewModal';
 
 interface PageProps {
-  params: { courseId: string; examId: string } | Promise<{ courseId: string; examId: string }>;
-  searchParams?: { type?: string } | Promise<{ type?: string }>;
+  params: any;
+  searchParams?: any;
 }
 
 export default function InteractiveExamPage({ params, searchParams }: PageProps) {
-  const resolvedParams: any = params && typeof (params as any)?.then === 'function' ? use(params as any) : params || {};
-  const resolvedSearchParams: any = searchParams && typeof (searchParams as any)?.then === 'function' ? use(searchParams as any) : searchParams || {};
-  const { courseId, examId } = resolvedParams;
-  const isHomework = resolvedSearchParams?.type === 'homework';
+  const { courseId, examId } = ((params && typeof (params as any)?.then === 'function' ? use(params as any) : params) || {}) as any;
+  const { type } = ((searchParams && typeof (searchParams as any)?.then === 'function' ? use(searchParams as any) : searchParams) || {}) as any;
+  const isHomework = type === 'homework';
   const examTitle = isHomework ? 'واجب المحاضرة التطبيقي' : 'كويز المحاضرة التفاعلي';
-  const storageKey = `lms_exam_draft_${examId}`;
+
+  const queryClient = useQueryClient();
   const [attemptId, setAttemptId] = useState<string | null>(null);
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
   const [remainingSeconds, setRemainingSeconds] = useState(20 * 60);
+  const [serverTitle, setServerTitle] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
-
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [flagged, setFlagged] = useState<Record<string, boolean>>({});
   const [submissionResult, setSubmissionResult] = useState<ExamSubmissionResult | null>(null);
   const [wrongCount, setWrongCount] = useState(0);
-  const [unansweredWarningCount, setUnansweredWarningCount] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showReviewModal, setShowReviewModal] = useState(false);
+  const [warningCounts, setWarningCounts] = useState<{ unanswered: number; flagged: number } | null>(null);
+
+  const storageKey = attemptId ? `lms_exam_answers_${attemptId}` : `lms_exam_draft_${examId}`;
 
   useEffect(() => {
     const initExam = async () => {
       setIsLoading(true);
       if (!examId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(examId)) {
-        setErrorMessage('معرّف الامتحان غير صحيح');
-        setIsLoading(false);
-        return;
+        setErrorMessage('معرّف الامتحان غير صحيح'); setIsLoading(false); return;
       }
       try {
         const supabase = createClient();
         const { data, error } = await supabase.rpc('start_or_resume_exam', { p_exam_id: examId });
-
         if (error || !data) {
-          setErrorMessage(error?.message || 'تعذر بدء الامتحان، يرجى التأكد من فتح المحاضرة');
-          setIsLoading(false);
-          return;
+          setErrorMessage(error?.message || 'تعذر بدء الامتحان، يرجى التأكد من فتح المحاضرة'); setIsLoading(false); return;
         }
-
         setAttemptId(data.attempt_id);
         if (data.remaining_seconds) setRemainingSeconds(data.remaining_seconds);
+        if (data.exam_title) setServerTitle(data.exam_title);
 
         if (Array.isArray(data.questions) && data.questions.length > 0) {
-          const mapped: ExamQuestion[] = data.questions.map((q: any, idx: number) => ({
+          setQuestions(data.questions.map((q: any, idx: number) => ({
             id: q.id,
             questionNumber: idx + 1,
             questionText: q.question_text || 'انظر السؤال وحدد الإجابة الصحيحة:',
+            imageUrl: q.image_url,
+            points: q.points || 1,
             diagramTitle: q.image_url ? 'رسم السؤال والاختيارات' : undefined,
             choices: ['( أ )', '( ب )', '( ج )', '( د )'],
-            correctChoiceIndex: 0,
-          }));
-          setQuestions(mapped);
+          })));
         } else {
           setErrorMessage('لم يتم إضافة أسئلة لهذا الامتحان بعد');
         }
@@ -78,7 +78,6 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
       }
       setIsLoading(false);
     };
-
     if (examId) initExam();
   }, [examId]);
 
@@ -93,59 +92,61 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
     } catch {}
   }, [storageKey]);
 
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (!submissionResult && Object.keys(answers).length > 0) {
+        e.preventDefault(); e.returnValue = '';
+      }
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [submissionResult, answers]);
+
   const handleSelectChoice = (choiceIndex: number) => {
     const q = questions[currentIndex];
     if (!q) return;
     const updated = { ...answers, [q.id]: choiceIndex };
     setAnswers(updated);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify({ answers: updated, flagged }));
-    } catch {}
+    try { localStorage.setItem(storageKey, JSON.stringify({ answers: updated, flagged })); } catch {}
   };
 
   const handleToggleFlag = (questionId: string) => {
     const updated = { ...flagged, [questionId]: !flagged[questionId] };
     setFlagged(updated);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify({ answers, flagged: updated }));
-    } catch {}
+    try { localStorage.setItem(storageKey, JSON.stringify({ answers, flagged: updated })); } catch {}
   };
 
   const executeFinalSubmit = async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || !attemptId) return;
     setIsSubmitting(true);
-    setUnansweredWarningCount(null);
-    const optionLetters = ['a', 'b', 'c', 'd'];
-    const mappedAnswers: Record<string, string> = {};
-    Object.entries(answers).forEach(([qId, idx]) => { mappedAnswers[qId] = optionLetters[idx] || 'a'; });
-
-    let score = 0, pct = 0, passed = false, correct = 0;
-    const solved = Object.keys(answers).length;
+    setWarningCounts(null);
+    const optionLetters = ['a', 'b', 'c', 'd'] as const;
+    const formattedAnswersPayload = Object.entries(answers).map(([question_id, idx]) => ({
+      question_id,
+      selected_option: optionLetters[idx] ?? null,
+    }));
 
     try {
-      if (attemptId) {
-        try {
-          const supabase = createClient();
-          const { data } = await supabase.rpc('submit_exam_attempt', { p_attempt_id: attemptId, p_answers: mappedAnswers });
-          await supabase.rpc('review_submitted_attempt', { p_attempt_id: attemptId });
-          score = Number(data?.score) || 0;
-          pct = Number(data?.score_percentage) || 0;
-          passed = !!data?.passed;
-          correct = Number(data?.correct_answers_count) || 0;
-        } catch {}
-      } else {
-        correct = questions.filter((q) => answers[q.id] === q.correctChoiceIndex).length;
-        score = correct;
-        pct = Math.round((correct / (questions.length || 1)) * 100);
-        passed = pct >= 50;
+      const supabase = createClient();
+      const { data, error } = await supabase.rpc('submit_exam_attempt', {
+        p_attempt_id: attemptId,
+        p_answers: formattedAnswersPayload,
+      });
+
+      if (error || !data) {
+        setErrorMessage(error?.message || 'تعذر تسليم الامتحان'); return;
       }
 
-      const result: ExamSubmissionResult = { totalQuestions: questions.length, solvedCount: solved, correctCount: correct, score, percentage: pct, isPassed: passed };
-      recordExamSubmission({ examId, courseId, isHomework, score, total: questions.length, percentage: pct, isPassed: passed, examTitle, submittedAt: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) });
-      questions.forEach((q) => { if (answers[q.id] === q.correctChoiceIndex) removeMistakeByQuestionId(q.id, isHomework ? 'homework' : 'quiz'); });
+      const score = Number(data.score) || 0, pct = Number(data.score_percentage) || 0;
+      const passed = !!data.passed, correct = Number(data.correct_answers_count) || 0;
+      const solved = Number(data.solved_questions) || Object.keys(answers).length;
+      try {
+        await Promise.all([queryClient.invalidateQueries({ queryKey: ['course-detail-tree', courseId] }), queryClient.invalidateQueries({ queryKey: ['student-dashboard'] })]);
+      } catch {}
+
       setWrongCount(questions.length - correct);
-      setSubmissionResult(result);
-      try { localStorage.removeItem(storageKey); } catch {}
+      setSubmissionResult({ attemptId, totalQuestions: questions.length, solvedCount: solved, correctCount: correct, score, percentage: pct, isPassed: passed });
+      try { localStorage.removeItem(storageKey); localStorage.removeItem(`lms_exam_draft_${examId}`); } catch {}
     } finally {
       setIsSubmitting(false);
     }
@@ -153,8 +154,9 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
 
   const handleRequestSubmit = () => {
     const unansweredCount = questions.length - Object.keys(answers).length;
-    if (unansweredCount > 0) {
-      setUnansweredWarningCount(unansweredCount);
+    const flaggedCount = Object.values(flagged).filter(Boolean).length;
+    if (unansweredCount > 0 || flaggedCount > 0) {
+      setWarningCounts({ unanswered: unansweredCount, flagged: flaggedCount });
       return;
     }
     executeFinalSubmit();
@@ -189,7 +191,7 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
             <ArrowRight className="h-4 w-4" />
           </Link>
           <div>
-            <h1 className="text-xs sm:text-sm font-black text-slate-900 dark:text-emerald-300">{examTitle}</h1>
+            <h1 className="text-xs sm:text-sm font-black text-slate-900 dark:text-emerald-300">{serverTitle || examTitle}</h1>
             <span className="text-[11px] text-slate-400">السؤال {currentIndex + 1} من {questions.length} • حفظ لحظي للإجابات</span>
           </div>
         </div>
@@ -225,12 +227,14 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
         </div>
       </div>
 
-      {unansweredWarningCount !== null && (
-        <UnansweredWarningModal unansweredCount={unansweredWarningCount} onCancel={() => setUnansweredWarningCount(null)} onConfirm={executeFinalSubmit} />
+      {warningCounts && (
+        <UnansweredWarningModal unansweredCount={warningCounts.unanswered} flaggedCount={warningCounts.flagged} onCancel={() => setWarningCounts(null)} onConfirm={executeFinalSubmit} />
       )}
-
       {submissionResult && (
-        <ExamResultModal courseId={courseId} examTitle={examTitle} result={submissionResult} wrongCount={wrongCount} onRetake={() => { setAnswers({}); setFlagged({}); setSubmissionResult(null); setCurrentIndex(0); }} />
+        <ExamResultModal courseId={courseId} examTitle={examTitle} result={submissionResult} wrongCount={wrongCount} onRetake={() => { setAnswers({}); setFlagged({}); setSubmissionResult(null); setCurrentIndex(0); }} onViewAnswers={() => setShowReviewModal(true)} />
+      )}
+      {showReviewModal && attemptId && (
+        <AnswerReviewModal attemptId={attemptId} examName={examTitle} onClose={() => setShowReviewModal(false)} />
       )}
     </div>
   );

@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import { AlertCircle, Zap, CheckCircle2, Eye, ArrowRight, SlidersHorizontal } from 'lucide-react';
+import { AlertCircle, Zap, CheckCircle2, Eye, ArrowRight, SlidersHorizontal, Lock } from 'lucide-react';
 import { StudentMistakeItem } from '@/lib/data/exam-types';
 import { removeMistakesByIds } from '@/lib/utils/student-storage';
 import { PaginationControls } from '@/components/ui/PaginationControls';
+import { ImageLightboxModal } from '@/components/ui/ImageLightboxModal';
 import { MistakeQuizModal } from './MistakeQuizModal';
 
 interface MistakesBankTabProps {
@@ -15,6 +16,14 @@ interface MistakesBankTabProps {
 const CHOICE_LETTERS = ['( أ )', '( ب )', '( ج )', '( د )'];
 const PAGE_SIZE = 10;
 
+const formatChoice = (idx?: number | null, choices?: string[]) => {
+  if (idx === undefined || idx === null || idx < 0 || idx >= 4) return '—';
+  const letter = CHOICE_LETTERS[idx];
+  const raw = choices?.[idx] || '';
+  const cleaned = raw.replace(/^(\s*(\(\s*[أ-يa-dA-D]\s*\)|[أ-يa-dA-D][\.\-\:\)]|\([A-D]\))\s*)+/gi, '').trim();
+  return cleaned.length > 0 ? `${letter} ${cleaned}` : letter;
+};
+
 export function MistakesBankTab({ mistakes, onMistakesUpdated }: MistakesBankTabProps) {
   const [subTab, setSubTab] = useState<'quiz' | 'homework'>('quiz');
   const [viewMode, setViewMode] = useState<'summary' | 'browse'>('summary');
@@ -22,6 +31,7 @@ export function MistakesBankTab({ mistakes, onMistakesUpdated }: MistakesBankTab
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [examQuestions, setExamQuestions] = useState<StudentMistakeItem[] | null>(null);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   const quizMistakes = mistakes.filter((m) => m.category === 'quiz');
   const homeworkMistakes = mistakes.filter((m) => m.category === 'homework');
@@ -41,7 +51,8 @@ export function MistakesBankTab({ mistakes, onMistakesUpdated }: MistakesBankTab
   };
 
   const handleMistakesSolved = (solvedIds: string[]) => {
-    const updated = removeMistakesByIds(solvedIds);
+    const updated = mistakes.filter((m) => !solvedIds.includes(m.id) && !solvedIds.includes(m.questionId));
+    removeMistakesByIds(solvedIds);
     if (onMistakesUpdated) onMistakesUpdated(updated);
     setSuccessBanner(`أحسنت! تم تصحيح وحذف ${solvedIds.length} ${solvedIds.length === 1 ? 'سؤال' : 'أسئلة'} بنجاح من بنك غلطاتك 👏`);
     setTimeout(() => setSuccessBanner(null), 5000);
@@ -111,24 +122,20 @@ export function MistakesBankTab({ mistakes, onMistakesUpdated }: MistakesBankTab
                 {Array.from(new Set([1, 2, 3, 5, 10, filtered.length]))
                   .filter((n) => n >= 1 && n <= filtered.length)
                   .sort((a, b) => a - b)
-                  .map((num) => {
-                    const isAll = num === filtered.length;
-                    const isSelected = effectiveCount === num;
-                    return (
-                      <button
-                        key={num}
-                        type="button"
-                        onClick={() => setDesiredCount(num)}
-                        className={`rounded-xl px-3.5 py-2 text-xs font-black transition active:scale-95 ${
-                          isSelected
-                            ? 'bg-amber-500 text-white shadow-sm'
-                            : 'bg-white dark:bg-[#091D20] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-teal-500/25 hover:bg-slate-100'
-                        }`}
-                      >
-                        {isAll ? `امتحان عليها كلها (${num} أسئلة)` : `${num} ${num === 1 ? 'سؤال' : 'أسئلة'}`}
-                      </button>
-                    );
-                  })}
+                  .map((num) => (
+                    <button
+                      key={num}
+                      type="button"
+                      onClick={() => setDesiredCount(num)}
+                      className={`rounded-xl px-3.5 py-2 text-xs font-black transition active:scale-95 ${
+                        effectiveCount === num
+                          ? 'bg-amber-500 text-white shadow-sm'
+                          : 'bg-white dark:bg-[#091D20] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-teal-500/25 hover:bg-slate-100'
+                      }`}
+                    >
+                      {num === filtered.length ? `امتحان عليها كلها (${num} أسئلة)` : `${num} ${num === 1 ? 'سؤال' : 'أسئلة'}`}
+                    </button>
+                  ))}
 
                 <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-teal-500/25 bg-white dark:bg-[#091D20] px-2.5 py-1">
                   <span className="text-[11px] font-bold text-slate-500 dark:text-teal-300/70">عدد مخصص:</span>
@@ -178,22 +185,31 @@ export function MistakesBankTab({ mistakes, onMistakesUpdated }: MistakesBankTab
                   </button>
                 </div>
 
-                {item.diagramTitle && (
+                {item.imageUrl ? (
+                  <div className="rounded-xl border border-bio-teal/20 bg-bio-teal/5 p-2 text-center dark:border-teal-500/20 dark:bg-[#091D20]">
+                    <span className="text-xs font-bold text-bio-teal dark:text-emerald-300 block mb-1">📷 صورة السؤال: {item.diagramTitle || ''}</span>
+                    <img src={item.imageUrl} alt={item.questionText} className="max-h-60 w-auto mx-auto rounded-lg object-contain cursor-zoom-in" onClick={() => setLightboxUrl(item.imageUrl!)} />
+                  </div>
+                ) : item.diagramTitle ? (
                   <div className="rounded-xl border border-bio-teal/20 bg-bio-teal/5 p-2.5 text-center dark:border-teal-500/20 dark:bg-[#091D20]">
                     <span className="text-xs font-bold text-bio-teal dark:text-emerald-300 block">📷 صورة السؤال: {item.diagramTitle}</span>
                   </div>
-                )}
+                ) : null}
 
                 <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-relaxed">{item.questionText}</p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   <div className="rounded-xl border border-rose-300 bg-rose-50 dark:border-rose-900/60 dark:bg-rose-950/30 p-2.5 text-rose-900 dark:text-rose-200">
                     <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 block mb-0.5">❌ إجابتك الخاطئة السابقة:</span>
-                    <span className="font-bold">{CHOICE_LETTERS[item.studentChoiceIndex]} {item.choices[item.studentChoiceIndex]}</span>
+                    <span className="font-bold">{formatChoice(item.studentChoiceIndex, item.choices)}</span>
                   </div>
                   <div className="rounded-xl border border-emerald-300 bg-emerald-50 dark:border-emerald-900/60 dark:bg-emerald-950/30 p-2.5 text-emerald-900 dark:text-emerald-200">
                     <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 block mb-0.5">✅ الإجابة الصحيحة المعتمدة:</span>
-                    <span className="font-bold">{CHOICE_LETTERS[item.correctChoiceIndex]} {item.choices[item.correctChoiceIndex]}</span>
+                    {item.canRevealCorrect && item.correctChoiceIndex !== null && item.correctChoiceIndex !== undefined ? (
+                      <span className="font-bold">{formatChoice(item.correctChoiceIndex, item.choices)}</span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 dark:text-slate-400"><Lock className="h-3 w-3" /><span>تظهر بعد اجتياز الامتحان</span></span>
+                    )}
                   </div>
                 </div>
 
@@ -203,13 +219,17 @@ export function MistakesBankTab({ mistakes, onMistakesUpdated }: MistakesBankTab
               </div>
             ))}
 
-            <PaginationControls currentPage={currentPage} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setCurrentPage} itemLabel="خطأ" />
+            <PaginationControls currentPage={safePage} totalItems={filtered.length} pageSize={PAGE_SIZE} onPageChange={setCurrentPage} itemLabel="خطأ" />
           </div>
         )}
       </div>
 
       {examQuestions && (
         <MistakeQuizModal mistakes={examQuestions} onCompleteExam={handleMistakesSolved} onClose={() => setExamQuestions(null)} />
+      )}
+
+      {lightboxUrl && (
+        <ImageLightboxModal imageUrl={lightboxUrl} onClose={() => setLightboxUrl(null)} />
       )}
     </div>
   );

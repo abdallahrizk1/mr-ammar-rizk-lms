@@ -71,11 +71,7 @@ export async function loadStudentAccountData(
       .eq('student_id', user.id)
       .in('status', ['submitted', 'expired_submitted'])
       .order('submitted_at', { ascending: false }),
-    supabase
-      .from('student_mistakes_bank')
-      .select('id, question_id, exam_id, source_type, wrong_option, created_at, exam_questions:question_id(id, question_text, image_url, correct_option), exams:exam_id(title)')
-      .eq('student_id', user.id)
-      .order('created_at', { ascending: false }),
+    supabase.rpc('get_student_mistakes_bank'),
     supabase
       .from('lesson_completions')
       .select('id, watched_duration_seconds, completed_at, lessons:lesson_id(title), courses:course_id(title)')
@@ -175,21 +171,22 @@ export async function loadStudentAccountData(
 
   // 6. Map Mistakes Bank
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const mistakes: StudentMistakeItem[] = (mistakeRes.data || []).map((m: any) => {
-    const q = m.exam_questions;
-    return {
-      id: m.id,
-      category: m.source_type === 'homework' ? 'homework' : 'quiz',
-      sourceTitle: m.exams?.title || 'امتحان',
-      questionId: m.question_id,
-      questionText: q?.question_text || 'سؤال مراجعة',
-      diagramTitle: q?.image_url ? 'رسم توضيحي للمسألة' : undefined,
-      choices: ['( أ )', '( ب )', '( ج )', '( د )'],
-      studentChoiceIndex: optToIndex(m.wrong_option),
-      correctChoiceIndex: optToIndex(q?.correct_option),
-      explanation: 'راجع شرح المحاضرة المرتبط بهذا السؤال واستعن بالرسم التوضيحي للحل.',
-    };
-  });
+  const mistakes: StudentMistakeItem[] = (Array.isArray(mistakeRes.data) ? mistakeRes.data : []).map((m: any) => ({
+    id: m.mistake_id,
+    category: m.source_type === 'homework' ? 'homework' : 'quiz',
+    sourceTitle: m.exam_title || 'امتحان',
+    questionId: m.question_id,
+    questionText: m.question_text || 'سؤال مراجعة',
+    diagramTitle: m.image_url ? 'رسم توضيحي للمسألة' : undefined,
+    imageUrl: m.image_url,
+    choices: ['( أ )', '( ب )', '( ج )', '( د )'],
+    studentChoiceIndex: optToIndex(m.wrong_option),
+    studentOption: m.wrong_option,
+    correctChoiceIndex: m.can_reveal_correct ? optToIndex(m.correct_option) : null,
+    correctOption: m.can_reveal_correct ? m.correct_option : null,
+    canRevealCorrect: !!m.can_reveal_correct,
+    explanation: m.can_reveal_correct ? 'راجع شرح المحاضرة المرتبط بهذا السؤال واستعن بالرسم التوضيحي للحل.' : 'تظهر الإجابة النموذجية فور اجتيازك للامتحان بنجاح.',
+  }));
 
   // 7. Map Watch History
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

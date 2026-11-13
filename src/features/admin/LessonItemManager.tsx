@@ -21,7 +21,7 @@ export function LessonItemManager({ lesson }: LessonItemManagerProps) {
   const [unlockAfterExam, setUnlockAfterExam] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
-  const [exams, setExams] = useState<{ id: string; title: string }[]>([]);
+  const [exams, setExams] = useState<{ id: string; title: string; exam_type?: string }[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<string>('');
 
   const fetchItems = async () => {
@@ -37,7 +37,7 @@ export function LessonItemManager({ lesson }: LessonItemManagerProps) {
           .order('sort_order', { ascending: true }),
         supabase
           .from('exams')
-          .select('id, title')
+          .select('id, title, exam_type')
           .eq('lesson_id', lesson.id)
           .is('deleted_at', null),
       ]);
@@ -62,6 +62,7 @@ export function LessonItemManager({ lesson }: LessonItemManagerProps) {
     setIsSaving(true);
     try {
       const supabase = createClient();
+      const isExamItem = itemType === 'quiz' || itemType === 'homework';
       const { data } = await supabase
         .from('lesson_items')
         .insert({
@@ -69,9 +70,10 @@ export function LessonItemManager({ lesson }: LessonItemManagerProps) {
           title: title.trim(),
           item_type: itemType,
           sort_order: items.length + 1,
-          r2_path_or_url: r2Path.trim() || null,
-          duration_seconds: itemType === 'video' ? Number(durationSec) || 0 : null,
-          unlock_after_exam_id: unlockAfterExam && selectedExamId ? selectedExamId : null,
+          exam_id: isExamItem ? (selectedExamId || null) : null,
+          r2_path_or_url: isExamItem ? null : (r2Path.trim() || null),
+          duration_seconds: itemType === 'video' ? Number(durationSec) || 0 : 0,
+          unlock_after_exam_id: !isExamItem && unlockAfterExam && selectedExamId ? selectedExamId : null,
         })
         .select()
         .single();
@@ -178,7 +180,7 @@ export function LessonItemManager({ lesson }: LessonItemManagerProps) {
               <select
                 value={itemType}
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                onChange={(e) => setItemType(e.target.value as any)}
+                onChange={(e) => { const v = e.target.value as any; setItemType(v); const m = exams.find((x) => x.exam_type === v); setSelectedExamId(m ? m.id : ''); }}
                 className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]"
               >
                 <option value="video">فيديو شرح HLS</option>
@@ -202,30 +204,26 @@ export function LessonItemManager({ lesson }: LessonItemManagerProps) {
               />
             </div>
 
-            <div>
-              <label className="text-[11px] font-bold block mb-1">مسار الملف في Cloudflare R2 / URL</label>
-              <input
-                type="text"
-                value={r2Path}
-                onChange={(e) => setR2Path(e.target.value)}
-                placeholder="r2://courses/chapter-1/lecture-1/master.m3u8"
-                className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719] text-left"
-                dir="ltr"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-[#071719] border text-xs">
-              <input
-                type="checkbox"
-                id="unlockCheck"
-                checked={unlockAfterExam}
-                onChange={(e) => setUnlockAfterExam(e.target.checked)}
-                className="h-4 w-4 rounded accent-bio-teal"
-              />
-              <label htmlFor="unlockCheck" className="cursor-pointer font-bold">
-                🔒 قفل هذا العنصر حتى يقوم الطالب بتسليم الامتحان
-              </label>
-            </div>
+            {(itemType === 'quiz' || itemType === 'homework') ? (
+              <div>
+                <label className="text-[11px] font-bold block mb-1">ربط بالامتحان المنشأ *</label>
+                <select value={selectedExamId} onChange={(e) => setSelectedExamId(e.target.value)} className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]" required>
+                  <option value="">{exams.length ? '-- اختر الامتحان --' : 'أنشئ امتحاناً لهذه المحاضرة من بنك الامتحانات أولاً'}</option>
+                  {exams.map((ex) => <option key={ex.id} value={ex.id}>{ex.title}</option>)}
+                </select>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label className="text-[11px] font-bold block mb-1">مسار الملف في Cloudflare R2 / URL</label>
+                  <input type="text" value={r2Path} onChange={(e) => setR2Path(e.target.value)} placeholder="r2://courses/chapter-1/lecture-1/master.m3u8" className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719] text-left" dir="ltr" />
+                </div>
+                <div className="flex items-center gap-2 p-2 rounded-xl bg-slate-50 dark:bg-[#071719] border text-xs">
+                  <input type="checkbox" id="unlockCheck" checked={unlockAfterExam} onChange={(e) => setUnlockAfterExam(e.target.checked)} className="h-4 w-4 rounded accent-bio-teal" />
+                  <label htmlFor="unlockCheck" className="cursor-pointer font-bold">🔒 قفل هذا العنصر حتى يقوم الطالب بتسليم الامتحان</label>
+                </div>
+              </>
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setIsModalOpen(false)} className="px-3 py-1.5 rounded-lg border text-xs">إلغاء</button>

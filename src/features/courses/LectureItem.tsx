@@ -131,14 +131,21 @@ export function LectureItem({ courseId, lecture, onPlayVideo, onOpenPdf, onOpenQ
               <div>
                 <span className="text-xs font-bold text-slate-900 dark:text-white block">{lecture.quiz.title}</span>
                 <span className="text-[10px] text-slate-400 block mt-0.5">
-                  {lecture.quiz.questionsCount} سؤال • {lecture.quiz.durationMinutes} دقيقة
-                  {lecture.quiz.isPassed && ` • تم الاجتياز بنتيجة ${lecture.quiz.studentScore}/${lecture.quiz.questionsCount} ✅`}
+                  {lecture.quiz.id
+                    ? `${lecture.quiz.questionsCount} سؤال • ${lecture.quiz.durationMinutes} دقيقة${lecture.quiz.isPassed ? ` • تم الاجتياز بنتيجة ${lecture.quiz.studentScore}/${lecture.quiz.questionsCount} ✅` : ''}`
+                    : 'لم يتم إضافة كويز لهذه المحاضرة بعد'}
                 </span>
               </div>
             </div>
-            <button type="button" onClick={() => onOpenQuizModal(lecture)} className="inline-flex items-center justify-center gap-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 text-xs font-bold shadow-sm transition active:scale-95">
-              <Award className="h-3.5 w-3.5" /><span>{lecture.quiz.isPassed ? 'إعادة / تفاصيل الكويز' : 'ابدأ الامتحان الآن'}</span>
-            </button>
+            {lecture.quiz.id ? (
+              <button type="button" onClick={() => onOpenQuizModal(lecture)} className="inline-flex items-center justify-center gap-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 text-xs font-bold shadow-sm transition active:scale-95">
+                <Award className="h-3.5 w-3.5" /><span>{lecture.quiz.isPassed ? 'إعادة / تفاصيل الكويز' : 'ابدأ الامتحان الآن'}</span>
+              </button>
+            ) : (
+              <button type="button" disabled className="inline-flex items-center justify-center gap-1 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 px-3 py-1.5 text-xs font-bold cursor-not-allowed">
+                <Award className="h-3.5 w-3.5" /><span>غير متاح حالياً</span>
+              </button>
+            )}
           </div>
 
           {/* Element 4: Homework */}
@@ -150,14 +157,21 @@ export function LectureItem({ courseId, lecture, onPlayVideo, onOpenPdf, onOpenQ
               <div>
                 <span className="text-xs font-bold text-slate-900 dark:text-white block">{lecture.homework.title}</span>
                 <span className="text-[10px] text-slate-400 block mt-0.5">
-                  {lecture.homework.questionsCount} سؤال • الدرجة: {lecture.homework.totalGrade}
-                  {lecture.homework.isSubmitted && ` • تم التسليم (${lecture.homework.studentScore}/${lecture.homework.totalGrade}) ✅`}
+                  {lecture.homework.id
+                    ? `${lecture.homework.questionsCount} سؤال • الدرجة: ${lecture.homework.totalGrade}${lecture.homework.isSubmitted ? ` • تم التسليم (${lecture.homework.studentScore}/${lecture.homework.totalGrade}) ✅` : ''}`
+                    : 'لم يتم إضافة واجب لهذه المحاضرة بعد'}
                 </span>
               </div>
             </div>
-            <Link href={`/courses/${courseId}/exam/${lecture.homework.id}?type=homework`} prefetch={false} className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#134647] hover:bg-bio-teal dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-3 py-1.5 text-xs font-bold shadow-sm transition active:scale-95">
-              <BookOpen className="h-3.5 w-3.5" /><span>{lecture.homework.isSubmitted ? 'إعادة حل الواجب' : 'ابدأ حل الواجب'}</span>
-            </Link>
+            {lecture.homework.id ? (
+              <Link href={`/courses/${courseId}/exam/${lecture.homework.id}?type=homework`} prefetch={false} className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#134647] hover:bg-bio-teal dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-3 py-1.5 text-xs font-bold shadow-sm transition active:scale-95">
+                <BookOpen className="h-3.5 w-3.5" /><span>{lecture.homework.isSubmitted ? 'إعادة حل الواجب' : 'ابدأ حل الواجب'}</span>
+              </Link>
+            ) : (
+              <button type="button" disabled className="inline-flex items-center justify-center gap-1 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 px-3 py-1.5 text-xs font-bold cursor-not-allowed">
+                <BookOpen className="h-3.5 w-3.5" /><span>غير متاح حالياً</span>
+              </button>
+            )}
           </div>
 
           <LectureSolutionsBlock lecture={lecture} onPlayVideo={onPlayVideo} onOpenPdf={onOpenPdf} onNotify={onNotify} />
