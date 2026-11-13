@@ -156,7 +156,7 @@ export function MistakeQuizModal({ mistakes, onCompleteExam, onClose }: MistakeQ
 
               {currentQuestion.imageUrl && (
                 <div className="relative group rounded-xl border border-bio-teal/20 bg-bio-teal/5 p-2 text-center dark:border-teal-500/20 dark:bg-[#071719]">
-                  <img src={currentQuestion.imageUrl} alt={currentQuestion.questionText} className="max-h-48 w-auto mx-auto rounded-lg object-contain cursor-zoom-in" onClick={() => setLightboxUrl(currentQuestion.imageUrl!)} />
+                  <img src={currentQuestion.imageUrl} alt={currentQuestion.questionText} className="max-h-48 w-full h-auto mx-auto rounded-lg object-contain cursor-zoom-in" onClick={() => setLightboxUrl(currentQuestion.imageUrl!)} />
                   <button type="button" onClick={() => setLightboxUrl(currentQuestion.imageUrl!)} className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-lg bg-black/75 hover:bg-black text-white px-2 py-0.5 text-[10px] font-bold">
                     <ZoomIn className="h-3 w-3" /><span>تكبير</span>
                   </button>

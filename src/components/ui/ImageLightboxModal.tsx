@@ -20,25 +20,28 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  const zoomIn = () => setScale((s) => Math.min(3, s + 0.3));
-  const zoomOut = () => setScale((s) => Math.max(0.6, s - 0.3));
+  const zoomIn = () => setScale((s) => Math.min(3, Math.round((s + 0.3) * 10) / 10));
+  const zoomOut = () => setScale((s) => Math.max(0.6, Math.round((s - 0.3) * 10) / 10));
   const resetZoom = () => setScale(1);
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black/85 backdrop-blur-md p-2 sm:p-4 select-none"
+      className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black/90 backdrop-blur-md p-2 sm:p-4 select-none"
       dir="rtl"
       onClick={onClose}
     >
       {/* Controls Bar */}
       <div
-        className="flex items-center justify-between w-full max-w-4xl px-4 py-2 text-white bg-slate-900/80 rounded-2xl border border-slate-700/60 mb-2 shadow-lg"
+        className="flex items-center justify-between gap-2 w-full max-w-5xl px-3 sm:px-4 py-2 text-white bg-slate-900/90 rounded-2xl border border-slate-700/60 mb-2 shadow-lg shrink-0"
         onClick={(e) => e.stopPropagation()}
       >
-        <span className="text-xs sm:text-sm font-bold truncate max-w-xs sm:max-w-md">
+        <span className="text-xs sm:text-sm font-bold truncate min-w-0">
           {altText || 'معاينة وتكبير صورة السؤال'}
         </span>
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <span className="text-[11px] font-mono font-bold text-emerald-300 bg-slate-800/90 px-2 py-1 rounded-lg">
+            {Math.round(scale * 100)}%
+          </span>
           <button
             type="button"
             onClick={zoomIn}
@@ -69,7 +72,7 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-white transition active:scale-95 ml-1"
+            className="p-1.5 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-white transition active:scale-95"
             title="إغلاق"
             aria-label="إغلاق"
           >
@@ -78,16 +81,24 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
         </div>
       </div>
 
-      {/* Image Container */}
+      {/* Image Container: layout-width zoom with m-auto avoids clipping edges when zoomed */}
       <div
-        className="relative flex-1 w-full max-w-4xl max-h-[82vh] overflow-auto flex items-center justify-center p-2 rounded-2xl bg-black/40 border border-white/10"
+        className="relative w-full max-w-5xl max-h-[82dvh] overflow-auto flex rounded-2xl bg-black/50 border border-white/10 p-1.5 sm:p-3"
+        dir="ltr"
         onClick={(e) => e.stopPropagation()}
       >
         <img
           src={imageUrl}
           alt={altText || 'صورة السؤال'}
-          style={{ transform: `scale(${scale})`, transition: 'transform 0.2s ease-out' }}
-          className="max-h-full max-w-full object-contain rounded-xl cursor-grab active:cursor-grabbing"
+          onClick={() => (scale === 1 ? zoomIn() : resetZoom())}
+          style={
+            scale === 1
+              ? { width: '100%', height: 'auto', maxHeight: 'calc(82dvh - 24px)' }
+              : { width: `${Math.round(scale * 100)}%`, maxWidth: 'none', height: 'auto' }
+          }
+          className={`m-auto shrink-0 object-contain rounded-xl transition-all duration-200 ease-out ${
+            scale === 1 ? 'cursor-zoom-in' : 'cursor-zoom-out'
+          }`}
           draggable={false}
         />
       </div>

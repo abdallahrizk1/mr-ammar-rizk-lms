@@ -27,7 +27,7 @@ export function QuestionNavigator({
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20] space-y-3" dir="rtl">
       {/* Header and Toggle Flag Button */}
-      <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-teal-500/15">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-teal-500/15">
         <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-emerald-300">
           خريطة الأسئلة
         </h3>

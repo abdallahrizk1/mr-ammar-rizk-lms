@@ -13,18 +13,22 @@ interface QuestionCardProps {
 
 const CHOICE_LETTERS = ['( أ )', '( ب )', '( ج )', '( د )'];
 
+const cleanChoiceText = (text: string) =>
+  (text || '').replace(/^(\s*(\(\s*[أ-يa-dA-D]\s*\)|[أ-يa-dA-D][\.\-\:\)]|\([A-D]\))\s*)+/gi, '').trim();
+
 export function QuestionCard({
   question,
   selectedChoiceIndex,
   onSelectChoice,
 }: QuestionCardProps) {
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const hasTextChoices = question.choices.some((choice) => cleanChoiceText(choice).length > 0);
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20] space-y-4" dir="rtl">
+    <div className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-5 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20] space-y-3 sm:space-y-4" dir="rtl">
       {/* Question Header & Number */}
-      <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-teal-500/15">
-        <span className="rounded-xl bg-bio-teal/10 dark:bg-emerald-500/10 px-3 py-1 text-xs font-black text-bio-teal dark:text-emerald-400">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-teal-500/15">
+        <span className="shrink-0 rounded-xl bg-bio-teal/10 dark:bg-emerald-500/10 px-2.5 sm:px-3 py-1 text-xs font-black text-bio-teal dark:text-emerald-400">
           السؤال رقم {question.questionNumber}
         </span>
         <div className="flex items-center gap-2 text-[11px] text-slate-400">
@@ -33,30 +37,39 @@ export function QuestionCard({
               {question.points} درجات
             </span>
           )}
-          <span>اختر إجابة واحدة صحيحة من بين الخيارات الـ 4</span>
+          <span>اختر إجابة واحدة صحيحة</span>
         </div>
       </div>
 
-      {/* Real Question Image / Diagram with Zoom Lightbox */}
+      {/* Real Question Image / Diagram shown directly without click gate */}
       {question.imageUrl ? (
-        <div className="relative group rounded-2xl border border-bio-teal/20 bg-bio-teal/5 p-3 text-center dark:border-teal-500/20 dark:bg-[#071719] space-y-2">
+        <div className="rounded-xl sm:rounded-2xl border border-bio-teal/20 bg-bio-teal/5 p-1.5 sm:p-2.5 dark:border-teal-500/20 dark:bg-[#071719] space-y-1.5">
           {question.diagramTitle && (
-            <div className="flex items-center justify-center gap-2 text-xs font-bold text-bio-teal dark:text-emerald-300">
-              <HelpCircle className="h-4 w-4" />
+            <div className="flex items-center justify-center gap-1.5 px-1 text-[11px] sm:text-xs font-bold text-bio-teal dark:text-emerald-300">
+              <HelpCircle className="h-3.5 w-3.5 shrink-0" />
               <span>{question.diagramTitle}</span>
             </div>
           )}
-          <div className="relative inline-block mx-auto max-w-full">
+          <button
+            type="button"
+            onClick={() => setIsLightboxOpen(true)}
+            className="block w-full overflow-hidden rounded-lg sm:rounded-xl bg-white dark:bg-[#040D0E] focus:outline-none focus:ring-2 focus:ring-bio-teal cursor-zoom-in"
+            aria-label="تكبير صورة السؤال"
+          >
             <img
               src={question.imageUrl}
               alt={question.questionText || `سؤال ${question.questionNumber}`}
-              className="max-h-[420px] w-auto mx-auto rounded-xl object-contain cursor-zoom-in transition hover:opacity-95 shadow-sm"
-              onClick={() => setIsLightboxOpen(true)}
+              className="block w-full h-auto max-h-[380px] sm:max-h-[460px] mx-auto object-contain transition hover:opacity-95"
             />
+          </button>
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="text-[11px] text-slate-500 dark:text-teal-200/60">
+              اضغط على الصورة لتكبيرها
+            </span>
             <button
               type="button"
               onClick={() => setIsLightboxOpen(true)}
-              className="absolute bottom-2 left-2 inline-flex items-center gap-1.5 rounded-xl bg-black/75 hover:bg-black text-white px-2.5 py-1 text-[11px] font-bold backdrop-blur-sm transition shadow"
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-900/80 hover:bg-slate-900 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-2.5 py-1 text-[11px] font-bold transition shadow-sm active:scale-95"
             >
               <Maximize2 className="h-3 w-3" />
               <span>تكبير الرسم</span>
@@ -73,44 +86,68 @@ export function QuestionCard({
       ) : null}
 
       {/* Question Text */}
-      <h2 className="text-xs sm:text-base font-bold text-slate-900 dark:text-white leading-relaxed">
+      <h2 className="text-xs sm:text-sm md:text-base font-bold text-slate-900 dark:text-white leading-relaxed">
         {question.questionText}
       </h2>
 
-      {/* The 4 Big Prominent Answer Buttons: ( أ ) - ( ب ) - ( ج ) - ( د ) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
-        {question.choices.map((choiceText, idx) => {
-          const isSelected = selectedChoiceIndex === idx;
-          const letter = CHOICE_LETTERS[idx];
-          const cleanedText = (choiceText || '').replace(/^(\s*(\(\s*[أ-يa-dA-D]\s*\)|[أ-يa-dA-D][\.\-\:\)]|\([A-D]\))\s*)+/gi, '').trim();
+      {/* Answer Buttons: Compact 4-col bar for letter-only choices, 2-col grid when text choices exist */}
+      {hasTextChoices ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+          {question.choices.map((choiceText, idx) => {
+            const isSelected = selectedChoiceIndex === idx;
+            const letter = CHOICE_LETTERS[idx];
+            const cleanedText = cleanChoiceText(choiceText);
 
-          return (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => onSelectChoice(idx)}
-              className={`flex items-center justify-start gap-3 rounded-2xl border p-3.5 text-xs sm:text-sm text-right transition active:scale-[0.98] ${
-                isSelected
-                  ? 'border-bio-teal bg-bio-teal/10 dark:border-emerald-500 dark:bg-emerald-500/15 shadow-sm ring-2 ring-bio-teal/30 dark:ring-emerald-500/40 text-slate-900 dark:text-white font-bold'
-                  : 'border-slate-200 bg-slate-50 hover:bg-slate-100 dark:border-teal-500/20 dark:bg-[#071719] dark:hover:bg-[#0d2628] text-slate-700 dark:text-slate-300'
-              }`}
-            >
-              <span
-                className={`flex h-8 sm:h-9 px-3 shrink-0 items-center justify-center rounded-xl text-xs sm:text-sm font-black whitespace-nowrap select-none transition ${
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => onSelectChoice(idx)}
+                className={`flex items-center justify-start gap-2.5 rounded-xl border p-2.5 sm:p-3 text-xs sm:text-sm text-right transition active:scale-[0.98] ${
                   isSelected
-                    ? 'bg-bio-teal text-white dark:bg-emerald-600 shadow-sm'
-                    : 'bg-white text-slate-800 border border-slate-200 dark:bg-[#091D20] dark:border-teal-500/30 dark:text-slate-200'
+                    ? 'border-bio-teal bg-bio-teal/10 dark:border-emerald-500 dark:bg-emerald-500/15 shadow-sm ring-2 ring-bio-teal/30 dark:ring-emerald-500/40 text-slate-900 dark:text-white font-bold'
+                    : 'border-slate-200 bg-slate-50 hover:bg-slate-100 dark:border-teal-500/20 dark:bg-[#071719] dark:hover:bg-[#0d2628] text-slate-700 dark:text-slate-300'
+                }`}
+              >
+                <span
+                  className={`flex h-7 sm:h-8 px-2.5 shrink-0 items-center justify-center rounded-lg text-xs font-black whitespace-nowrap select-none transition ${
+                    isSelected
+                      ? 'bg-bio-teal text-white dark:bg-emerald-600 shadow-sm'
+                      : 'bg-white text-slate-800 border border-slate-200 dark:bg-[#091D20] dark:border-teal-500/30 dark:text-slate-200'
+                  }`}
+                >
+                  {letter}
+                </span>
+                {cleanedText.length > 0 && (
+                  <span className="leading-snug text-xs sm:text-sm font-medium">{cleanedText}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="grid grid-cols-4 gap-2 pt-1">
+          {question.choices.map((_, idx) => {
+            const isSelected = selectedChoiceIndex === idx;
+            const letter = CHOICE_LETTERS[idx];
+
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => onSelectChoice(idx)}
+                className={`flex items-center justify-center rounded-xl border py-2 sm:py-2.5 px-1.5 text-xs sm:text-sm font-black whitespace-nowrap select-none transition active:scale-[0.97] ${
+                  isSelected
+                    ? 'border-bio-teal bg-bio-teal text-white dark:border-emerald-500 dark:bg-emerald-600 shadow-sm ring-2 ring-bio-teal/30 dark:ring-emerald-500/40'
+                    : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 dark:border-teal-500/25 dark:bg-[#071719] dark:hover:bg-[#0d2628] dark:text-slate-200'
                 }`}
               >
                 {letter}
-              </span>
-              {cleanedText.length > 0 && (
-                <span className="leading-snug pt-0.5 text-xs sm:text-sm font-medium">{cleanedText}</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {isLightboxOpen && question.imageUrl && (
         <ImageLightboxModal

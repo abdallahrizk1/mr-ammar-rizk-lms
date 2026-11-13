@@ -187,7 +187,7 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
 
               {activeQuestion.image_url && (
                 <div className="relative group rounded-2xl border border-bio-teal/20 bg-bio-teal/5 p-2 text-center dark:border-teal-500/20 dark:bg-[#071719]">
-                  <img src={activeQuestion.image_url} alt={activeQuestion.question_text || 'سؤال'} className="max-h-[360px] w-auto mx-auto rounded-xl object-contain cursor-zoom-in" onClick={() => setLightboxUrl(activeQuestion.image_url)} />
+                  <img src={activeQuestion.image_url} alt={activeQuestion.question_text || 'سؤال'} className="max-h-[360px] w-full h-auto mx-auto rounded-xl object-contain cursor-zoom-in" onClick={() => setLightboxUrl(activeQuestion.image_url)} />
                   <button type="button" onClick={() => setLightboxUrl(activeQuestion.image_url)} className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-lg bg-black/75 hover:bg-black text-white px-2 py-1 text-[10px] font-bold">
                     <ZoomIn className="h-3 w-3" /><span>تكبير الرسم</span>
                   </button>
