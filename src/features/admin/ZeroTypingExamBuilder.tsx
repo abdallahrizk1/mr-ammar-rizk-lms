@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Plus, FileCheck2, Trash2, Edit2, Clock, CheckCircle, RefreshCw } from 'lucide-react';
+import { Plus, FileCheck2, Trash2, Clock } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import type { AdminExam, AdminLesson } from './admin-types';
 import { CreateExamModal } from './CreateExamModal';
 
@@ -24,24 +25,32 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
   const [passPercentage, setPassPercentage] = useState('50');
   const [shuffleQuestions, setShuffleQuestions] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const fetchExamsAndLessons = async () => {
     setIsLoading(true);
+    setErrorMsg(null);
     try {
       const supabase = createClient();
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsLoading(false); return; }
       const [examsRes, lessonsRes] = await Promise.all([
         supabase.from('exams').select('*').is('deleted_at', null).order('created_at', { ascending: false }),
         supabase.from('lessons').select('id, title, module_id, sort_order, required_pass_percentage, publish_at').is('deleted_at', null).limit(100),
       ]);
 
-      if (examsRes.data) {
-        setExams(examsRes.data);
-        if (examsRes.data.length > 0 && !selectedExamId) {
-          onSelectExam(examsRes.data[0]);
+      const err = examsRes.error || lessonsRes.error;
+      if (err) {
+        await handleProtectedRpcAuthFailure(err, supabase);
+        setErrorMsg(err.message || 'تعذر تحميل الامتحانات');
+      } else {
+        if (examsRes.data) {
+          setExams(examsRes.data);
+          if (examsRes.data.length > 0 && !selectedExamId) onSelectExam(examsRes.data[0]);
         }
+        if (lessonsRes.data) setLessons(lessonsRes.data);
       }
-      if (lessonsRes.data) setLessons(lessonsRes.data);
-    } catch {}
+    } catch { setErrorMsg('حدث خطأ في الاتصال بالسيرفر'); }
     setIsLoading(false);
   };
 
@@ -54,8 +63,11 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
     if (!title.trim() || !selectedLessonId) return;
 
     setIsSaving(true);
+    setErrorMsg(null);
     try {
       const supabase = createClient();
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsSaving(false); return; }
       const { data, error } = await supabase
         .from('exams')
         .insert({
@@ -69,26 +81,45 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
         .select()
         .single();
 
-      if (!error && data) {
+      if (error) {
+        await handleProtectedRpcAuthFailure(error, supabase);
+        setErrorMsg(error.message || 'تعذر إنشاء الامتحان');
+      } else if (data) {
+        const { error: itemErr } = await supabase.from('lesson_items').insert({
+          lesson_id: selectedLessonId,
+          title: data.title,
+          item_type: examType,
+          exam_id: data.id,
+          sort_order: examType === 'quiz' ? 3 : 4,
+        });
+        if (itemErr) {
+          await handleProtectedRpcAuthFailure(itemErr, supabase);
+          setErrorMsg(itemErr.message || 'تم إنشاء الامتحان ولكن تعذر ربطه بعناصر المحاضرة');
+        }
         setExams((prev) => [data, ...prev]);
         onSelectExam(data);
         setTitle('');
         setIsModalOpen(false);
       }
-    } catch {}
+    } catch { setErrorMsg('حدث خطأ أثناء إنشاء الامتحان'); }
     setIsSaving(false);
   };
 
   const handleDeleteExam = async (id: string) => {
+    setErrorMsg(null);
     try {
       const supabase = createClient();
-      await supabase.from('exams').update({ deleted_at: new Date().toISOString() }).eq('id', id);
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
+      const { error } = await supabase.from('exams').update({ deleted_at: new Date().toISOString() }).eq('id', id);
+      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setErrorMsg(error.message || 'تعذر حذف الامتحان'); return; }
       setExams((prev) => prev.filter((e) => e.id !== id));
-    } catch {}
+    } catch { setErrorMsg('حدث خطأ أثناء الحذف'); }
   };
 
   return (
     <div className="space-y-4" dir="rtl">
+      {errorMsg && <div className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">{errorMsg}</div>}
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">

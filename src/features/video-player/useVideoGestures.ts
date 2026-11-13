@@ -5,16 +5,22 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 interface UseVideoGesturesProps {
   controlsVisibleRef: React.MutableRefObject<boolean>;
   resetHideTimer: () => void;
+  toggleControlsVisibility: () => void;
   togglePlay: () => void;
   handleSkip: (deltaSec: number) => void;
 }
 
 export function useVideoGestures({
-  controlsVisibleRef, resetHideTimer, togglePlay, handleSkip,
+  controlsVisibleRef,
+  resetHideTimer,
+  toggleControlsVisibility,
+  togglePlay,
+  handleSkip,
 }: UseVideoGesturesProps) {
   const [ripple, setRipple] = useState<{ side: 'left' | 'right'; id: number } | null>(null);
   const lastTapTimeRef = useRef<number>(0);
   const lastTapSideRef = useRef<'left' | 'right' | null>(null);
+  const lastPointerTypeRef = useRef<string>('mouse');
   const singleTapTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const rippleTimerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -24,7 +30,12 @@ export function useVideoGestures({
     rippleTimerRef.current = setTimeout(() => setRipple(null), 650);
   }, []);
 
+  const handleVideoPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    lastPointerTypeRef.current = e.pointerType || 'mouse';
+  }, []);
+
   const handleVideoAreaClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    const nativePointerType = (e.nativeEvent as PointerEvent)?.pointerType || lastPointerTypeRef.current;
     const rect = e.currentTarget.getBoundingClientRect();
     const clickX = e.clientX - rect.left;
     const side: 'left' | 'right' = clickX < rect.width / 2 ? 'left' : 'right';
@@ -48,11 +59,15 @@ export function useVideoGestures({
         lastTapTimeRef.current = 0;
         lastTapSideRef.current = null;
         singleTapTimeoutRef.current = null;
-        if (!controlsVisibleRef.current) resetHideTimer();
-        else togglePlay();
+        if (nativePointerType === 'touch') {
+          toggleControlsVisibility();
+        } else {
+          if (!controlsVisibleRef.current) resetHideTimer();
+          togglePlay();
+        }
       }, 280);
     }
-  }, [handleSkip, resetHideTimer, togglePlay, triggerRipple, controlsVisibleRef]);
+  }, [controlsVisibleRef, handleSkip, resetHideTimer, toggleControlsVisibility, togglePlay, triggerRipple]);
 
   useEffect(() => {
     return () => {
@@ -61,5 +76,5 @@ export function useVideoGestures({
     };
   }, []);
 
-  return { ripple, handleVideoAreaClick };
+  return { ripple, handleVideoPointerDown, handleVideoAreaClick };
 }

@@ -6,6 +6,7 @@ export interface ExamState {
 }
 
 export interface ExamSubmissionResult {
+  attemptId?: string;
   totalQuestions: number;
   solvedCount: number;
   correctCount: number;

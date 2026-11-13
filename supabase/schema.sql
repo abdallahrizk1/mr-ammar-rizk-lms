@@ -1347,18 +1347,87 @@ BEGIN
           'items', (
             SELECT COALESCE(jsonb_agg(
               jsonb_build_object(
-                'item_id', li.id, 'item_type', li.item_type, 'title', li.title, 'exam_id', li.exam_id, 'duration_seconds', li.duration_seconds,
+                'item_id', item_row.item_id, 'item_type', item_row.item_type, 'title', item_row.title, 'exam_id', item_row.resolved_exam_id, 'duration_seconds', item_row.duration_seconds,
                 'is_item_unlocked', (
                   (public.has_admin_permission('manage_courses') OR el.is_lesson_unlocked) AND (
-                    li.unlock_after_exam_id IS NULL OR public.has_admin_permission('manage_courses') OR EXISTS (
+                    item_row.unlock_after_exam_id IS NULL OR public.has_admin_permission('manage_courses') OR EXISTS (
                       SELECT 1 FROM public.exam_attempts ea
-                      WHERE ea.exam_id = li.unlock_after_exam_id AND ea.student_id = v_student_id AND ea.status = 'submitted' AND ea.passed = true
+                      WHERE ea.exam_id = item_row.unlock_after_exam_id AND ea.student_id = v_student_id AND ea.status = 'submitted' AND ea.passed = true
                     )
                   )
-                )
-              ) ORDER BY li.sort_order ASC
+                ),
+                'exam_meta', CASE WHEN item_row.resolved_exam_id IS NOT NULL THEN (
+                  SELECT jsonb_build_object(
+                    'description', COALESCE(NULLIF(BTRIM(e.description), ''), CASE WHEN e.exam_type = 'homework' THEN 'تطبيق عملي وأسئلة مستويات عليا' ELSE 'كويز سريع لقياس فهم المحاضرة' END),
+                    'min_score', e.min_score,
+                    'avg_score', e.avg_score,
+                    'max_score', e.max_score,
+                    'entries_count', e.entries_count,
+                    'completions_count', e.completions_count,
+                    'duration_minutes', e.duration_minutes,
+                    'pass_percentage', COALESCE(e.pass_percentage, 50),
+                    'questions_count', (SELECT COUNT(*)::INT FROM public.exam_questions eq WHERE eq.exam_id = e.id AND eq.deleted_at IS NULL),
+                    'student_passed', EXISTS (
+                      SELECT 1 FROM public.exam_attempts ea
+                      WHERE ea.exam_id = e.id AND ea.student_id = v_student_id AND ea.status = 'submitted' AND ea.passed = true
+                    ),
+                    'student_submitted', EXISTS (
+                      SELECT 1 FROM public.exam_attempts ea
+                      WHERE ea.exam_id = e.id AND ea.student_id = v_student_id AND ea.status IN ('submitted', 'expired_submitted')
+                    ),
+                    'student_score', (
+                      SELECT ea.score FROM public.exam_attempts ea
+                      WHERE ea.exam_id = e.id AND ea.student_id = v_student_id AND ea.status IN ('submitted', 'expired_submitted')
+                      ORDER BY ea.passed DESC, ea.score DESC NULLS LAST, ea.submitted_at DESC LIMIT 1
+                    )
+                  )
+                  FROM public.exams e
+                  WHERE e.id = item_row.resolved_exam_id AND e.deleted_at IS NULL
+                ) ELSE NULL END
+              ) ORDER BY item_row.sort_order ASC, item_row.created_at ASC
             ), '[]'::jsonb)
-            FROM public.lesson_items li WHERE li.lesson_id = el.lesson_id AND li.deleted_at IS NULL
+            FROM (
+              SELECT
+                li.id AS item_id,
+                li.item_type::text AS item_type,
+                li.title,
+                COALESCE(
+                  (SELECT e_dir.id FROM public.exams e_dir WHERE e_dir.id = li.exam_id AND e_dir.deleted_at IS NULL),
+                  CASE WHEN li.item_type IN ('quiz', 'homework') THEN (
+                    SELECT e_fb.id FROM public.exams e_fb
+                    WHERE e_fb.lesson_id = el.lesson_id AND e_fb.exam_type::text = li.item_type::text AND e_fb.deleted_at IS NULL
+                    ORDER BY e_fb.created_at DESC LIMIT 1
+                  ) END
+                ) AS resolved_exam_id,
+                li.duration_seconds,
+                li.unlock_after_exam_id,
+                li.sort_order,
+                li.created_at
+              FROM public.lesson_items li
+              WHERE li.lesson_id = el.lesson_id AND li.deleted_at IS NULL
+              UNION ALL
+              SELECT
+                e.id AS item_id,
+                e.exam_type::text AS item_type,
+                e.title,
+                e.id AS resolved_exam_id,
+                NULL::INT AS duration_seconds,
+                NULL::UUID AS unlock_after_exam_id,
+                900 AS sort_order,
+                e.created_at
+              FROM public.exams e
+              WHERE e.lesson_id = el.lesson_id
+                AND e.deleted_at IS NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.lesson_items li2
+                  WHERE li2.lesson_id = el.lesson_id
+                    AND li2.deleted_at IS NULL
+                    AND (
+                      li2.exam_id = e.id
+                      OR (li2.exam_id IS NULL AND li2.item_type::text = e.exam_type::text)
+                    )
+                )
+            ) item_row
           )
         ) ORDER BY el.lesson_order ASC
       ) AS lessons
@@ -1440,7 +1509,7 @@ BEGIN
     RAISE EXCEPTION 'LESSON_LOCKED';
   END IF;
 
-  SELECT COALESCE(MAX(duration_seconds), 7200) INTO v_max_duration
+  SELECT COALESCE(NULLIF(MAX(duration_seconds), 0), 21600) INTO v_max_duration
   FROM public.lesson_items
   WHERE lesson_id = p_lesson_id AND item_type = 'video' AND deleted_at IS NULL;
 
@@ -1538,6 +1607,7 @@ BEGIN
 
   RETURN jsonb_build_object(
     'attempt_id', v_attempt.id,
+    'exam_title', v_exam.title,
     'remaining_seconds', GREATEST(0, EXTRACT(EPOCH FROM (v_attempt.expires_at - NOW()))::INT),
     'questions', COALESCE(v_questions, '[]'::jsonb),
     'exam_stats', jsonb_build_object('min_score', v_exam.min_score, 'avg_score', v_exam.avg_score, 'max_score', v_exam.max_score, 'entries_count', v_exam.entries_count, 'completions_count', v_exam.completions_count)
@@ -1820,6 +1890,89 @@ GRANT SELECT (id, attempt_id, question_id, selected_option)
   ON public.exam_attempt_answers TO authenticated;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.courses, public.modules, public.course_modules_map, public.lessons, public.exams, public.exam_questions, public.activation_codes, public.payment_receipts, public.course_enrollments, public.manual_lesson_unlocks, public.forum_questions, public.notifications, public.platform_settings TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.get_student_mistakes_bank()
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_student_id UUID := auth.uid();
+  v_res JSONB;
+BEGIN
+  IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'mistake_id', smb.id,
+      'question_id', smb.question_id,
+      'exam_id', smb.exam_id,
+      'exam_title', e.title,
+      'source_type', smb.source_type,
+      'image_url', eq.image_url,
+      'question_text', eq.question_text,
+      'wrong_option', smb.wrong_option,
+      'can_reveal_correct', sub.can_reveal,
+      'correct_option', CASE WHEN sub.can_reveal THEN eq.correct_option ELSE NULL END
+    ) ORDER BY smb.created_at DESC
+  ), '[]'::jsonb)
+  INTO v_res
+  FROM public.student_mistakes_bank smb
+  JOIN public.exams e ON e.id = smb.exam_id
+  JOIN public.exam_questions eq ON eq.id = smb.question_id AND eq.deleted_at IS NULL
+  CROSS JOIN LATERAL (
+    SELECT (
+      COALESCE(e.allow_review_before_pass, false)
+      OR EXISTS (
+        SELECT 1 FROM public.exam_attempts ea
+        WHERE ea.exam_id = smb.exam_id AND ea.student_id = v_student_id AND ea.status = 'submitted' AND ea.passed = true
+      )
+      OR public.has_admin_permission('manage_exams')
+    ) AS can_reveal
+  ) sub
+  WHERE smb.student_id = v_student_id;
+
+  RETURN v_res;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.practice_resolve_mistake(p_question_id UUID, p_selected_option CHAR(1))
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_student_id UUID := auth.uid();
+  v_correct_option CHAR(1);
+  v_is_correct BOOLEAN := false;
+  v_selected_normalized CHAR(1);
+BEGIN
+  IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+
+  v_selected_normalized := LOWER(p_selected_option);
+
+  SELECT eq.correct_option
+  INTO v_correct_option
+  FROM public.exam_questions eq
+  WHERE eq.id = p_question_id AND eq.deleted_at IS NULL;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'QUESTION_NOT_FOUND';
+  END IF;
+
+  v_is_correct := (v_selected_normalized IS NOT NULL AND v_selected_normalized = LOWER(v_correct_option));
+
+  IF v_is_correct THEN
+    DELETE FROM public.student_mistakes_bank
+    WHERE student_id = v_student_id AND question_id = p_question_id;
+
+    RETURN jsonb_build_object('is_correct', true, 'removed', true);
+  ELSE
+    UPDATE public.student_mistakes_bank
+    SET wrong_option = v_selected_normalized, updated_at = NOW()
+    WHERE student_id = v_student_id AND question_id = p_question_id;
+
+    RETURN jsonb_build_object('is_correct', false, 'removed', false);
+  END IF;
+END;
+$$;
+
+GRANT EXECUTE ON FUNCTION public.get_student_mistakes_bank() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.practice_resolve_mistake(UUID, CHAR(1)) TO authenticated;
 
 GRANT EXECUTE ON FUNCTION public.get_student_dashboard_data() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_course_tree_with_locks(UUID) TO authenticated;

@@ -9,6 +9,7 @@ export interface ServerExamSubmissionResponse {
   percentage?: number;
   passed?: boolean;
   correctCount?: number;
+  attemptId?: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   reviewQuestions?: any[] | null;
 }
@@ -30,9 +31,14 @@ export async function submitServerExamAttempt(params: {
       };
     }
 
+    const formattedAnswersPayload = Object.entries(params.mappedAnswers).map(([question_id, selected_option]) => ({
+      question_id,
+      selected_option,
+    }));
+
     const { data, error: subErr } = await supabase.rpc('submit_exam_attempt', {
       p_attempt_id: params.attemptId,
-      p_answers: params.mappedAnswers,
+      p_answers: formattedAnswersPayload,
     });
 
     if (subErr) {
@@ -59,6 +65,7 @@ export async function submitServerExamAttempt(params: {
 
     return {
       ok: true,
+      attemptId: params.attemptId,
       score: Number(data.score) || 0,
       percentage: Number(data.score_percentage) || 0,
       passed: !!data.passed,

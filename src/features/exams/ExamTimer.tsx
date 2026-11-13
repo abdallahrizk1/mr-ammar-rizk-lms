@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { Clock, AlertTriangle } from 'lucide-react';
 
 interface ExamTimerProps {
@@ -10,45 +10,68 @@ interface ExamTimerProps {
 }
 
 export function ExamTimer({ initialSeconds, onTimeUp, onTick }: ExamTimerProps) {
-  const [remaining, setRemaining] = useState(initialSeconds);
+  const [remaining, setRemaining] = useState<number>(initialSeconds);
+  const deadlineRef = useRef<number>(Date.now() + initialSeconds * 1000);
+  const hasTriggeredTimeUpRef = useRef<boolean>(false);
+  const onTimeUpRef = useRef(onTimeUp);
+  const onTickRef = useRef(onTick);
 
   useEffect(() => {
+    onTimeUpRef.current = onTimeUp;
+    onTickRef.current = onTick;
+  }, [onTimeUp, onTick]);
+
+  useEffect(() => {
+    deadlineRef.current = Date.now() + initialSeconds * 1000;
     setRemaining(initialSeconds);
+    hasTriggeredTimeUpRef.current = false;
   }, [initialSeconds]);
 
-  useEffect(() => {
-    if (remaining <= 0) {
-      onTimeUp();
-      return;
+  const updateRemaining = useCallback(() => {
+    const nextRemaining = Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000));
+    setRemaining(nextRemaining);
+    if (onTickRef.current) {
+      onTickRef.current(nextRemaining);
     }
+    if (nextRemaining === 0 && !hasTriggeredTimeUpRef.current) {
+      hasTriggeredTimeUpRef.current = true;
+      onTimeUpRef.current();
+    }
+  }, []);
 
-    const timer = setInterval(() => {
-      setRemaining((prev) => {
-        const next = prev - 1;
-        if (onTick) onTick(next);
-        if (next <= 0) {
-          clearInterval(timer);
-          onTimeUp();
-          return 0;
-        }
-        return next;
-      });
-    }, 1000);
+  useEffect(() => {
+    updateRemaining();
+    const interval = setInterval(updateRemaining, 500);
 
-    return () => clearInterval(timer);
-  }, [onTimeUp, onTick, remaining]);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        updateRemaining();
+      }
+    };
 
-  const minutes = Math.floor(remaining / 60);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [updateRemaining]);
+
+  const hours = Math.floor(remaining / 3600);
+  const minutes = Math.floor((remaining % 3600) / 60);
   const seconds = remaining % 60;
-  const formatted = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-  const isUrgent = remaining < 180; // less than 3 mins
+  const formatted = hours > 0
+    ? `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+    : `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+
+  const isUrgent = remaining <= 120; // Last 2 minutes
 
   return (
     <div
       dir="ltr"
       className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-mono text-xs sm:text-sm font-black border transition ${
         isUrgent
-          ? 'bg-rose-50 border-rose-300 text-rose-600 animate-pulse dark:bg-rose-950/50 dark:border-rose-800 dark:text-rose-300'
+          ? 'bg-rose-50 border-rose-400 text-rose-600 animate-pulse dark:bg-rose-950/60 dark:border-rose-700 dark:text-rose-300 ring-2 ring-rose-500/30'
           : 'bg-slate-100 border-slate-200 text-slate-800 dark:bg-[#071719] dark:border-teal-500/30 dark:text-emerald-400'
       }`}
     >

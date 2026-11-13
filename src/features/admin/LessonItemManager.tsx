@@ -1,101 +1,85 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Plus, Video, FileText, CheckSquare, Lock, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
+import { Plus, Video, FileText, CheckSquare, Lock, Trash2 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import type { AdminLesson, AdminLessonItem } from './admin-types';
 
-interface LessonItemManagerProps {
-  lesson: AdminLesson;
-}
+interface LessonItemManagerProps { lesson: AdminLesson; }
 
 export function LessonItemManager({ lesson }: LessonItemManagerProps) {
   const [items, setItems] = useState<AdminLessonItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
-
   const [itemType, setItemType] = useState<AdminLessonItem['item_type']>('video');
   const [title, setTitle] = useState('');
   const [r2Path, setR2Path] = useState('');
   const [durationSec, setDurationSec] = useState('1800');
   const [unlockAfterExam, setUnlockAfterExam] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-
-  const [exams, setExams] = useState<{ id: string; title: string }[]>([]);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [exams, setExams] = useState<{ id: string; title: string; exam_type?: string }[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<string>('');
 
   const fetchItems = async () => {
-    setIsLoading(true);
+    setIsLoading(true); setErrorMsg(null);
     try {
       const supabase = createClient();
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsLoading(false); return; }
       const [itemsRes, examsRes] = await Promise.all([
-        supabase
-          .from('lesson_items')
-          .select('*')
-          .eq('lesson_id', lesson.id)
-          .is('deleted_at', null)
-          .order('sort_order', { ascending: true }),
-        supabase
-          .from('exams')
-          .select('id, title')
-          .eq('lesson_id', lesson.id)
-          .is('deleted_at', null),
+        supabase.from('lesson_items').select('*').eq('lesson_id', lesson.id).is('deleted_at', null).order('sort_order', { ascending: true }),
+        supabase.from('exams').select('id, title, exam_type').eq('lesson_id', lesson.id).is('deleted_at', null),
       ]);
-
-      if (itemsRes.data) setItems(itemsRes.data);
-      if (examsRes.data) {
-        setExams(examsRes.data);
-        if (examsRes.data.length > 0) setSelectedExamId(examsRes.data[0].id);
+      const err = itemsRes.error || examsRes.error;
+      if (err) { await handleProtectedRpcAuthFailure(err, supabase); setErrorMsg(err.message || 'تعذر تحميل عناصر المحاضرة'); }
+      else {
+        if (itemsRes.data) setItems(itemsRes.data);
+        if (examsRes.data) { setExams(examsRes.data); if (examsRes.data.length > 0) setSelectedExamId(examsRes.data[0].id); }
       }
-    } catch {}
+    } catch { setErrorMsg('حدث خطأ في الاتصال بالسيرفر'); }
     setIsLoading(false);
   };
 
-  useEffect(() => {
-    fetchItems();
-  }, [lesson.id]);
+  useEffect(() => { fetchItems(); }, [lesson.id]);
 
   const handleAddItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
-
-    setIsSaving(true);
+    setIsSaving(true); setErrorMsg(null);
     try {
       const supabase = createClient();
-      const { data } = await supabase
-        .from('lesson_items')
-        .insert({
-          lesson_id: lesson.id,
-          title: title.trim(),
-          item_type: itemType,
-          sort_order: items.length + 1,
-          r2_path_or_url: r2Path.trim() || null,
-          duration_seconds: itemType === 'video' ? Number(durationSec) || 0 : null,
-          unlock_after_exam_id: unlockAfterExam && selectedExamId ? selectedExamId : null,
-        })
-        .select()
-        .single();
-
-      if (data) {
-        setItems((prev) => [...prev, data]);
-        setTitle('');
-        setR2Path('');
-        setIsModalOpen(false);
-      }
-    } catch {}
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsSaving(false); return; }
+      const isExamItem = itemType === 'quiz' || itemType === 'homework';
+      const { data, error } = await supabase.from('lesson_items').insert({
+        lesson_id: lesson.id, title: title.trim(), item_type: itemType, sort_order: items.length + 1,
+        exam_id: isExamItem ? (selectedExamId || null) : null, r2_path_or_url: isExamItem ? null : (r2Path.trim() || null),
+        duration_seconds: itemType === 'video' ? Number(durationSec) || 0 : 0,
+        unlock_after_exam_id: !isExamItem && unlockAfterExam && selectedExamId ? selectedExamId : null,
+      }).select().single();
+      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setErrorMsg(error.message || 'تعذر إضافة العنصر'); }
+      else if (data) { setItems((prev) => [...prev, data]); setTitle(''); setR2Path(''); setIsModalOpen(false); }
+    } catch { setErrorMsg('حدث خطأ أثناء الإضافة'); }
     setIsSaving(false);
   };
 
   const handleDeleteItem = async (id: string) => {
+    setErrorMsg(null);
     try {
       const supabase = createClient();
-      await supabase.from('lesson_items').update({ deleted_at: new Date().toISOString() }).eq('id', id);
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
+      const { error } = await supabase.from('lesson_items').update({ deleted_at: new Date().toISOString() }).eq('id', id);
+      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setErrorMsg(error.message || 'تعذر حذف العنصر'); return; }
       setItems((prev) => prev.filter((i) => i.id !== id));
-    } catch {}
+    } catch { setErrorMsg('حدث خطأ أثناء الحذف'); }
   };
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-teal-500/20 dark:bg-[#091D20] space-y-4" dir="rtl">
+      {errorMsg && <div className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">{errorMsg}</div>}
       <div className="flex items-center justify-between border-b border-slate-100 dark:border-teal-500/10 pb-3">
         <div>
           <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -178,7 +162,7 @@ export function LessonItemManager({ lesson }: LessonItemManagerProps) {
               <select
                 value={itemType}
                 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                onChange={(e) => setItemType(e.target.value as any)}
+                onChange={(e) => { const v = e.target.value as any; setItemType(v); const m = exams.find((x) => x.exam_type === v); setSelectedExamId(m ? m.id : ''); }}
                 className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]"
               >
                 <option value="video">فيديو شرح HLS</option>
@@ -202,30 +186,26 @@ export function LessonItemManager({ lesson }: LessonItemManagerProps) {
               />
             </div>
 
-            <div>
-              <label className="text-[11px] font-bold block mb-1">مسار الملف في Cloudflare R2 / URL</label>
-              <input
-                type="text"
-                value={r2Path}
-                onChange={(e) => setR2Path(e.target.value)}
-                placeholder="r2://courses/chapter-1/lecture-1/master.m3u8"
-                className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719] text-left"
-                dir="ltr"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 p-2.5 rounded-xl bg-slate-50 dark:bg-[#071719] border text-xs">
-              <input
-                type="checkbox"
-                id="unlockCheck"
-                checked={unlockAfterExam}
-                onChange={(e) => setUnlockAfterExam(e.target.checked)}
-                className="h-4 w-4 rounded accent-bio-teal"
-              />
-              <label htmlFor="unlockCheck" className="cursor-pointer font-bold">
-                🔒 قفل هذا العنصر حتى يقوم الطالب بتسليم الامتحان
-              </label>
-            </div>
+            {(itemType === 'quiz' || itemType === 'homework') ? (
+              <div>
+                <label className="text-[11px] font-bold block mb-1">ربط بالامتحان المنشأ *</label>
+                <select value={selectedExamId} onChange={(e) => setSelectedExamId(e.target.value)} className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]" required>
+                  <option value="">{exams.length ? '-- اختر الامتحان --' : 'أنشئ امتحاناً لهذه المحاضرة من بنك الامتحانات أولاً'}</option>
+                  {exams.map((ex) => <option key={ex.id} value={ex.id}>{ex.title}</option>)}
+                </select>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label className="text-[11px] font-bold block mb-1">مسار الملف في Cloudflare R2 / URL</label>
+                  <input type="text" value={r2Path} onChange={(e) => setR2Path(e.target.value)} placeholder="r2://courses/chapter-1/lecture-1/master.m3u8" className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719] text-left" dir="ltr" />
+                </div>
+                <div className="flex items-center gap-2 p-2 rounded-xl bg-slate-50 dark:bg-[#071719] border text-xs">
+                  <input type="checkbox" id="unlockCheck" checked={unlockAfterExam} onChange={(e) => setUnlockAfterExam(e.target.checked)} className="h-4 w-4 rounded accent-bio-teal" />
+                  <label htmlFor="unlockCheck" className="cursor-pointer font-bold">🔒 قفل هذا العنصر حتى يقوم الطالب بتسليم الامتحان</label>
+                </div>
+              </>
+            )}
 
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setIsModalOpen(false)} className="px-3 py-1.5 rounded-lg border text-xs">إلغاء</button>

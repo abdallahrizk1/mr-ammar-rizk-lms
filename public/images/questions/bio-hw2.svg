@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 540" style="direction: rtl; font-family: 'Cairo', 'Tajawal', 'Segoe UI', Arial, sans-serif;">
+  <rect width="800" height="540" rx="24" fill="#f8fafc" stroke="#1d4ed8" stroke-width="3"/>
+  <rect x="24" y="20" width="752" height="46" rx="12" fill="#1e3a8a"/>
+  <text x="756" y="49" fill="#ffffff" font-size="18" font-weight="700" text-anchor="start">سؤال واجب (2) — مناطق القطعة العضلية أثناء الانقباض</text>
+
+  <!-- Diagram Box: Sarcomere -->
+  <rect x="24" y="80" width="290" height="190" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+  <text x="169" y="106" fill="#1e3a8a" font-size="14" font-weight="700" text-anchor="middle">القطعة العضلية (الساركومير)</text>
+  <!-- Z lines -->
+  <line x1="56" y1="130" x2="56" y2="230" stroke="#0f172a" stroke-width="5"/>
+  <line x1="282" y1="130" x2="282" y2="230" stroke="#0f172a" stroke-width="5"/>
+  <text x="56" y="250" fill="#0f172a" font-size="12" font-weight="700" text-anchor="middle">Z</text>
+  <text x="282" y="250" fill="#0f172a" font-size="12" font-weight="700" text-anchor="middle">Z</text>
+  <!-- Actin filaments -->
+  <line x1="56" y1="150" x2="145" y2="150" stroke="#2563eb" stroke-width="4"/>
+  <line x1="193" y1="150" x2="282" y2="150" stroke="#2563eb" stroke-width="4"/>
+  <line x1="56" y1="210" x2="145" y2="210" stroke="#2563eb" stroke-width="4"/>
+  <line x1="193" y1="210" x2="282" y2="210" stroke="#2563eb" stroke-width="4"/>
+  <!-- Myosin filaments -->
+  <line x1="100" y1="180" x2="238" y2="180" stroke="#dc2626" stroke-width="9"/>
+  <!-- H zone bracket -->
+  <rect x="145" y="132" width="48" height="96" fill="#fde047" fill-opacity="0.25" stroke="#ca8a04" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <text x="169" y="126" fill="#b45309" font-size="12" font-weight="700" text-anchor="middle">المنطقة H</text>
+
+  <!-- Question Stem -->
+  <rect x="330" y="80" width="446" height="190" rx="16" fill="#ffffff" stroke="#bfdbfe" stroke-width="2"/>
+  <text x="756" y="122" fill="#0f172a" font-size="19" font-weight="700" text-anchor="start">أثناء الانقباض العضلي التام للييفة</text>
+  <text x="756" y="158" fill="#0f172a" font-size="19" font-weight="700" text-anchor="start">العضلية، أي المناطق أو التراكيب</text>
+  <text x="756" y="194" fill="#1d4ed8" font-size="19" font-weight="700" text-anchor="start">التالية يقل طولها وقد تختفي تماماً؟</text>
+
+  <!-- Options -->
+  <g transform="translate(24, 290)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#1e3a8a"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">أ</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">المنطقة المعتمة A</text>
+  </g>
+  <g transform="translate(24, 350)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#1e3a8a"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">ب</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">المنطقة شبه المضيئة H</text>
+  </g>
+  <g transform="translate(24, 410)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#1e3a8a"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">ج</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">طول خيوط الميوسين السميكة</text>
+  </g>
+  <g transform="translate(24, 470)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#1e3a8a"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">د</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">طول خيوط الأكتين الرفيعة</text>
+  </g>
+</svg>

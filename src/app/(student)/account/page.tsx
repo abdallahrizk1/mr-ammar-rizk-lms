@@ -21,7 +21,7 @@ import { WatchHistoryTab } from '@/features/account/WatchHistoryTab';
 import { MistakesBankTab } from '@/features/account/MistakesBankTab';
 import { MobileAccountTabs } from '@/features/account/MobileAccountTabs';
 import type { StudentMistakeItem } from '@/lib/data/exam-types';
-import { loadStudentAccountData, deleteStudentMistakes } from '@/features/account/account-data-loader';
+import { loadStudentAccountData } from '@/features/account/account-data-loader';
 
 const VALID_TABS = new Set<string>(['profile', 'security', 'quizzes', 'homework', 'watch_history', 'mistakes']);
 
@@ -62,19 +62,12 @@ function AccountPageContent() {
   const quizResults = bundle?.quizResults || [];
   const homeworkResults = bundle?.homeworkResults || [];
 
-  const handleMistakesUpdated = async (updated: StudentMistakeItem[]) => {
-    const remainingIds = new Set(updated.map((m) => m.id));
-    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const removedDbIds = mistakes
-      .filter((m) => !remainingIds.has(m.id) && UUID_REGEX.test(m.id))
-      .map((m) => m.id);
+  const handleMistakesUpdated = (updated: StudentMistakeItem[]) => {
     if (bundle) {
       queryClient.setQueryData(['student-account-data'], { ...bundle, mistakes: updated });
     }
-    if (removedDbIds.length > 0) {
-      try {
-        await deleteStudentMistakes(removedDbIds);
-      } catch {}
+    if (updated.length !== mistakes.length) {
+      queryClient.invalidateQueries({ queryKey: ['student-dashboard-data'] });
     }
   };
 

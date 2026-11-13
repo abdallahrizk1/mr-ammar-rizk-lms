@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { X, Play, Award, Clock, Users, CheckCircle2, TrendingUp, HelpCircle } from 'lucide-react';
+import { X, Play, Award, Clock, HelpCircle } from 'lucide-react';
 import { LectureMaterials } from '@/lib/data/courses-types';
 
 interface QuizPreCardModalProps {
@@ -74,40 +74,6 @@ export function QuizPreCardModal({ courseId, lecture, onClose }: QuizPreCardModa
               </span>
             </div>
           </div>
-
-          {/* Statistical Card */}
-          <div className="rounded-2xl border border-bio-teal/20 bg-bio-teal/5 dark:bg-[#071719] p-3.5 space-y-3 text-xs">
-            <span className="text-xs font-bold text-bio-teal dark:text-emerald-400 flex items-center gap-1.5">
-              <TrendingUp className="h-4 w-4" />
-              إحصائيات درجات الطلاب في هذا الاختبار
-            </span>
-
-            <div className="grid grid-cols-3 gap-1.5 pt-0.5 text-center">
-              <div className="rounded-xl bg-white dark:bg-[#091D20] p-2.5 border border-slate-200/60 dark:border-teal-500/15">
-                <span className="text-[10px] text-slate-400 block mb-0.5">أقل نتيجة</span>
-                <span className="text-xs sm:text-sm font-black text-rose-500">{quiz.lowestScore}</span>
-              </div>
-              <div className="rounded-xl bg-white dark:bg-[#091D20] p-2.5 border border-slate-200/60 dark:border-teal-500/15">
-                <span className="text-[10px] text-slate-400 block mb-0.5">المتوسط</span>
-                <span className="text-xs sm:text-sm font-black text-amber-500">{quiz.avgScore}</span>
-              </div>
-              <div className="rounded-xl bg-white dark:bg-[#091D20] p-2.5 border border-slate-200/60 dark:border-teal-500/15">
-                <span className="text-[10px] text-slate-400 block mb-0.5">أعلى نتيجة</span>
-                <span className="text-xs sm:text-sm font-black text-emerald-500">{quiz.highestScore}</span>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 pt-2 border-t border-bio-teal/15 text-[11px] text-slate-600 dark:text-teal-200/70">
-              <span className="flex items-center gap-1">
-                <Users className="h-3.5 w-3.5 text-bio-teal shrink-0" />
-                مرات الدخول: {quiz.attemptsCount} طالب
-              </span>
-              <span className="flex items-center gap-1">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
-                مرات الإنهاء: {quiz.completionsCount} طالب
-              </span>
-            </div>
-          </div>
         </div>
 
         {/* Footer Actions */}
@@ -120,14 +86,24 @@ export function QuizPreCardModal({ courseId, lecture, onClose }: QuizPreCardModa
             إغلاق
           </button>
 
-          <Link
-            href={`/courses/${courseId}/exam/${quiz.id}`}
-            prefetch={false}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-5 py-2 text-xs font-bold shadow-sm transition active:scale-95"
-          >
-            <Play className="h-3.5 w-3.5" />
-            <span>ابدأ الامتحان الآن</span>
-          </Link>
+          {quiz.id ? (
+            <Link
+              href={`/courses/${courseId}/exam/${quiz.id}`}
+              prefetch={false}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-5 py-2 text-xs font-bold shadow-sm transition active:scale-95"
+            >
+              <Play className="h-3.5 w-3.5" />
+              <span>ابدأ الامتحان الآن</span>
+            </Link>
+          ) : (
+            <button
+              type="button"
+              disabled
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 px-5 py-2 text-xs font-bold cursor-not-allowed"
+            >
+              <span>الاختبار غير متاح حالياً</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

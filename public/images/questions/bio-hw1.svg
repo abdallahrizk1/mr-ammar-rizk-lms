@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 540" style="direction: rtl; font-family: 'Cairo', 'Tajawal', 'Segoe UI', Arial, sans-serif;">
+  <rect width="800" height="540" rx="24" fill="#f8fafc" stroke="#1d4ed8" stroke-width="3"/>
+  <rect x="24" y="20" width="752" height="46" rx="12" fill="#1e3a8a"/>
+  <text x="756" y="49" fill="#ffffff" font-size="18" font-weight="700" text-anchor="start">سؤال واجب (1) — عظام القفص الصدري في الإنسان</text>
+
+  <!-- Diagram Box: Ribcage Count Breakdown -->
+  <rect x="24" y="80" width="290" height="190" rx="16" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+  <text x="169" y="106" fill="#1e3a8a" font-size="14" font-weight="700" text-anchor="middle">مكونات القفص الصدري</text>
+  <rect x="44" y="122" width="250" height="32" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="169" y="143" fill="#1e40af" font-size="13" font-weight="700" text-anchor="middle">12 زوجاً من الضلوع</text>
+  <rect x="44" y="162" width="250" height="32" rx="8" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="169" y="183" fill="#92400e" font-size="13" font-weight="700" text-anchor="middle">عظمة القص الأمامية</text>
+  <rect x="44" y="202" width="250" height="32" rx="8" fill="#dcfce7" stroke="#22c55e" stroke-width="1.5"/>
+  <text x="169" y="223" fill="#166534" font-size="13" font-weight="700" text-anchor="middle">الفقرات الظهرية المتصلة بها</text>
+
+  <!-- Question Stem -->
+  <rect x="330" y="80" width="446" height="190" rx="16" fill="#ffffff" stroke="#bfdbfe" stroke-width="2"/>
+  <text x="756" y="122" fill="#0f172a" font-size="19" font-weight="700" text-anchor="start">كم يبلغ عدد العظام الكلي المكون</text>
+  <text x="756" y="158" fill="#0f172a" font-size="19" font-weight="700" text-anchor="start">للقفص الصدري (الضلوع وعظمة القص</text>
+  <text x="756" y="194" fill="#1d4ed8" font-size="19" font-weight="700" text-anchor="start">والفقرات الظهرية) في الإنسان البالغ؟</text>
+
+  <!-- Options -->
+  <g transform="translate(24, 290)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#1e3a8a"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">أ</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">25 عظمة فقط</text>
+  </g>
+  <g transform="translate(24, 350)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#1e3a8a"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">ب</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">33 عظمة فقط</text>
+  </g>
+  <g transform="translate(24, 410)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#1e3a8a"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">ج</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">37 عظمة</text>
+  </g>
+  <g transform="translate(24, 470)">
+    <rect width="752" height="50" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+    <rect x="698" y="8" width="42" height="34" rx="8" fill="#1e3a8a"/>
+    <text x="719" y="31" fill="#ffffff" font-size="16" font-weight="700" text-anchor="middle">د</text>
+    <text x="682" y="31" fill="#1e293b" font-size="17" font-weight="600" text-anchor="start">24 عظمة فقط</text>
+  </g>
+</svg>

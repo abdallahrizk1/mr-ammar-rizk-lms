@@ -99,7 +99,7 @@ export function CourseCard({ course }: CourseCardProps) {
             className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#134647] hover:bg-bio-teal dark:bg-emerald-600 dark:hover:bg-emerald-500 py-2 text-xs font-bold text-white shadow-sm transition active:scale-95"
           >
             {isNavigating ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
-            <span>{isNavigating ? 'جارٍ التحميل...' : 'تفعيل الاشتراك الآن'}</span>
+            <span>{isNavigating ? 'جارٍ التحميل...' : (course.isFree ? 'تفعيل الكورس المجاني' : 'تفعيل الاشتراك الآن')}</span>
           </Link>
         )}
       </div>

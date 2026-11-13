@@ -135,7 +135,9 @@ export function HomeworkResultsTab({ homeworkResults }: HomeworkResultsTabProps)
 
       {selectedResult && (
         <AnswerReviewModal
+          attemptId={selectedResult.id}
           result={selectedResult}
+          examName={selectedResult.examName}
           onClose={() => setSelectedResult(null)}
         />
       )}

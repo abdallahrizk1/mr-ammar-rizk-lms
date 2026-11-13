@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Layers, BookOpen, RefreshCw } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import type { AdminCourse } from './admin-types';
 import { CourseModal } from './CourseModal';
 import { CourseCard } from './CourseCard';
@@ -27,24 +28,31 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
   const [isBundle, setIsBundle] = useState(false);
   const [bannerImageUrl, setBannerImageUrl] = useState('/images/teacher-circle.png');
   const [isSaving, setIsSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const fetchCourses = async () => {
     setIsLoading(true);
+    setErrorMsg(null);
     try {
       const supabase = createClient();
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsLoading(false); return; }
       const { data, error } = await supabase
         .from('courses')
         .select('*')
         .is('deleted_at', null)
         .order('created_at', { ascending: false });
 
-      if (!error && data) {
+      if (error) {
+        await handleProtectedRpcAuthFailure(error, supabase);
+        setErrorMsg(error.message || 'تعذر تحميل الكورسات');
+      } else if (data) {
         setCourses(data);
         if (data.length > 0 && !selectedCourseId) {
           onSelectCourse(data[0]);
         }
       }
-    } catch {}
+    } catch { setErrorMsg('حدث خطأ في الاتصال بالسيرفر'); }
     setIsLoading(false);
   };
 
@@ -83,12 +91,17 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
     if (!title.trim()) return;
 
     setIsSaving(true);
+    setErrorMsg(null);
     try {
       const supabase = createClient();
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsSaving(false); return; }
+      const parsedPrice = Number(price) || 0;
       const payload = {
         title: title.trim(),
         description: description.trim() || null,
-        price: Number(price) || 0,
+        price: parsedPrice,
+        is_free: parsedPrice <= 0,
         grade_level: gradeLevel,
         education_type: educationType,
         validity_days: Number(validityDays) || 180,
@@ -97,45 +110,37 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
         is_published: true,
       };
 
-      if (editingCourse) {
-        const { data, error } = await supabase
-          .from('courses')
-          .update(payload)
-          .eq('id', editingCourse.id)
-          .select()
-          .single();
+      const { data, error } = editingCourse
+        ? await supabase.from('courses').update(payload).eq('id', editingCourse.id).select().single()
+        : await supabase.from('courses').insert(payload).select().single();
 
-        if (!error && data) {
-          setCourses((prev) => prev.map((c) => (c.id === data.id ? data : c)));
-          onSelectCourse(data);
-        }
-      } else {
-        const { data, error } = await supabase
-          .from('courses')
-          .insert(payload)
-          .select()
-          .single();
-
-        if (!error && data) {
-          setCourses((prev) => [data, ...prev]);
-          onSelectCourse(data);
-        }
+      if (error) {
+        await handleProtectedRpcAuthFailure(error, supabase);
+        setErrorMsg(error.message || 'تعذر حفظ الكورس');
+      } else if (data) {
+        setCourses((prev) => editingCourse ? prev.map((c) => (c.id === data.id ? data : c)) : [data, ...prev]);
+        onSelectCourse(data);
+        setIsModalOpen(false);
       }
-      setIsModalOpen(false);
-    } catch {}
+    } catch { setErrorMsg('حدث خطأ أثناء حفظ الكورس'); }
     setIsSaving(false);
   };
 
   const handleDeleteCourse = async (courseId: string) => {
+    setErrorMsg(null);
     try {
       const supabase = createClient();
-      await supabase.from('courses').update({ deleted_at: new Date().toISOString() }).eq('id', courseId);
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
+      const { error } = await supabase.from('courses').update({ deleted_at: new Date().toISOString() }).eq('id', courseId);
+      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setErrorMsg(error.message || 'تعذر حذف الكورس'); return; }
       setCourses((prev) => prev.filter((c) => c.id !== courseId));
-    } catch {}
+    } catch { setErrorMsg('حدث خطأ أثناء حذف الكورس'); }
   };
 
   return (
     <div className="space-y-4" dir="rtl">
+      {errorMsg && <div className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">{errorMsg}</div>}
       <div className="flex items-center justify-between">
         <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
           <BookOpen className="h-5 w-5 text-bio-teal dark:text-emerald-400" />

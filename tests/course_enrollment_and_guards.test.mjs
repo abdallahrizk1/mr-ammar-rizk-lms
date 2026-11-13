@@ -126,11 +126,13 @@ test('Zero Prefetch Violations & Navbar/Drawer/Player/Auth Regression Guards', (
   assert.ok(loader.includes('if (!session?.user)'), 'CourseDetailLoader must avoid calling authenticated RPCs when unauthenticated');
 
   const player = fs.readFileSync(path.join(srcDir, 'features', 'video-player', 'CrossPlatformHlsPlayer.tsx'), 'utf8');
-  assert.ok(player.includes('maxBufferLength: 10') && player.includes('maxMaxBufferLength: 20'), 'HLS player must use conservative forward buffering');
-  assert.ok(player.includes('backBufferLength: 90') && player.includes('preload="auto"'), 'HLS player must retain backBufferLength: 90 and preload="auto"');
-  assert.ok(player.includes('hls.nextLevel') && !player.includes('hls.currentLevel ='), 'HLS player must switch quality via nextLevel to avoid in-flight aborts and buffer flushes');
-  assert.ok(player.includes('netRetries++ < 2') && player.includes('mediaRetries++ < 2'), 'HLS player must bound fatal network/media retries');
-  assert.ok(player.includes("useState<string>('تلقائي')"), 'HLS player UI must default to auto ABR matching hls.js startup');
+  const hlsEngine = fs.readFileSync(path.join(srcDir, 'features', 'video-player', 'useHlsEngine.ts'), 'utf8');
+  assert.ok(player.includes('useHlsEngine') && player.includes('preload="auto"'), 'HLS player must use modular useHlsEngine hook and retain preload="auto"');
+  assert.ok(hlsEngine.includes('maxBufferLength: 30') && hlsEngine.includes('maxMaxBufferLength: 60') && hlsEngine.includes('capLevelToPlayerSize: true'), 'HLS engine must bound forward buffering, enforce 25MB ceiling, and cap ABR level to player size');
+  assert.ok(hlsEngine.includes('backBufferLength: 30') && hlsEngine.includes('maxBufferSize: 25 * 1000 * 1000'), 'HLS engine must enforce bounded backBufferLength and maxBufferSize memory ceiling');
+  assert.ok(hlsEngine.includes('hls.nextLevel') && !hlsEngine.includes('hls.currentLevel ='), 'HLS engine must switch quality via nextLevel to avoid in-flight aborts and buffer flushes');
+  assert.ok(hlsEngine.includes('retryCountRef.current >= BACKOFF_DELAYS_MS.length') && hlsEngine.includes('refresh403CountRef.current >= 3') && hlsEngine.includes('mediaRetryCountRef.current < 2'), 'HLS engine must bound fatal network, 403 manifest refresh, and media recovery retries');
+  assert.ok(hlsEngine.includes("useState<string>('تلقائي')"), 'HLS engine UI must default to auto ABR matching hls.js startup');
 });
 
 test('Rejected payment receipts, logout/login cache isolation, and course detail guards', async () => {

@@ -87,7 +87,7 @@ export async function loadCourseDetailTree(courseId: string): Promise<CourseDeta
 
   const supabase = createClient();
   const [{ data: c, error: courseError }, { session }] = await Promise.all([
-    supabase.from('courses').select('*').eq('id', courseId).single(),
+    supabase.from('courses').select('*').eq('id', courseId).is('deleted_at', null).maybeSingle(),
     verifyClientSession({ supabase }),
   ]);
 
@@ -100,7 +100,7 @@ export async function loadCourseDetailTree(courseId: string): Promise<CourseDeta
   const { syncStudentStorageOwner } = await import('@/lib/utils/student-storage');
   syncStudentStorageOwner(session.user.id);
 
-  const [coursesMetaRes, linksRes, enrollmentsRes, rejectedRes, treeRes] = await Promise.all([
+  const [coursesMetaRes, linksRes, enrollmentsRes, rejectedRes, treeRes, completionsRes] = await Promise.all([
     supabase.from('courses').select('id, is_bundle, is_free').eq('is_published', true).is('deleted_at', null),
     supabase.from('course_modules_map').select('course_id, module_id'),
     supabase
@@ -114,6 +114,7 @@ export async function loadCourseDetailTree(courseId: string): Promise<CourseDeta
       .eq('student_id', session.user.id)
       .eq('status', 'rejected'),
     supabase.rpc('get_course_tree_with_locks', { p_course_id: courseId }),
+    supabase.from('lesson_completions').select('lesson_id').eq('student_id', session.user.id),
   ]);
 
   const authErr = [enrollmentsRes.error, rejectedRes.error, treeRes.error].find(Boolean);
@@ -143,7 +144,14 @@ export async function loadCourseDetailTree(courseId: string): Promise<CourseDeta
     activeDirectMap
   );
   const rawModules = Array.isArray(treeRes.data) ? mapTreeDataToModules(treeRes.data) : [];
-  const lecturesCount = rawModules.reduce((acc, m) => acc + m.lectures.length, 0);
+  const lessonIds = new Set(rawModules.flatMap((m) => m.lectures.map((l) => l.id)));
+  const lecturesCount = lessonIds.size;
+  const completedSet = new Set(
+    (Array.isArray(completionsRes.data) ? completionsRes.data : [])
+      .map((row: { lesson_id?: string }) => row.lesson_id)
+      .filter((id: string | undefined): id is string => !!id && lessonIds.has(id))
+  );
+  const progress = lecturesCount > 0 && access.hasContentAccess ? Math.min(100, Math.round((completedSet.size / lecturesCount) * 100)) : 0;
 
   return {
     isAuthenticated: true,
@@ -160,7 +168,7 @@ export async function loadCourseDetailTree(courseId: string): Promise<CourseDeta
       isFree: access.isFree,
       isTemporary: access.isTemporary,
       isSuggested: !!c.is_suggested,
-      progress: 0,
+      progress,
       bannerImage: c.thumbnail_url || c.banner_image_url || '/images/teacher-circle.png',
       lecturesCount,
       modules: [],

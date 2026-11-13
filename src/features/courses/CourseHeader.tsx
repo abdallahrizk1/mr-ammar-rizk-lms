@@ -77,7 +77,7 @@ export function CourseHeader({ course, isAuthenticated }: CourseHeaderProps) {
               className="inline-flex items-center gap-1.5 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-4 py-2 text-xs font-bold shadow-sm transition active:scale-95"
             >
               {isNavigating ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
-              <span>{isNavigating ? 'جارٍ الانتقال...' : 'الاشتراك وتفعيل الكورس'}</span>
+              <span>{isNavigating ? 'جارٍ الانتقال...' : (course.isFree ? 'تفعيل الكورس المجاني' : 'الاشتراك وتفعيل الكورس')}</span>
             </Link>
           )}
           {!course.isEnrolled && course.isFree && isAuthenticated === false && (

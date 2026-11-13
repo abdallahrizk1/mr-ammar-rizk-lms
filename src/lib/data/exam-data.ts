@@ -134,9 +134,9 @@ export const SAMPLE_MISTAKES: StudentMistakeItem[] = [
       questionText: q.questionText,
       diagramTitle: q.diagramTitle || (i === 0 ? 'تشريح أربطة مفصل الركبة في الإنسان' : undefined),
       choices: q.choices,
-      studentChoiceIndex: (q.correctChoiceIndex + 2) % 4,
-      correctChoiceIndex: q.correctChoiceIndex,
-      explanation: q.explanation,
+      studentChoiceIndex: ((q.correctChoiceIndex ?? 0) + 2) % 4,
+      correctChoiceIndex: q.correctChoiceIndex ?? 0,
+      explanation: q.explanation || 'تفسير السؤال',
     };
   }),
   ...HW_TITLES.slice(0, 4).map((sourceTitle, i): StudentMistakeItem => {
@@ -149,9 +149,9 @@ export const SAMPLE_MISTAKES: StudentMistakeItem[] = [
       questionText: q.questionText,
       diagramTitle: q.diagramTitle || 'توزيع فقرات العمود الفقري والضلوع',
       choices: q.choices,
-      studentChoiceIndex: (q.correctChoiceIndex + 1) % 4,
-      correctChoiceIndex: q.correctChoiceIndex,
-      explanation: q.explanation,
+      studentChoiceIndex: ((q.correctChoiceIndex ?? 0) + 1) % 4,
+      correctChoiceIndex: q.correctChoiceIndex ?? 0,
+      explanation: q.explanation || 'تفسير السؤال',
     };
   }),
 ];
