@@ -147,7 +147,7 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
       <div
         ref={containerRef}
         onScroll={handleContainerScroll}
-        className="relative w-full max-w-5xl max-h-[82dvh] overflow-auto flex rounded-2xl bg-black/50 border border-white/10 p-1.5 sm:p-3"
+        className="relative w-full max-w-5xl flex-1 min-h-0 max-h-[82dvh] overflow-auto flex rounded-2xl bg-black/50 border border-white/10 p-1.5 sm:p-3"
         style={{ touchAction: 'pan-x pan-y pinch-zoom' }}
         dir="ltr"
         onClick={(e) => e.stopPropagation()}

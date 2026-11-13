@@ -126,6 +126,7 @@ test('computeFittedLightboxSize scales portrait & landscape images monotonically
 
   const lightbox = readSrc('src/components/ui/ImageLightboxModal.tsx');
   assert.ok(lightbox.includes('computeFittedLightboxSize'), 'ImageLightboxModal must use fitted proportional helper');
+  assert.ok(lightbox.includes('flex-1 min-h-0 max-h-[82dvh]'), 'ImageLightboxModal container height must decouple from child img size');
   assert.ok(lightbox.includes('el.scrollWidth - el.clientWidth'), 'ImageLightboxModal must anchor zoomed RTL view at right edge');
 });
 
