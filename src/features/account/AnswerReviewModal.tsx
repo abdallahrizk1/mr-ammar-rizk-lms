@@ -97,7 +97,7 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
 
   return (
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm ${isFullWindow ? 'p-0' : 'p-0 sm:p-4'}`} dir="rtl">
-      <div className={`flex flex-col bg-white dark:bg-[#091D20] shadow-2xl overflow-hidden transition-all ${isFullWindow ? 'h-screen w-screen rounded-none border-0' : 'h-full sm:h-auto sm:max-h-[90vh] w-full sm:max-w-3xl rounded-none sm:rounded-3xl border-0 sm:border border-slate-200 dark:border-teal-500/30'}`}>
+      <div className={`flex flex-col bg-white dark:bg-[#091D20] shadow-2xl overflow-hidden transition-all ${isFullWindow ? 'h-[100dvh] w-screen rounded-none border-0' : 'h-[100dvh] sm:h-auto sm:max-h-[90dvh] w-full sm:max-w-3xl rounded-none sm:rounded-3xl border-0 sm:border border-slate-200 dark:border-teal-500/30'}`}>
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 p-3 sm:p-4 border-b border-slate-100 dark:border-teal-500/20 bg-bio-teal/5">
           <div className="min-w-0">
@@ -186,17 +186,15 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
               </div>
 
               {activeQuestion.image_url && (
-                <div className="relative group rounded-2xl border border-bio-teal/20 bg-bio-teal/5 p-2 text-center dark:border-teal-500/20 dark:bg-[#071719]">
-                  <img src={activeQuestion.image_url} alt={activeQuestion.question_text || 'سؤال'} className="max-h-[360px] w-full h-auto mx-auto rounded-xl object-contain cursor-zoom-in" onClick={() => setLightboxUrl(activeQuestion.image_url)} />
-                  <button type="button" onClick={() => setLightboxUrl(activeQuestion.image_url)} className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-lg bg-black/75 hover:bg-black text-white px-2 py-1 text-[10px] font-bold">
-                    <ZoomIn className="h-3 w-3" /><span>تكبير الرسم</span>
-                  </button>
+                <div className="rounded-2xl border border-bio-teal/20 bg-bio-teal/5 p-2 text-center space-y-1.5 dark:border-teal-500/20 dark:bg-[#071719]">
+                  <img src={activeQuestion.image_url} alt={activeQuestion.question_text || 'سؤال'} className="max-h-[340px] sm:max-h-[400px] w-full h-auto mx-auto rounded-xl object-contain cursor-zoom-in" onClick={() => setLightboxUrl(activeQuestion.image_url)} />
+                  <div className="flex justify-end"><button type="button" onClick={() => setLightboxUrl(activeQuestion.image_url)} className="inline-flex items-center gap-1 rounded-lg bg-slate-900/80 hover:bg-slate-900 dark:bg-emerald-600 text-white px-2.5 py-1 text-[11px] font-bold"><ZoomIn className="h-3 w-3" /><span>تكبير الرسم</span></button></div>
                 </div>
               )}
 
               <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-relaxed">{activeQuestion.question_text}</p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                 {OPTION_KEYS.map((opt, oIdx) => {
                   const isStudentAnswer = activeQuestion.selected_option === opt;
                   const isCorrectAnswer = activeQuestion.correct_option === opt;
@@ -209,8 +207,8 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
                   }
 
                   return (
-                    <div key={opt} className={`flex items-center justify-between rounded-xl border p-2.5 text-xs transition ${style}`}>
-                      <div className="flex items-center gap-2">
+                    <div key={opt} className={`flex flex-wrap items-center justify-between gap-1 rounded-xl border p-2 text-xs transition ${style}`}>
+                      <div className="flex items-center gap-1.5">
                         <span className="font-black">{OPTION_LABELS[oIdx]}</span>
                         {isStudentAnswer && <span className="rounded-md bg-black/10 dark:bg-white/10 px-1.5 py-0.5 text-[10px] font-bold">إجابتك</span>}
                       </div>

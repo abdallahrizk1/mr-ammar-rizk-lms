@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { X, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { computeFittedLightboxSize, type BoxSize } from './lightbox-sizing';
 
 interface ImageLightboxModalProps {
   imageUrl: string;
@@ -11,6 +12,11 @@ interface ImageLightboxModalProps {
 
 export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightboxModalProps) {
   const [scale, setScale] = useState(1);
+  const [boxSize, setBoxSize] = useState<BoxSize>({ width: 0, height: 0 });
+  const [naturalSize, setNaturalSize] = useState<BoxSize>({ width: 0, height: 0 });
+  const containerRef = useRef<HTMLDivElement>(null);
+  const imgRef = useRef<HTMLImageElement>(null);
+  const anchorRightRef = useRef(true);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -20,9 +26,63 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
+  useEffect(() => {
+    setScale(1);
+    anchorRightRef.current = true;
+    const img = imgRef.current;
+    if (img?.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
+    } else {
+      setNaturalSize({ width: 0, height: 0 });
+    }
+  }, [imageUrl]);
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const cs = window.getComputedStyle(el);
+      const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const padY = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      setBoxSize({
+        width: Math.max(0, Math.floor(el.clientWidth - padX)),
+        height: Math.max(0, Math.floor(el.clientHeight - padY)),
+      });
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const fitted = computeFittedLightboxSize(boxSize, naturalSize, scale);
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (scale <= 1) {
+      anchorRightRef.current = true;
+      return;
+    }
+    if (anchorRightRef.current) {
+      el.scrollLeft = Math.max(0, el.scrollWidth - el.clientWidth);
+    }
+  }, [scale, fitted?.width, fitted?.height]);
+
+  const handleContainerScroll = () => {
+    const el = containerRef.current;
+    if (!el || scale <= 1) return;
+    const maxScrollLeft = Math.max(0, el.scrollWidth - el.clientWidth);
+    anchorRightRef.current = maxScrollLeft - el.scrollLeft <= 24;
+  };
+
   const zoomIn = () => setScale((s) => Math.min(3, Math.round((s + 0.3) * 10) / 10));
   const zoomOut = () => setScale((s) => Math.max(0.6, Math.round((s - 0.3) * 10) / 10));
-  const resetZoom = () => setScale(1);
+  const resetZoom = () => {
+    anchorRightRef.current = true;
+    setScale(1);
+  };
 
   return (
     <div
@@ -45,7 +105,8 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
           <button
             type="button"
             onClick={zoomIn}
-            className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white transition active:scale-95"
+            disabled={scale >= 3}
+            className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none text-white transition active:scale-95"
             title="تكبير"
             aria-label="تكبير"
           >
@@ -54,7 +115,8 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
           <button
             type="button"
             onClick={zoomOut}
-            className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white transition active:scale-95"
+            disabled={scale <= 0.6}
+            className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none text-white transition active:scale-95"
             title="تصغير"
             aria-label="تصغير"
           >
@@ -81,22 +143,39 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
         </div>
       </div>
 
-      {/* Image Container: layout-width zoom with m-auto avoids clipping edges when zoomed */}
+      {/* Image Container: proportional fitted layout-width zoom + RTL right-edge start avoids portrait jump and left-edge crop */}
       <div
+        ref={containerRef}
+        onScroll={handleContainerScroll}
         className="relative w-full max-w-5xl max-h-[82dvh] overflow-auto flex rounded-2xl bg-black/50 border border-white/10 p-1.5 sm:p-3"
+        style={{ touchAction: 'pan-x pan-y pinch-zoom' }}
         dir="ltr"
         onClick={(e) => e.stopPropagation()}
       >
         <img
+          ref={imgRef}
           src={imageUrl}
           alt={altText || 'صورة السؤال'}
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+              setNaturalSize({ width: img.naturalWidth, height: img.naturalHeight });
+            }
+          }}
           onClick={() => (scale === 1 ? zoomIn() : resetZoom())}
           style={
-            scale === 1
-              ? { width: '100%', height: 'auto', maxHeight: 'calc(82dvh - 24px)' }
-              : { width: `${Math.round(scale * 100)}%`, maxWidth: 'none', height: 'auto' }
+            fitted
+              ? {
+                  width: `${fitted.width}px`,
+                  height: `${fitted.height}px`,
+                  maxWidth: 'none',
+                  maxHeight: 'none',
+                }
+              : scale === 1
+                ? { width: '100%', height: 'auto', maxHeight: 'calc(82dvh - 24px)' }
+                : { width: `${Math.round(scale * 100)}%`, maxWidth: 'none', height: 'auto' }
           }
-          className={`m-auto shrink-0 object-contain rounded-xl transition-all duration-200 ease-out ${
+          className={`m-auto shrink-0 object-contain rounded-xl ${
             scale === 1 ? 'cursor-zoom-in' : 'cursor-zoom-out'
           }`}
           draggable={false}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { computeFittedLightboxSize } from '../src/components/ui/lightbox-sizing.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,7 +31,7 @@ test('QuestionCard displays diagram immediately at full width and keeps zoom but
   const card = readSrc('src/features/exams/QuestionCard.tsx');
   assert.ok(card.includes('question.imageUrl ? ('), 'QuestionCard must branch on imageUrl');
   assert.ok(!card.includes('inline-block mx-auto max-w-full'), 'Must not wrap SVG img in shrink-to-fit inline-block');
-  assert.match(card, /className="block w-full h-auto max-h-\[380px\] sm:max-h-\[460px\]/, 'Question image must use w-full h-auto with responsive max-h');
+  assert.match(card, /className="block w-full h-auto max-h-\[300px\] sm:max-h-\[460px\]/, 'Question image must use w-full h-auto with responsive max-h');
   assert.ok(!card.includes('absolute bottom-3 left-3'), 'Zoom button must not overlap bottom-left corner of diagram image');
   assert.ok(card.includes('تكبير الرسم'), 'Zoom action button must remain accessible');
 
@@ -67,7 +68,7 @@ test('ImageLightboxModal scales layout width cleanly without transform edge clip
   assert.ok(lightbox.includes('keydown') && lightbox.includes("'Escape'"), 'Must preserve Escape close handler');
 });
 
-test('ExamResultModal & UnansweredWarningModal constrain viewport height and keep actions pinned/reachable', () => {
+test('ExamResultModal, UnansweredWarningModal & QuizPreCardModal constrain dvh and keep actions reachable', () => {
   const resultModal = readSrc('src/features/exams/ExamResultModal.tsx');
   assert.ok(resultModal.includes('max-h-[92dvh]'), 'ExamResultModal must cap height at 92dvh');
   assert.ok(resultModal.includes('flex-1 overflow-y-auto'), 'ExamResultModal body must scroll inside modal');
@@ -78,8 +79,54 @@ test('ExamResultModal & UnansweredWarningModal constrain viewport height and kee
   assert.ok(warningModal.includes('max-h-[92dvh]'), 'UnansweredWarningModal must cap height at 92dvh');
   assert.ok(warningModal.includes('overflow-y-auto'), 'UnansweredWarningModal must allow scrolling on short screens');
 
+  const preCardModal = readSrc('src/features/courses/QuizPreCardModal.tsx');
+  assert.ok(preCardModal.includes('max-h-[92dvh]'), 'QuizPreCardModal must cap height at 92dvh');
+  assert.ok(!preCardModal.includes('h-full sm:h-auto'), 'QuizPreCardModal must not stretch full viewport height on mobile');
+  assert.ok(preCardModal.includes('prefetch={false}'), 'QuizPreCardModal Link must keep prefetch={false}');
+
   const nav = readSrc('src/features/exams/QuestionNavigator.tsx');
   assert.ok(nav.includes('flex flex-wrap items-center justify-between'), 'QuestionNavigator header must allow wrapping on narrow viewports');
+});
+
+test('Review, MistakeQuiz & MistakesBank avoid image overlays, compact choices, and redundant diagram labels', () => {
+  const review = readSrc('src/features/account/AnswerReviewModal.tsx');
+  assert.ok(!review.includes('absolute bottom-'), 'AnswerReviewModal zoom button must not overlay question image');
+  assert.ok(review.includes('grid grid-cols-2 sm:grid-cols-4'), 'AnswerReviewModal must display options in compact grid');
+  assert.ok(review.includes('sm:max-h-[90dvh]'), 'AnswerReviewModal must use dvh');
+
+  const mistakeQuiz = readSrc('src/features/account/MistakeQuizModal.tsx');
+  assert.ok(!mistakeQuiz.includes('absolute bottom-'), 'MistakeQuizModal zoom button must not overlay question image');
+  assert.ok(mistakeQuiz.includes('grid-cols-4'), 'MistakeQuizModal must compact letter-only choices to 4-col bar');
+  assert.ok(mistakeQuiz.includes('max-h-[92dvh]'), 'MistakeQuizModal must use dvh');
+
+  const bank = readSrc('src/features/account/MistakesBankTab.tsx');
+  assert.ok(!bank.includes("item.diagramTitle || ''"), 'MistakesBankTab must not render placeholder caption above question image');
+  assert.ok(bank.includes('تكبير الرسم'), 'MistakesBankTab must expose clean zoom action below diagram');
+});
+
+test('computeFittedLightboxSize scales portrait & landscape images monotonically without clipping', () => {
+  const portrait100 = computeFittedLightboxSize({ width: 1000, height: 560 }, { width: 400, height: 1200 }, 1);
+  const portrait70 = computeFittedLightboxSize({ width: 1000, height: 560 }, { width: 400, height: 1200 }, 0.7);
+  const portrait130 = computeFittedLightboxSize({ width: 1000, height: 560 }, { width: 400, height: 1200 }, 1.3);
+  assert.ok(portrait100 && portrait70 && portrait130);
+  assert.ok(portrait100.width <= 1000 && portrait100.height <= 560, '100% portrait must fit inside desktop viewport');
+  assert.ok(portrait70.height < portrait100.height && portrait100.height < portrait130.height, 'Portrait height must scale monotonically');
+  assert.ok(portrait70.width < portrait100.width && portrait100.width < portrait130.width, 'Portrait width must scale monotonically');
+
+  const mobile100 = computeFittedLightboxSize({ width: 337, height: 515 }, { width: 800, height: 540 }, 1);
+  const mobile60 = computeFittedLightboxSize({ width: 337, height: 515 }, { width: 800, height: 540 }, 0.6);
+  const mobile300 = computeFittedLightboxSize({ width: 337, height: 515 }, { width: 800, height: 540 }, 3);
+  assert.ok(mobile100 && mobile60 && mobile300);
+  assert.ok(mobile100.width <= 337 && mobile100.height <= 515);
+  assert.ok(mobile60.width < mobile100.width && mobile100.width < mobile300.width);
+
+  assert.equal(computeFittedLightboxSize({ width: 0, height: 500 }, { width: 800, height: 540 }, 1), null);
+  assert.equal(computeFittedLightboxSize({ width: 500, height: 500 }, { width: 800, height: 0 }, 1), null);
+  assert.equal(computeFittedLightboxSize({ width: 500, height: 500 }, { width: 800, height: 540 }, NaN), null);
+
+  const lightbox = readSrc('src/components/ui/ImageLightboxModal.tsx');
+  assert.ok(lightbox.includes('computeFittedLightboxSize'), 'ImageLightboxModal must use fitted proportional helper');
+  assert.ok(lightbox.includes('el.scrollWidth - el.clientWidth'), 'ImageLightboxModal must anchor zoomed RTL view at right edge');
 });
 
 test('Modified exam UI source files strictly obey <= 250 line cap', () => {
@@ -89,6 +136,8 @@ test('Modified exam UI source files strictly obey <= 250 line cap', () => {
     'src/features/exams/UnansweredWarningModal.tsx',
     'src/features/exams/QuestionNavigator.tsx',
     'src/components/ui/ImageLightboxModal.tsx',
+    'src/components/ui/lightbox-sizing.ts',
+    'src/features/courses/QuizPreCardModal.tsx',
     'src/app/(student)/courses/[courseId]/exam/[examId]/page.tsx',
     'src/features/account/AnswerReviewModal.tsx',
     'src/features/account/MistakeQuizModal.tsx',

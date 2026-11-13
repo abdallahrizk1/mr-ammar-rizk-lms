@@ -25,9 +25,9 @@ export function QuestionCard({
   const hasTextChoices = question.choices.some((choice) => cleanChoiceText(choice).length > 0);
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-5 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20] space-y-3 sm:space-y-4" dir="rtl">
+    <div className="rounded-2xl border border-slate-200 bg-white p-2.5 sm:p-5 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20] space-y-2.5 sm:space-y-4" dir="rtl">
       {/* Question Header & Number */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-teal-500/15">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-teal-500/15">
         <span className="shrink-0 rounded-xl bg-bio-teal/10 dark:bg-emerald-500/10 px-2.5 sm:px-3 py-1 text-xs font-black text-bio-teal dark:text-emerald-400">
           السؤال رقم {question.questionNumber}
         </span>
@@ -59,7 +59,7 @@ export function QuestionCard({
             <img
               src={question.imageUrl}
               alt={question.questionText || `سؤال ${question.questionNumber}`}
-              className="block w-full h-auto max-h-[380px] sm:max-h-[460px] mx-auto object-contain transition hover:opacity-95"
+              className="block w-full h-auto max-h-[300px] sm:max-h-[460px] mx-auto object-contain transition hover:opacity-95"
             />
           </button>
           <div className="flex items-center justify-between gap-2 px-1">

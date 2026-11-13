@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { AlertCircle, Zap, CheckCircle2, Eye, ArrowRight, SlidersHorizontal, Lock } from 'lucide-react';
+import { AlertCircle, Zap, CheckCircle2, Eye, ArrowRight, SlidersHorizontal, Lock, ZoomIn } from 'lucide-react';
 import { StudentMistakeItem } from '@/lib/data/exam-types';
 import { removeMistakesByIds } from '@/lib/utils/student-storage';
 import { PaginationControls } from '@/components/ui/PaginationControls';
@@ -187,9 +187,9 @@ export function MistakesBankTab({ mistakes, onMistakesUpdated }: MistakesBankTab
                 </div>
 
                 {item.imageUrl ? (
-                  <div className="rounded-xl border border-bio-teal/20 bg-bio-teal/5 p-2 text-center dark:border-teal-500/20 dark:bg-[#091D20]">
-                    <span className="text-xs font-bold text-bio-teal dark:text-emerald-300 block mb-1">📷 صورة السؤال: {item.diagramTitle || ''}</span>
-                    <img src={item.imageUrl} alt={item.questionText} className="max-h-60 w-full h-auto mx-auto rounded-lg object-contain cursor-zoom-in" onClick={() => setLightboxUrl(item.imageUrl!)} />
+                  <div className="rounded-xl border border-bio-teal/20 bg-bio-teal/5 p-2 text-center space-y-1.5 dark:border-teal-500/20 dark:bg-[#091D20]">
+                    <img src={item.imageUrl} alt={item.questionText} className="max-h-[320px] sm:max-h-[380px] w-full h-auto mx-auto rounded-lg object-contain cursor-zoom-in" onClick={() => setLightboxUrl(item.imageUrl!)} />
+                    <div className="flex justify-end"><button type="button" onClick={() => setLightboxUrl(item.imageUrl!)} className="inline-flex items-center gap-1 rounded-lg bg-slate-900/80 hover:bg-slate-900 dark:bg-emerald-600 text-white px-2.5 py-1 text-[11px] font-bold"><ZoomIn className="h-3 w-3" /><span>تكبير الرسم</span></button></div>
                   </div>
                 ) : item.diagramTitle ? (
                   <div className="rounded-xl border border-bio-teal/20 bg-bio-teal/5 p-2.5 text-center dark:border-teal-500/20 dark:bg-[#091D20]">

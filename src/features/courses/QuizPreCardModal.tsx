@@ -15,10 +15,10 @@ export function QuizPreCardModal({ courseId, lecture, onClose }: QuizPreCardModa
   const quiz = lecture.quiz;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4" dir="rtl">
-      <div className="flex flex-col h-full sm:h-auto sm:max-h-[88vh] w-full sm:max-w-lg rounded-none sm:rounded-3xl bg-white dark:bg-[#091D20] border-0 sm:border border-slate-200 dark:border-teal-500/30 shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-2.5 sm:p-4 overflow-y-auto" dir="rtl">
+      <div className="flex flex-col max-h-[92dvh] w-full max-w-lg my-auto rounded-2xl sm:rounded-3xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-slate-100 dark:border-teal-500/20 bg-bio-teal/5">
+        <div className="shrink-0 flex items-center justify-between p-3.5 sm:p-4 border-b border-slate-100 dark:border-teal-500/20 bg-bio-teal/5">
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-bio-teal text-white shadow-sm">
               <Award className="h-5 w-5 text-emerald-300" />
@@ -77,7 +77,7 @@ export function QuizPreCardModal({ courseId, lecture, onClose }: QuizPreCardModa
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-between p-3.5 sm:p-4 bg-slate-50 dark:bg-[#071719] border-t border-slate-100 dark:border-teal-500/20 gap-2">
+        <div className="shrink-0 flex items-center justify-between p-3.5 sm:p-4 bg-slate-50 dark:bg-[#071719] border-t border-slate-100 dark:border-teal-500/20 gap-2">
           <button
             type="button"
             onClick={onClose}

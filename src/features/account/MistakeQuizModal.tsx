@@ -81,7 +81,7 @@ export function MistakeQuizModal({ mistakes, onCompleteExam, onClose }: MistakeQ
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-2.5 sm:p-4" dir="rtl">
-      <div className="flex flex-col max-h-[92vh] w-full max-w-xl rounded-2xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 shadow-2xl overflow-hidden">
+      <div className="flex flex-col max-h-[92dvh] w-full max-w-xl rounded-2xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 shadow-2xl overflow-hidden">
         <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-slate-100 dark:border-teal-500/20 bg-amber-500/5">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500 text-white shadow-sm">
@@ -155,38 +155,39 @@ export function MistakeQuizModal({ mistakes, onCompleteExam, onClose }: MistakeQ
               <span className="text-[11px] font-bold text-bio-teal dark:text-emerald-400 block">📍 {currentQuestion.sourceTitle}</span>
 
               {currentQuestion.imageUrl && (
-                <div className="relative group rounded-xl border border-bio-teal/20 bg-bio-teal/5 p-2 text-center dark:border-teal-500/20 dark:bg-[#071719]">
-                  <img src={currentQuestion.imageUrl} alt={currentQuestion.questionText} className="max-h-48 w-full h-auto mx-auto rounded-lg object-contain cursor-zoom-in" onClick={() => setLightboxUrl(currentQuestion.imageUrl!)} />
-                  <button type="button" onClick={() => setLightboxUrl(currentQuestion.imageUrl!)} className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-lg bg-black/75 hover:bg-black text-white px-2 py-0.5 text-[10px] font-bold">
-                    <ZoomIn className="h-3 w-3" /><span>تكبير</span>
-                  </button>
+                <div className="rounded-xl border border-bio-teal/20 bg-bio-teal/5 p-2 text-center space-y-1.5 dark:border-teal-500/20 dark:bg-[#071719]">
+                  <img src={currentQuestion.imageUrl} alt={currentQuestion.questionText} className="max-h-[340px] sm:max-h-[400px] w-full h-auto mx-auto rounded-lg object-contain cursor-zoom-in" onClick={() => setLightboxUrl(currentQuestion.imageUrl!)} />
+                  <div className="flex justify-end"><button type="button" onClick={() => setLightboxUrl(currentQuestion.imageUrl!)} className="inline-flex items-center gap-1 rounded-lg bg-slate-900/80 hover:bg-slate-900 dark:bg-emerald-600 text-white px-2.5 py-1 text-[11px] font-bold"><ZoomIn className="h-3 w-3" /><span>تكبير الرسم</span></button></div>
                 </div>
               )}
 
               <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-relaxed">{currentQuestion.questionText}</p>
 
-              <div className="space-y-2 pt-1">
-                {currentQuestion.choices.map((choice, idx) => {
-                  const isSelected = selectedChoice === idx;
-                  const cleanedText = (choice || '').replace(/^(\s*(\(\s*[أ-يa-dA-D]\s*\)|[أ-يa-dA-D][\.\-\:\)]|\([A-D]\))\s*)+/gi, '').trim();
-                  let choiceStyle = 'border-slate-200 bg-slate-50 dark:border-teal-500/20 dark:bg-[#071719] text-slate-800 dark:text-slate-200';
-                  if (isCurrentRevealed) {
-                    if (isCurrentCorrect && isSelected) choiceStyle = 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 font-bold';
-                    else if (!isCurrentCorrect && isSelected) choiceStyle = 'border-rose-500 bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300 font-bold';
-                  } else if (isSelected) {
-                    choiceStyle = 'border-bio-teal bg-bio-teal/10 text-bio-teal dark:border-emerald-500 dark:bg-emerald-500/10 dark:text-emerald-300 font-bold shadow-sm';
-                  }
-
-                  return (
-                    <button key={idx} type="button" disabled={isCurrentRevealed || isChecking} onClick={() => handleSelect(idx)} className={`flex w-full items-center justify-between rounded-xl border p-2.5 sm:p-3 text-xs transition text-right ${choiceStyle}`}>
-                      <div className="flex items-center gap-2">
-                        <span className="font-black">{CHOICE_LETTERS[idx]}</span>
-                        {cleanedText.length > 0 && <span>{cleanedText}</span>}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+              {(() => {
+                const stripPrefix = (t: string) => (t || '').replace(/^(\s*(\(\s*[أ-يa-dA-D]\s*\)|[أ-يa-dA-D][\.\-\:\)]|\([A-D]\))\s*)+/gi, '').trim();
+                const hasText = currentQuestion.choices.some((c) => stripPrefix(c).length > 0);
+                return (
+                  <div className={hasText ? 'grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1' : 'grid grid-cols-4 gap-2 pt-1'}>
+                    {currentQuestion.choices.map((choice, idx) => {
+                      const isSelected = selectedChoice === idx;
+                      const cleanedText = stripPrefix(choice);
+                      let choiceStyle = 'border-slate-200 bg-slate-50 dark:border-teal-500/20 dark:bg-[#071719] text-slate-800 dark:text-slate-200';
+                      if (isCurrentRevealed) {
+                        if (isCurrentCorrect && isSelected) choiceStyle = 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 font-bold';
+                        else if (!isCurrentCorrect && isSelected) choiceStyle = 'border-rose-500 bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300 font-bold';
+                      } else if (isSelected) {
+                        choiceStyle = 'border-bio-teal bg-bio-teal/10 text-bio-teal dark:border-emerald-500 dark:bg-emerald-500/10 dark:text-emerald-300 font-bold shadow-sm';
+                      }
+                      return (
+                        <button key={idx} type="button" disabled={isCurrentRevealed || isChecking} onClick={() => handleSelect(idx)} className={hasText ? `flex w-full items-center gap-2 rounded-xl border p-2.5 text-xs transition text-right ${choiceStyle}` : `flex items-center justify-center rounded-xl border py-2 px-1 text-xs font-black transition active:scale-95 ${choiceStyle}`}>
+                          <span className="font-black shrink-0">{CHOICE_LETTERS[idx]}</span>
+                          {hasText && cleanedText.length > 0 && <span className="leading-snug">{cleanedText}</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
 
               {errorMsg && (
                 <div className="rounded-xl p-2.5 text-xs font-bold bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-200 border border-rose-200 dark:border-rose-800">
