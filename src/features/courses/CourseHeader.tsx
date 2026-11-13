@@ -2,16 +2,15 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { BookOpen, CreditCard, Clock, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { CourseItem } from '@/lib/data/courses-types';
 
 interface CourseHeaderProps {
   course: CourseItem;
+  isAuthenticated?: boolean;
 }
 
-export function CourseHeader({ course }: CourseHeaderProps) {
-  const router = useRouter();
+export function CourseHeader({ course, isAuthenticated }: CourseHeaderProps) {
   const [isNavigating, setIsNavigating] = useState(false);
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20]">
@@ -39,6 +38,11 @@ export function CourseHeader({ course }: CourseHeaderProps) {
                     مشترك ومفعل بالكامل
                   </span>
                 )
+              ) : course.isFree ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 text-[10px] font-bold">
+                  <CheckCircle2 className="h-3 w-3" />
+                  كورس مجاني مفتوح
+                </span>
               ) : (
                 <span className="rounded-full bg-slate-100 dark:bg-[#071719] text-slate-700 dark:text-slate-300 px-2 py-0.5 text-[10px] font-bold">
                   غير مشترك
@@ -65,17 +69,26 @@ export function CourseHeader({ course }: CourseHeaderProps) {
             </div>
           </div>
 
-          {!course.isEnrolled && (
+          {!course.isEnrolled && !course.isFree && (
             <Link
               href={`/courses/${course.id}/subscribe`}
               prefetch={false}
               onClick={() => setIsNavigating(true)}
-              onMouseEnter={() => router.prefetch(`/courses/${course.id}/subscribe`)}
-              onTouchStart={() => router.prefetch(`/courses/${course.id}/subscribe`)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-4 py-2 text-xs font-bold shadow-sm transition active:scale-95"
             >
               {isNavigating ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
               <span>{isNavigating ? 'جارٍ الانتقال...' : 'الاشتراك وتفعيل الكورس'}</span>
+            </Link>
+          )}
+          {!course.isEnrolled && course.isFree && isAuthenticated === false && (
+            <Link
+              href="/login"
+              prefetch={false}
+              onClick={() => setIsNavigating(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-4 py-2 text-xs font-bold shadow-sm transition active:scale-95"
+            >
+              {isNavigating ? <Loader2 className="h-4 w-4 animate-spin" /> : <BookOpen className="h-4 w-4" />}
+              <span>{isNavigating ? 'جارٍ الانتقال...' : 'سجل الدخول للمشاهدة مجاناً'}</span>
             </Link>
           )}
         </div>

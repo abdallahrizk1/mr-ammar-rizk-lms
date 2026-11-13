@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Key, Unlock, MessageSquare, CheckCircle, Clock } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { resetStudentPasswordAction } from '@/app/actions/admin-actions';
 import type { AdminStudentProfile } from './StudentManager';
 
@@ -23,9 +24,17 @@ export function StudentDetailModal({ student, onClose, onRefresh }: StudentDetai
 
   useEffect(() => {
     const fetchLessons = async () => {
-      const sb = createClient();
-      const { data } = await sb.from('lessons').select('id, title').is('deleted_at', null).limit(50);
-      if (data) setLessons(data);
+      try {
+        const sb = createClient();
+        const { session } = await verifyClientSession({ supabase: sb });
+        if (!session?.user) return;
+        const { data, error } = await sb.from('lessons').select('id, title').is('deleted_at', null).limit(50);
+        if (error) {
+          await handleProtectedRpcAuthFailure(error, sb);
+          return;
+        }
+        if (data) setLessons(data);
+      } catch {}
     };
     fetchLessons();
   }, []);
@@ -47,16 +56,22 @@ export function StudentDetailModal({ student, onClose, onRefresh }: StudentDetai
     setIsUnlocking(true);
     try {
       const sb = createClient();
-      const { data: { user } } = await sb.auth.getUser();
-      await sb.from('manual_lesson_unlocks').insert({
+      const { user } = await verifyClientSession({ supabase: sb });
+      if (!user) return;
+      const { error } = await sb.from('manual_lesson_unlocks').insert({
         student_id: student.id,
         lesson_id: selectedLessonToUnlock,
-        unlocked_by: user?.id,
+        unlocked_by: user.id,
         reason: 'فتح استثنائي من لوحة التحكم',
       });
+      if (error) {
+        await handleProtectedRpcAuthFailure(error, sb);
+        return;
+      }
       setUnlockSuccess(true);
-    } catch {}
-    setIsUnlocking(false);
+    } catch {} finally {
+      setIsUnlocking(false);
+    }
   };
 
   const handleOpenParentWhatsApp = () => {

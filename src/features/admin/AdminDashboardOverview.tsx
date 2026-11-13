@@ -13,8 +13,10 @@ import {
   FileCheck2,
   RefreshCw,
 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 
 interface DashboardStats {
   totalStudents: number;
@@ -24,18 +26,30 @@ interface DashboardStats {
 }
 
 export function AdminDashboardOverview() {
+  const router = useRouter();
   const [onlineCount, setOnlineCount] = useState(1);
 
   const { data: stats = { totalStudents: 0, pendingReceipts: 0, unansweredForum: 0, totalCourses: 0 }, isLoading, refetch } = useQuery<DashboardStats>({
     queryKey: ['admin-dashboard-stats'],
     queryFn: async () => {
       const supabase = createClient();
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) {
+        router.replace('/admin/login');
+        return { totalStudents: 0, pendingReceipts: 0, unansweredForum: 0, totalCourses: 0 };
+      }
       const [studentsRes, receiptsRes, forumRes, coursesRes] = await Promise.all([
         supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'student'),
         supabase.from('payment_receipts').select('id', { count: 'exact', head: true }).eq('status', 'pending_review'),
         supabase.from('forum_questions').select('id', { count: 'exact', head: true }).is('reply_text', null).eq('status', 'pending'),
         supabase.from('courses').select('id', { count: 'exact', head: true }).is('deleted_at', null),
       ]);
+      for (const r of [studentsRes, receiptsRes, forumRes, coursesRes]) {
+        if (r.error && (await handleProtectedRpcAuthFailure(r.error, supabase))) {
+          router.replace('/admin/login');
+          break;
+        }
+      }
 
       return {
         totalStudents: studentsRes.count || 0,

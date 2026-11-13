@@ -24,8 +24,8 @@ export function ProfileAndBillingTab({
 }: ProfileAndBillingTabProps) {
   const [invoicePage, setInvoicePage] = useState(1);
 
-  const videoPercent = Math.round((stats.videosWatched / stats.totalVideos) * 100);
-  const quizPercent = Math.round((stats.quizzesPassed / stats.quizzesTaken) * 100);
+  const videoPercent = stats.totalVideos > 0 ? Math.round((stats.videosWatched / stats.totalVideos) * 100) : 0;
+  const quizPercent = stats.quizzesTaken > 0 ? Math.round((stats.quizzesPassed / stats.quizzesTaken) * 100) : 0;
 
   const startIdx = (invoicePage - 1) * PAGE_SIZE;
   const paginatedInvoices = invoices.slice(startIdx, startIdx + PAGE_SIZE);

@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import { KeyRound, CheckCircle2, AlertCircle } from 'lucide-react';
+import { KeyRound, AlertCircle } from 'lucide-react';
 import { normalizeActivationCode } from '@/lib/utils/input-normalizer';
 
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 
 interface CenterCodeMethodProps {
   onSuccess: (code: string) => void;
@@ -28,7 +29,21 @@ export function CenterCodeMethod({ onSuccess }: CenterCodeMethodProps) {
     setErrorMsg('');
     try {
       const supabase = createClient();
+      const { user } = await verifyClientSession({ supabase });
+      if (!user) {
+        setErrorMsg('يرجى تسجيل الدخول أولاً لتفعيل كود السنتر');
+        setIsVerifying(false);
+        return;
+      }
       const { data, error } = await supabase.rpc('redeem_activation_code', { p_raw_code: cleanCode });
+      if (error) {
+        const wasAuthFailure = await handleProtectedRpcAuthFailure(error, supabase);
+        if (wasAuthFailure) {
+          setErrorMsg('انتهت صلاحية الجلسة، يرجى تسجيل الدخول مرة أخرى');
+          setIsVerifying(false);
+          return;
+        }
+      }
       if (error || !data?.success) {
         setErrorMsg(data?.message || 'كود التفعيل غير صالح أو تم استخدامه مسبقاً');
         setIsVerifying(false);

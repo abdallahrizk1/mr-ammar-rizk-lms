@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useSearchParams, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   User,
@@ -21,12 +21,12 @@ import { WatchHistoryTab } from '@/features/account/WatchHistoryTab';
 import { MistakesBankTab } from '@/features/account/MistakesBankTab';
 import { MobileAccountTabs } from '@/features/account/MobileAccountTabs';
 import type { StudentMistakeItem } from '@/lib/data/exam-types';
-import { DEFAULT_PROFILE, DEFAULT_STATS } from '@/features/account/account-mappers';
 import { loadStudentAccountData, deleteStudentMistakes } from '@/features/account/account-data-loader';
 
 const VALID_TABS = new Set<string>(['profile', 'security', 'quizzes', 'homework', 'watch_history', 'mistakes']);
 
 function AccountPageContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get('tab');
   const [activeTab, setActiveTab] = useState<AccountTabId>(
@@ -51,13 +51,12 @@ function AccountPageContent() {
     refetchOnWindowFocus: false,
   });
 
-  const profile = bundle?.profile || DEFAULT_PROFILE;
-  const stats = bundle?.stats || DEFAULT_STATS;
-  const enrolledCourses = bundle?.enrolledCourses || [];
-  const invoices = bundle?.invoices || [];
-  const sessions = bundle?.sessions || [];
-  const logoutsToday = bundle?.logoutsToday || 0;
-  const logoutsThisWeek = bundle?.logoutsThisWeek || 0;
+  useEffect(() => {
+    if (!isLoading && !bundle) {
+      router.replace('/login?redirect=/account');
+    }
+  }, [isLoading, bundle, router]);
+
   const mistakes = bundle?.mistakes || [];
   const watchHistory = bundle?.watchHistory || [];
   const quizResults = bundle?.quizResults || [];
@@ -65,13 +64,16 @@ function AccountPageContent() {
 
   const handleMistakesUpdated = async (updated: StudentMistakeItem[]) => {
     const remainingIds = new Set(updated.map((m) => m.id));
-    const removedIds = mistakes.filter((m) => !remainingIds.has(m.id)).map((m) => m.id);
+    const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const removedDbIds = mistakes
+      .filter((m) => !remainingIds.has(m.id) && UUID_REGEX.test(m.id))
+      .map((m) => m.id);
     if (bundle) {
       queryClient.setQueryData(['student-account-data'], { ...bundle, mistakes: updated });
     }
-    if (removedIds.length > 0) {
+    if (removedDbIds.length > 0) {
       try {
-        await deleteStudentMistakes(removedIds);
+        await deleteStudentMistakes(removedDbIds);
       } catch {}
     }
   };
@@ -87,69 +89,69 @@ function AccountPageContent() {
 
   return (
     <div className="space-y-3 sm:space-y-4" dir="rtl">
-      {/* Top Profile Card */}
-      <StudentProfileCard profile={profile} />
-
-      {/* Mobile Vertical Cards Tabs (< md) */}
-      <MobileAccountTabs
-        tabs={tabsConfig}
-        activeTab={activeTab}
-        onSelectTab={(id) => setActiveTab(id)}
-      />
-
-      {/* Desktop Tabs navigation bar */}
-      <div className="hidden md:block rounded-2xl border border-slate-200 bg-white p-1.5 sm:p-2 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20]">
-        <div className="flex items-center gap-1.5">
-          {tabsConfig.map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id as AccountTabId)}
-                className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold transition active:scale-95 ${
-                  isActive
-                    ? 'bg-bio-teal text-white dark:bg-emerald-600 shadow-sm'
-                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#071719]'
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span>{tab.label}</span>
-                {typeof tab.badge === 'number' && tab.badge > 0 && (
-                  <span
-                    className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${
-                      isActive ? 'bg-white text-bio-teal' : 'bg-rose-500 text-white'
-                    }`}
-                  >
-                    {tab.badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {isLoading ? (
+      {(isLoading || !bundle) ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-xs font-bold text-slate-400 dark:border-teal-500/20 dark:bg-[#091D20]">
           جاري تحميل بيانات حسابك التعليمي من المنصة...
         </div>
       ) : (
         <>
+          {/* Top Profile Card */}
+          <StudentProfileCard profile={bundle.profile} />
+
+          {/* Mobile Vertical Cards Tabs (< md) */}
+          <MobileAccountTabs
+            tabs={tabsConfig}
+            activeTab={activeTab}
+            onSelectTab={(id) => setActiveTab(id)}
+          />
+
+          {/* Desktop Tabs navigation bar */}
+          <div className="hidden md:block rounded-2xl border border-slate-200 bg-white p-1.5 sm:p-2 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20]">
+            <div className="flex items-center gap-1.5">
+              {tabsConfig.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id as AccountTabId)}
+                    className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold transition active:scale-95 ${
+                      isActive
+                        ? 'bg-bio-teal text-white dark:bg-emerald-600 shadow-sm'
+                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#071719]'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{tab.label}</span>
+                    {typeof tab.badge === 'number' && tab.badge > 0 && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${
+                          isActive ? 'bg-white text-bio-teal' : 'bg-rose-500 text-white'
+                        }`}
+                      >
+                        {tab.badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {activeTab === 'profile' && (
             <ProfileAndBillingTab
-              stats={stats}
-              enrolledCourses={enrolledCourses}
-              invoices={invoices}
+              stats={bundle.stats}
+              enrolledCourses={bundle.enrolledCourses}
+              invoices={bundle.invoices}
             />
           )}
 
           {activeTab === 'security' && (
             <SecurityAndSessionsTab
-              sessions={sessions}
-              logoutsToday={logoutsToday}
-              logoutsThisWeek={logoutsThisWeek}
+              sessions={bundle.sessions}
+              logoutsToday={bundle.logoutsToday}
+              logoutsThisWeek={bundle.logoutsThisWeek}
             />
           )}
 

@@ -29,6 +29,7 @@ export function VideoPlayerControls({
   const [openMenu, setOpenMenu] = useState<'speed' | 'quality' | null>(null);
   const [isScrubbing, setIsScrubbing] = useState<boolean>(false);
   const [scrubTime, setScrubTime] = useState<number | null>(null);
+  const scrubTimeRef = useRef<number | null>(null);
   const lastThrottledSeekRef = useRef<number>(0);
   const seekThrottleTimerRef = useRef<NodeJS.Timeout | null>(null);
   const safeDuration = Math.max(1, duration);
@@ -38,35 +39,34 @@ export function VideoPlayerControls({
 
   const commitSeek = useCallback((time: number) => {
     if (seekThrottleTimerRef.current) clearTimeout(seekThrottleTimerRef.current);
+    scrubTimeRef.current = null;
     onSeek(time);
     setIsScrubbing(false);
     setTimeout(() => setScrubTime(null), 80);
   }, [onSeek]);
 
   const handlePointerUp = useCallback(() => {
-    const target = scrubTime !== null ? scrubTime : currentTime;
+    const target = scrubTimeRef.current ?? (scrubTime !== null ? scrubTime : currentTime);
     commitSeek(target);
   }, [commitSeek, currentTime, scrubTime]);
 
   const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const val = Number(e.target.value);
+    scrubTimeRef.current = val;
     setScrubTime(val);
-    if (!isScrubbing) {
-      commitSeek(val);
-      return;
-    }
+    if (isScrubbing) return;
     const now = Date.now();
     if (now - lastThrottledSeekRef.current >= 180) {
       lastThrottledSeekRef.current = now;
-      onSeek(val);
+      commitSeek(val);
     } else {
       if (seekThrottleTimerRef.current) clearTimeout(seekThrottleTimerRef.current);
       seekThrottleTimerRef.current = setTimeout(() => {
         lastThrottledSeekRef.current = Date.now();
-        onSeek(val);
+        commitSeek(val);
       }, 180);
     }
-  }, [commitSeek, isScrubbing, onSeek]);
+  }, [commitSeek, isScrubbing]);
 
   useEffect(() => {
     setOpenMenu(null);

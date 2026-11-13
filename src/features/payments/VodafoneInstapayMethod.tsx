@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { normalizePhoneNumber, normalizeDigits } from '@/lib/utils/input-normalizer';
 import { compressImageToWebp } from '@/lib/utils/image-compression';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { getUploadPresignedUrlAction } from '@/app/actions/upload-actions';
 
 interface VodafoneInstapayMethodProps {
@@ -72,6 +73,14 @@ export function VodafoneInstapayMethod({ courseId, coursePrice, onSuccess }: Vod
     setErrorMsg('');
 
     try {
+      const supabase = createClient();
+      const { user } = await verifyClientSession({ supabase });
+      if (!user) {
+        setErrorMsg('يجب تسجيل الدخول أولاً لإتمام تفعيل الكورس');
+        setIsSubmitting(false);
+        return;
+      }
+
       const presign = await getUploadPresignedUrlAction({
         fileName: receiptFile.name,
         contentType: receiptFile.type || 'image/webp',
@@ -100,15 +109,6 @@ export function VodafoneInstapayMethod({ courseId, coursePrice, onSuccess }: Vod
         return;
       }
 
-      const supabase = createClient();
-      const { data: { session } } = await supabase.auth.getSession();
-      const user = session?.user;
-      if (!user) {
-        setErrorMsg('يجب تسجيل الدخول أولاً لإتمام تفعيل الكورس');
-        setIsSubmitting(false);
-        return;
-      }
-
       if (courseId) {
         const { error: insertErr } = await supabase.from('payment_receipts').insert({
           student_id: user.id,
@@ -120,7 +120,13 @@ export function VodafoneInstapayMethod({ courseId, coursePrice, onSuccess }: Vod
           file_size_bytes: Math.min(receiptFile.size, 512000),
         });
         if (insertErr) {
-          setErrorMsg(insertErr.message || 'حدث خطأ أثناء تسجيل الإيصال');
+          if (await handleProtectedRpcAuthFailure(insertErr, supabase)) {
+            setErrorMsg('انتهت جلستك، يرجى تسجيل الدخول مرة أخرى للمتابعة');
+            setIsSubmitting(false);
+            return;
+          }
+          const isDup = insertErr.message?.includes('uq_payment_receipts_reference_number') || insertErr.code === '23505';
+          setErrorMsg(isDup ? 'تم تسجيل هذا الرقم المرجعي مسبقاً، يرجى التأكد من بيانات الإيصال' : (insertErr.message || 'حدث خطأ أثناء تسجيل الإيصال'));
           setIsSubmitting(false);
           return;
         }

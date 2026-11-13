@@ -68,6 +68,8 @@ export interface CourseItem {
   priceFormatted: string;
   isComprehensive?: boolean;
   isEnrolled: boolean;
+  isFree?: boolean;
+  hiddenInMyCourses?: boolean;
   isTemporary?: boolean;
   isSuggested?: boolean;
   progress: number;

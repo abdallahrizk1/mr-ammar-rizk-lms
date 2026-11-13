@@ -1,9 +1,9 @@
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import type { EnrolledCourseItem, InvoiceItem, LoginSessionItem, StudentStats } from '@/lib/data/student-profile-data';
 import type { StudentMistakeItem, ExamResultSummary, WatchHistoryItem } from '@/lib/data/exam-types';
 import {
   AccountDataBundle,
-  DEFAULT_PROFILE,
   DEFAULT_STATS,
   formatGrade,
   formatStudyType,
@@ -12,26 +12,14 @@ import {
 
 export async function loadStudentAccountData(
   cachedDashboardData?: any,
-  queryClient?: any
-): Promise<AccountDataBundle> {
-  const supabase = createClient();
-  const { data: { session } } = await supabase.auth.getSession();
-  const user = session?.user;
+  queryClient?: any,
+  supabaseOverride?: any
+): Promise<AccountDataBundle | null> {
+  const supabase = supabaseOverride ?? createClient();
+  const { user } = await verifyClientSession({ supabase });
 
   if (!user) {
-    return {
-      profile: DEFAULT_PROFILE,
-      stats: DEFAULT_STATS,
-      enrolledCourses: [],
-      invoices: [],
-      sessions: [],
-      logoutsToday: 0,
-      logoutsThisWeek: 0,
-      quizResults: [],
-      homeworkResults: [],
-      watchHistory: [],
-      mistakes: [],
-    };
+    return null;
   }
 
   // Reuse cached dashboard data if available to eliminate duplicate RPC network request
@@ -87,21 +75,34 @@ export async function loadStudentAccountData(
     try { queryClient.setQueryData(['student-dashboard-data'], dashRes.data); } catch {}
   }
 
-  // 1. Map Profile
-  let profile = DEFAULT_PROFILE;
-  const pData = profileRes.data;
-  if (pData) {
-    profile = {
-      name: pData.full_name || DEFAULT_PROFILE.name,
-      memberSince: 'طالب المنصة',
-      memberDate: pData.created_at ? new Date(pData.created_at).toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' }) : DEFAULT_PROFILE.memberDate,
-      phone: pData.phone || DEFAULT_PROFILE.phone,
-      parentPhone: pData.parent_phone || DEFAULT_PROFILE.parentPhone,
-      governorate: pData.governorate || DEFAULT_PROFILE.governorate,
-      grade: formatGrade(pData.grade_level),
-      studyType: formatStudyType(pData.education_type),
-    };
+  // 1. Map Profile & detect any 401/42501 auth failure across all account queries
+  for (const err of [
+    profileRes?.error,
+    dashRes?.error,
+    invRes?.error,
+    sessionRes?.error,
+    attemptRes?.error,
+    mistakeRes?.error,
+    compRes?.error,
+  ]) {
+    if (err && (await handleProtectedRpcAuthFailure(err, supabase))) {
+      return null;
+    }
   }
+
+  const meta = user.user_metadata || {};
+  const pData = profileRes.data;
+  const memberDateSource = pData?.created_at || user.created_at;
+  const profile = {
+    name: pData?.full_name || meta.full_name || 'طالب جديد',
+    memberSince: 'طالب المنصة',
+    memberDate: memberDateSource ? new Date(memberDateSource).toLocaleDateString('ar-EG', { month: 'long', year: 'numeric' }) : 'مسجل بالمنصة',
+    phone: pData?.phone || meta.phone || 'غير مسجل',
+    parentPhone: pData?.parent_phone || meta.parent_phone || 'غير مسجل',
+    governorate: pData?.governorate || meta.governorate || 'غير محدد',
+    grade: formatGrade(pData?.grade_level || meta.grade_level || '3'),
+    studyType: formatStudyType(pData?.education_type || meta.education_type || 'general'),
+  };
 
   // 2. Map Dashboard RPC & Enrolled Courses
   let enrolledCourses: EnrolledCourseItem[] = [];
@@ -225,8 +226,16 @@ export async function loadStudentAccountData(
   };
 }
 
-export async function deleteStudentMistakes(mistakeIds: string[]): Promise<boolean> {
-  const supabase = createClient();
-  const { error } = await supabase.from('student_mistakes_bank').delete().in('id', mistakeIds);
-  return !error;
+export async function deleteStudentMistakes(mistakeIds: string[], supabaseOverride?: any): Promise<boolean> {
+  const validIds = mistakeIds.filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
+  if (validIds.length === 0) return true;
+  const supabase = supabaseOverride ?? createClient();
+  const { user } = await verifyClientSession({ supabase });
+  if (!user) return false;
+  const { error } = await supabase.from('student_mistakes_bank').delete().in('id', validIds);
+  if (error) {
+    await handleProtectedRpcAuthFailure(error, supabase);
+    return false;
+  }
+  return true;
 }

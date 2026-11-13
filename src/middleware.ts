@@ -1,12 +1,9 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 const ADMIN_ROUTE_PERMISSIONS: Record<string, string> = {
-  '/admin/payments': 'manage_payments',
-  '/admin/exams': 'manage_exams',
-  '/admin/courses': 'manage_courses',
-  '/admin/students': 'manage_students',
-  '/admin/forum': 'manage_forum',
-  '/admin/settings': 'manage_settings',
+  '/admin/payments': 'manage_payments', '/admin/exams': 'manage_exams',
+  '/admin/courses': 'manage_courses', '/admin/students': 'manage_students',
+  '/admin/forum': 'manage_forum', '/admin/settings': 'manage_settings',
 };
 
 const AUTH_REDIRECT_PATHS = new Set(['/', '/login', '/register']);
@@ -17,15 +14,11 @@ function cleanRawString(input: string): string {
   while (changed) {
     changed = false;
     if ((str.startsWith('"') && str.endsWith('"')) || (str.startsWith("'") && str.endsWith("'"))) {
-      str = str.slice(1, -1).trim();
-      changed = true;
+      str = str.slice(1, -1).trim(); changed = true;
     }
     try {
       const decoded = decodeURIComponent(str);
-      if (decoded !== str) {
-        str = decoded.trim();
-        changed = true;
-      }
+      if (decoded !== str) { str = decoded.trim(); changed = true; }
     } catch {}
   }
   return str;
@@ -35,8 +28,7 @@ function b64UrlToBytes(b64Url: string): Uint8Array {
   let cleaned = cleanRawString(b64Url);
   if (cleaned.startsWith('base64-')) cleaned = cleanRawString(cleaned.slice(7));
   const base64 = cleaned.replace(/-/g, '+').replace(/_/g, '/');
-  const pad = (4 - (base64.length % 4)) % 4;
-  const raw = atob(base64 + '='.repeat(pad));
+  const raw = atob(base64 + '='.repeat((4 - (base64.length % 4)) % 4));
   const bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
   return bytes;
@@ -115,7 +107,7 @@ async function verifyJwtOnEdge(token: string, secret?: string): Promise<Record<s
     }
 
     const payload = JSON.parse(new TextDecoder().decode(b64UrlToBytes(payloadB64)));
-    if (payload.exp && payload.exp * 1000 <= Date.now()) return null;
+    if (!payload || typeof payload.sub !== 'string' || !payload.sub || payload.role === 'anon' || typeof payload.exp !== 'number' || payload.exp * 1000 <= Date.now()) return null;
     return payload;
   } catch {
     return null;
@@ -127,12 +119,13 @@ function getSafeStudentRedirect(param: string | null): string {
     return '/dashboard';
   }
   const destPath = param.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
-  return AUTH_REDIRECT_PATHS.has(destPath) ? '/dashboard' : param;
+  return (AUTH_REDIRECT_PATHS.has(destPath) || destPath.startsWith('/admin')) ? '/dashboard' : param;
 }
 
 export async function middleware(request: NextRequest) {
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
+  const fullRedirectPath = `${pathname}${search || ''}`;
 
   // 1. Intercept marketing/auth landing routes: redirect authenticated users away from marketing
   if (AUTH_REDIRECT_PATHS.has(cleanPath)) {
@@ -172,7 +165,32 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 3. Only guard /admin routes
+  // 3. Guard student authenticated routes (/dashboard, /account, /forum, /courses/[courseId]/subscribe|exam)
+  const isStudentRoute = cleanPath === '/dashboard' || cleanPath.startsWith('/dashboard/') ||
+    cleanPath === '/account' || cleanPath.startsWith('/account/') ||
+    cleanPath === '/forum' || cleanPath.startsWith('/forum/') ||
+    /^\/courses\/[^/]+\/(?:subscribe|exam)(?:\/|$)/.test(cleanPath);
+
+  if (isStudentRoute) {
+    const tokens = extractSupabaseTokens(request);
+    const secret = process.env.SUPABASE_JWT_SECRET;
+    let isAuthed = false;
+    for (const token of tokens) {
+      const payload = await verifyJwtOnEdge(token, secret);
+      if (payload) {
+        isAuthed = true;
+        break;
+      }
+    }
+    if (!isAuthed) {
+      const loginUrl = new URL('/login', request.url);
+      loginUrl.searchParams.set('redirect', fullRedirectPath);
+      return NextResponse.redirect(loginUrl);
+    }
+    return NextResponse.next();
+  }
+
+  // 4. Only guard /admin routes
   if (!pathname.startsWith('/admin')) {
     return NextResponse.next();
   }
@@ -182,7 +200,7 @@ export async function middleware(request: NextRequest) {
 
   if (tokens.length === 0) {
     const loginUrl = new URL('/admin/login', request.url);
-    loginUrl.searchParams.set('redirect', pathname);
+    loginUrl.searchParams.set('redirect', fullRedirectPath);
     return NextResponse.redirect(loginUrl);
   }
 
@@ -220,7 +238,7 @@ export async function middleware(request: NextRequest) {
   }
 
   const adminLoginUrl = new URL('/admin/login', request.url);
-  adminLoginUrl.searchParams.set('redirect', pathname);
+  adminLoginUrl.searchParams.set('redirect', fullRedirectPath);
   return NextResponse.redirect(adminLoginUrl);
 }
 

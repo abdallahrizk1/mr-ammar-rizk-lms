@@ -1,7 +1,6 @@
-import { StudentMistakeItem, WatchHistoryItem } from '@/lib/data/exam-types';
-import { SAMPLE_MISTAKES, SAMPLE_WATCH_HISTORY } from '@/lib/data/exam-data';
-import { EnrolledCourseItem, INITIAL_ENROLLED_COURSES } from '@/lib/data/student-profile-data';
-import { ForumPostItem, INITIAL_FORUM_POSTS } from '@/lib/data/forum-data';
+import type { StudentMistakeItem, WatchHistoryItem } from '@/lib/data/exam-types';
+import type { EnrolledCourseItem } from '@/lib/data/student-profile-data';
+import type { ForumPostItem } from '@/lib/data/forum-data';
 
 const MISTAKES_KEY = 'lms_student_mistakes_bank_v5';
 const ENROLLED_COURSES_KEY = 'lms_student_enrolled_courses';
@@ -9,6 +8,31 @@ const LOGOUT_STATS_KEY = 'lms_student_logout_stats';
 const EXAM_SUBMISSIONS_KEY = 'lms_student_exam_submissions';
 const WATCH_HISTORY_KEY = 'lms_student_watch_history_v4';
 const FORUM_POSTS_KEY = 'lms_student_forum_posts';
+const STUDENT_OWNER_KEY = 'lms_active_student_id';
+
+export function clearStudentClientCaches(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    [
+      'lms_admin_auth_user',
+      MISTAKES_KEY,
+      ENROLLED_COURSES_KEY,
+      EXAM_SUBMISSIONS_KEY,
+      WATCH_HISTORY_KEY,
+      FORUM_POSTS_KEY,
+      STUDENT_OWNER_KEY,
+    ].forEach((k) => localStorage.removeItem(k));
+  } catch {}
+}
+
+export function syncStudentStorageOwner(userId?: string | null): void {
+  if (typeof window === 'undefined' || !userId) return;
+  try {
+    const prev = localStorage.getItem(STUDENT_OWNER_KEY);
+    if (prev && prev !== userId) clearStudentClientCaches();
+    localStorage.setItem(STUDENT_OWNER_KEY, userId);
+  } catch {}
+}
 
 export interface ExamSubmissionRecord {
   examId: string;
@@ -23,16 +47,17 @@ export interface ExamSubmissionRecord {
 }
 
 export function getStoredMistakes(): StudentMistakeItem[] {
-  if (typeof window === 'undefined') return SAMPLE_MISTAKES;
+  if (typeof window === 'undefined') return [];
   const raw = localStorage.getItem(MISTAKES_KEY);
-  if (!raw) {
-    localStorage.setItem(MISTAKES_KEY, JSON.stringify(SAMPLE_MISTAKES));
-    return SAMPLE_MISTAKES;
-  }
+  if (!raw) return [];
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((m: any) => m && m.id && !String(m.id).startsWith('sm-'));
+    }
+    return [];
   } catch {
-    return SAMPLE_MISTAKES;
+    return [];
   }
 }
 
@@ -96,16 +121,18 @@ export function recordExamSubmission(sub: ExamSubmissionRecord): void {
 }
 
 export function getStoredEnrolledCourses(): EnrolledCourseItem[] {
-  if (typeof window === 'undefined') return INITIAL_ENROLLED_COURSES;
+  if (typeof window === 'undefined') return [];
   const raw = localStorage.getItem(ENROLLED_COURSES_KEY);
-  if (!raw) {
-    localStorage.setItem(ENROLLED_COURSES_KEY, JSON.stringify(INITIAL_ENROLLED_COURSES));
-    return INITIAL_ENROLLED_COURSES;
-  }
+  if (!raw) return [];
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      // Filter out legacy hardcoded sample courses (e.g. c-comprehensive, c-chapter-2)
+      return parsed.filter((c: any) => c && c.id && !String(c.id).startsWith('c-'));
+    }
+    return [];
   } catch {
-    return INITIAL_ENROLLED_COURSES;
+    return [];
   }
 }
 
@@ -133,16 +160,17 @@ export function addTemporaryEnrolledCourse(course: {
 }
 
 export function getStoredWatchHistory(): WatchHistoryItem[] {
-  if (typeof window === 'undefined') return SAMPLE_WATCH_HISTORY;
+  if (typeof window === 'undefined') return [];
   const raw = localStorage.getItem(WATCH_HISTORY_KEY);
-  if (!raw) {
-    localStorage.setItem(WATCH_HISTORY_KEY, JSON.stringify(SAMPLE_WATCH_HISTORY));
-    return SAMPLE_WATCH_HISTORY;
-  }
+  if (!raw) return [];
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((w: any) => w && w.id && !String(w.id).startsWith('wh-'));
+    }
+    return [];
   } catch {
-    return SAMPLE_WATCH_HISTORY;
+    return [];
   }
 }
 
@@ -155,16 +183,14 @@ export function recordWatchHistory(item: WatchHistoryItem): void {
 }
 
 export function getStoredForumPosts(): ForumPostItem[] {
-  if (typeof window === 'undefined') return INITIAL_FORUM_POSTS;
+  if (typeof window === 'undefined') return [];
   const raw = localStorage.getItem(FORUM_POSTS_KEY);
-  if (!raw) {
-    localStorage.setItem(FORUM_POSTS_KEY, JSON.stringify(INITIAL_FORUM_POSTS));
-    return INITIAL_FORUM_POSTS;
-  }
+  if (!raw) return [];
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return INITIAL_FORUM_POSTS;
+    return [];
   }
 }
 

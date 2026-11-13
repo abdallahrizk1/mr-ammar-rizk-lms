@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTheme } from 'next-themes';
 import { Sun, Moon, LogOut, Menu, ExternalLink, ShieldCheck, Users } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
+import { resetClientSessionCache } from '@/lib/supabase/client-session';
 import type { AdminUserSession } from './admin-types';
 
 interface AdminTopNavbarProps {
@@ -16,6 +18,7 @@ interface AdminTopNavbarProps {
 
 export function AdminTopNavbar({ user, onlineCount, onToggleMobileMenu }: AdminTopNavbarProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { theme, setTheme, resolvedTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
@@ -28,7 +31,9 @@ export function AdminTopNavbar({ user, onlineCount, onToggleMobileMenu }: AdminT
       const supabase = createClient();
       await supabase.auth.signOut();
     } catch {}
+    resetClientSessionCache();
     localStorage.removeItem('lms_admin_auth_user');
+    queryClient.clear();
     if (typeof window !== 'undefined') {
       window.location.href = '/admin/login';
     } else {

@@ -6,6 +6,8 @@ import Link from 'next/link';
 import { Lock, Phone, ShieldCheck, AlertCircle, Eye, EyeOff, GraduationCap } from 'lucide-react';
 import { normalizePhoneNumber, sanitizePhoneInput, normalizeDigits } from '@/lib/utils/input-normalizer';
 import { createClient } from '@/lib/supabase/client';
+import { resetClientSessionCache } from '@/lib/supabase/client-session';
+import { clearStudentClientCaches } from '@/lib/utils/student-storage';
 
 export function AdminLoginForm() {
   const router = useRouter();
@@ -94,6 +96,8 @@ export function AdminLoginForm() {
         return;
       }
 
+      clearStudentClientCaches();
+      resetClientSessionCache();
       localStorage.setItem('lms_admin_auth_user', JSON.stringify({
         id: signedInUser.id,
         phone: cleanPhone,

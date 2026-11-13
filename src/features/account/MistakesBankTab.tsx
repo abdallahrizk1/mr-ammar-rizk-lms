@@ -41,7 +41,9 @@ export function MistakesBankTab({ mistakes, onMistakesUpdated }: MistakesBankTab
   };
 
   const handleMistakesSolved = (solvedIds: string[]) => {
-    const updated = removeMistakesByIds(solvedIds);
+    removeMistakesByIds(solvedIds);
+    const solvedSet = new Set(solvedIds);
+    const updated = mistakes.filter((m) => !solvedSet.has(m.id));
     if (onMistakesUpdated) onMistakesUpdated(updated);
     setSuccessBanner(`أحسنت! تم تصحيح وحذف ${solvedIds.length} ${solvedIds.length === 1 ? 'سؤال' : 'أسئلة'} بنجاح من بنك غلطاتك 👏`);
     setTimeout(() => setSuccessBanner(null), 5000);

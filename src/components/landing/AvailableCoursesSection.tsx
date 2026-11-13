@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useRef } from 'react';
 import Link from 'next/link';
 import { ChevronRight, ChevronLeft, Calendar, BookOpen, Clock } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 
 interface DynamicCourse {
@@ -30,14 +31,12 @@ const FALLBACK_COURSES: DynamicCourse[] = [
 ];
 
 export function AvailableCoursesSection() {
-  const [courses, setCourses] = useState<DynamicCourse[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState('all');
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const fetchCourses = async () => {
-      setIsLoading(true);
+  const { data: courses = FALLBACK_COURSES, isLoading } = useQuery<DynamicCourse[]>({
+    queryKey: ['available-courses-landing'],
+    queryFn: async () => {
       try {
         const supabase = createClient();
         const { data } = await supabase
@@ -47,16 +46,17 @@ export function AvailableCoursesSection() {
           .is('deleted_at', null)
           .order('created_at', { ascending: false });
 
-        if (data && data.length > 0) setCourses(data);
-        else setCourses(FALLBACK_COURSES);
+        if (data && data.length > 0) return data;
+        return FALLBACK_COURSES;
       } catch {
-        setCourses(FALLBACK_COURSES);
+        return FALLBACK_COURSES;
       }
-      setIsLoading(false);
-    };
-
-    fetchCourses();
-  }, []);
+    },
+    staleTime: 5 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
 
   const filteredCourses = courses.filter((c) => {
     if (activeFilter === 'all') return true;
@@ -64,16 +64,12 @@ export function AvailableCoursesSection() {
     return c.grade_level === activeFilter;
   });
 
-  const scrollLeft = () => {
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollBy({ left: -280, behavior: 'smooth' });
-    }
-  };
-
-  const scrollRight = () => {
-    if (scrollContainerRef.current) {
-      scrollContainerRef.current.scrollBy({ left: 280, behavior: 'smooth' });
-    }
+  const scroll = (direction: 'next' | 'prev') => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distance = 280;
+    const delta = direction === 'next' ? -distance : distance;
+    el.scrollBy({ left: delta, behavior: 'smooth' });
   };
 
   return (
@@ -94,7 +90,7 @@ export function AvailableCoursesSection() {
           <div className="flex items-center gap-1.5 self-end md:self-auto">
             <button
               type="button"
-              onClick={scrollRight}
+              onClick={() => scroll('prev')}
               aria-label="السابق"
               className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 dark:border-teal-500/25 bg-white dark:bg-[#0D2628] text-slate-700 dark:text-slate-200 shadow-sm transition hover:bg-bio-teal hover:text-white dark:hover:bg-emerald-600"
             >
@@ -102,7 +98,7 @@ export function AvailableCoursesSection() {
             </button>
             <button
               type="button"
-              onClick={scrollLeft}
+              onClick={() => scroll('next')}
               aria-label="التالي"
               className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 dark:border-teal-500/25 bg-white dark:bg-[#0D2628] text-slate-700 dark:text-slate-200 shadow-sm transition hover:bg-bio-teal hover:text-white dark:hover:bg-emerald-600"
             >

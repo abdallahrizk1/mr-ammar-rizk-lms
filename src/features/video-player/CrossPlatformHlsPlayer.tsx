@@ -9,7 +9,7 @@ import { useVideoGestures } from './useVideoGestures';
 
 export interface CrossPlatformHlsPlayerProps {
   lessonId: string; manifestUrl: string; title?: string; studentName?: string;
-  studentPhone?: string; showWatermark?: boolean; onLessonComplete?: (lessonId: string) => void;
+  studentPhone?: string; showWatermark?: boolean; onLessonComplete?: (lessonId: string, watchedSeconds?: number) => void;
 }
 type IOSHTMLVideoElement = HTMLVideoElement & { webkitEnterFullscreen?: () => void; webkitExitFullscreen?: () => void; };
 
@@ -26,7 +26,7 @@ export function CrossPlatformHlsPlayer({
 
   const [isPlaying, setIsPlaying] = useState<boolean>(false); const [isMuted, setIsMuted] = useState<boolean>(false);
   const [volume, setVolume] = useState<number>(1); const [playbackRate, setPlaybackRate] = useState<number>(1);
-  const [quality, setQuality] = useState<string>('1080p FHD'); const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+  const [quality, setQuality] = useState<string>('تلقائي'); const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0); const [duration, setDuration] = useState<number>(0);
   const [isBuffering, setIsBuffering] = useState<boolean>(false);
   const [areControlsVisible, setAreControlsVisible] = useState<boolean>(true);
@@ -87,20 +87,20 @@ export function CrossPlatformHlsPlayer({
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !manifestUrl) return;
-    let hls: Hls | null = null;
+    let hls: Hls | null = null; let netRetries = 0; let mediaRetries = 0;
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     if (isIOS && video.canPlayType('application/vnd.apple.mpegurl')) {
       video.src = manifestUrl; try { video.load(); } catch {}
     } else if (Hls.isSupported()) {
-      hls = new Hls({ backBufferLength: 90, maxBufferLength: 60, maxMaxBufferLength: 300, maxBufferHole: 0.5, enableWorker: true });
+      hls = new Hls({ backBufferLength: 90, maxBufferLength: 10, maxMaxBufferLength: 20, maxBufferSize: 15 * 1000 * 1000, maxBufferHole: 0.5, capLevelToPlayerSize: true, enableWorker: true });
       hlsRef.current = hls; hls.loadSource(manifestUrl); hls.attachMedia(video);
       hls.on(Hls.Events.LEVEL_LOADED, (_e, data) => {
         if (data.details?.totalduration && Number.isFinite(data.details.totalduration) && data.details.totalduration > 0) setDuration(data.details.totalduration);
       });
       hls.on(Hls.Events.ERROR, (_e, data) => {
         if (!data.fatal) return;
-        if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls?.startLoad();
-        else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls?.recoverMediaError();
+        if (data.type === Hls.ErrorTypes.NETWORK_ERROR && netRetries++ < 2) hls?.startLoad();
+        else if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries++ < 2) hls?.recoverMediaError();
         else { hls?.destroy(); hlsRef.current = null; }
       });
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) { video.src = manifestUrl; try { video.load(); } catch {} }
@@ -128,7 +128,7 @@ export function CrossPlatformHlsPlayer({
     }
     if (duration > 0 && clamped >= duration) {
       setIsPlaying(false); if (video) video.pause();
-      if (!completionSentRef.current && onLessonComplete) { completionSentRef.current = true; onLessonComplete(lessonId); }
+      if (!completionSentRef.current && onLessonComplete) { completionSentRef.current = true; onLessonComplete(lessonId, duration); }
     }
   }, [clearBuffering, duration, lessonId, onLessonComplete, storageKey]);
 
@@ -141,13 +141,18 @@ export function CrossPlatformHlsPlayer({
   const { ripple, handleVideoAreaClick } = useVideoGestures({ controlsVisibleRef, resetHideTimer, togglePlay, handleSkip });
   const toggleMute = useCallback(() => { const v = videoRef.current; setIsMuted((p) => { const n = !p; if (v) v.muted = n; return n; }); }, []);
   const handleVolumeChange = useCallback((newVol: number) => { const c = Math.max(0, Math.min(1, newVol)); setVolume(c); setIsMuted(c === 0); const v = videoRef.current; if (v) { v.volume = c; v.muted = c === 0; } }, []);
-  const handlePlaybackRateChange = useCallback((rate: number) => { setPlaybackRate(rate); if (videoRef.current) videoRef.current.playbackRate = rate; }, []);
+  const enablePitch = (v: HTMLVideoElement | null) => { if (!v) return; const el = v as HTMLVideoElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean; mozPreservesPitch?: boolean }; el.preservesPitch = true; el.webkitPreservesPitch = true; el.mozPreservesPitch = true; };
+  const handlePlaybackRateChange = useCallback((rate: number) => { setPlaybackRate(rate); if (videoRef.current) { enablePitch(videoRef.current); videoRef.current.playbackRate = rate; } }, []);
   const handleQualityChange = useCallback((newQuality: string) => {
     setQuality(newQuality); const hls = hlsRef.current;
     if (!hls || !hls.levels?.length) return;
-    if (newQuality === 'تلقائي') { hls.currentLevel = -1; return; }
+    if (newQuality === 'تلقائي') { hls.nextLevel = -1; return; }
     const targetH = parseInt(newQuality, 10);
-    if (Number.isFinite(targetH)) { const idx = hls.levels.findIndex((lvl) => lvl.height === targetH); if (idx !== -1) hls.currentLevel = idx; }
+    if (Number.isFinite(targetH)) {
+      let bestIdx = hls.levels.findIndex((lvl) => lvl.height === targetH);
+      if (bestIdx === -1) bestIdx = hls.levels.reduce((best, lvl, i) => (Math.abs((lvl.height || 0) - targetH) < Math.abs((hls.levels[best]?.height || 0) - targetH) ? i : best), 0);
+      if (bestIdx !== -1) hls.nextLevel = bestIdx;
+    }
   }, []);
   const handleFullscreenToggle = useCallback(async () => {
     const container = containerRef.current; const video = videoRef.current;
@@ -194,7 +199,8 @@ export function CrossPlatformHlsPlayer({
         <video
           ref={videoRef} preload="auto" playsInline webkit-playsinline="true" muted={isMuted} controlsList="nodownload"
           onContextMenu={(e) => e.preventDefault()}
-          onLoadedMetadata={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d) && d > 0) setDuration(d); }}
+          onLoadedMetadata={(e) => { enablePitch(e.currentTarget); if (playbackRate !== 1) e.currentTarget.playbackRate = playbackRate; const d = e.currentTarget.duration; if (Number.isFinite(d) && d > 0) setDuration(d); }}
+          onRateChange={(e) => enablePitch(e.currentTarget)}
           onDurationChange={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d) && d > 0) setDuration(d); }}
           onWaiting={handleWaiting}
           onSeeked={() => {
@@ -213,7 +219,7 @@ export function CrossPlatformHlsPlayer({
           onEnded={() => {
             setIsPlaying(false); const v = videoRef.current;
             if (v && Number.isFinite(v.duration)) setCurrentTime(v.duration);
-            if (!completionSentRef.current && onLessonComplete) { completionSentRef.current = true; onLessonComplete(lessonId); }
+            if (!completionSentRef.current && onLessonComplete) { completionSentRef.current = true; onLessonComplete(lessonId, v?.duration || duration); }
           }}
           className="h-full w-full object-contain pointer-events-none"
         />
@@ -231,18 +237,10 @@ export function CrossPlatformHlsPlayer({
           </div>
         )}
         {showWatermark && (
-          <div className="pointer-events-none absolute inset-0 overflow-hidden">
-            <span className="animate-watermark absolute top-6 left-6 rounded bg-black/40 px-2.5 py-1 text-xs font-semibold text-white/50 backdrop-blur-sm">{studentName} • {studentPhone}</span>
-          </div>
+          <div className="pointer-events-none absolute inset-0 overflow-hidden"><span className="animate-watermark absolute top-6 left-6 rounded bg-black/40 px-2.5 py-1 text-xs font-semibold text-white/50 backdrop-blur-sm">{studentName} • {studentPhone}</span></div>
         )}
       </div>
-
-      <VideoPlayerControls
-        isPlaying={isPlaying} isMuted={isMuted} volume={volume} currentTime={currentTime} duration={duration}
-        playbackRate={playbackRate} quality={quality} isFullscreen={isFullscreen} isVisible={areControlsVisible}
-        onTogglePlay={togglePlay} onSeek={handleSeek} onSkip={handleSkip} onToggleMute={toggleMute}
-        onVolumeChange={handleVolumeChange} onPlaybackRateChange={handlePlaybackRateChange} onQualityChange={handleQualityChange} onToggleFullscreen={handleFullscreenToggle}
-      />
+      <VideoPlayerControls isPlaying={isPlaying} isMuted={isMuted} volume={volume} currentTime={currentTime} duration={duration} playbackRate={playbackRate} quality={quality} isFullscreen={isFullscreen} isVisible={areControlsVisible} onTogglePlay={togglePlay} onSeek={handleSeek} onSkip={handleSkip} onToggleMute={toggleMute} onVolumeChange={handleVolumeChange} onPlaybackRateChange={handlePlaybackRateChange} onQualityChange={handleQualityChange} onToggleFullscreen={handleFullscreenToggle} />
     </div>
   );
 }

@@ -1,75 +1,44 @@
 'use client';
 
-import React, { useState } from 'react';
-import { Users, PlusCircle, CheckCircle2 } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
+import { Users, PlusCircle, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ForumTabId } from '@/features/forum/forum-types';
 import { ForumPostCard } from '@/features/forum/ForumPostCard';
 import { NewQuestionModal } from '@/features/forum/NewQuestionModal';
-import { ForumPostItem } from '@/lib/data/forum-data';
+import { loadStudentForumQuestions } from '@/features/forum/forum-loader';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { PaginationControls } from '@/components/ui/PaginationControls';
 
 const PAGE_SIZE = 10;
 
 export default function StudentForumPage() {
+  const router = useRouter();
   const [activeTab, setActiveTab] = useState<ForumTabId>('private');
   const [currentPage, setCurrentPage] = useState(1);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [successToast, setSuccessToast] = useState('');
+  const [errorToast, setErrorToast] = useState('');
   const queryClient = useQueryClient();
 
-  const { data: forumData } = useQuery({
+  const { data: forumData, isLoading, refetch } = useQuery({
     queryKey: ['student-forum-questions'],
-    queryFn: async () => {
-      try {
-        const supabase = createClient();
-        const { data: { session } } = await supabase.auth.getSession();
-        const user = session?.user || null;
-
-        const { data } = await supabase
-          .from('forum_questions')
-          .select('id, student_id, question_text, question_image_url, status, is_public, reply_text, reply_image_url, reply_voice_url, replied_at, created_at, profiles:student_id(full_name, grade_level)')
-          .order('created_at', { ascending: false });
-
-        if (!data) return { posts: [], todayCount: 0 };
-
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const mapped: ForumPostItem[] = data.map((q: any) => {
-          const isMine = q.student_id === user?.id;
-          return {
-            id: q.id,
-            authorName: isMine ? `${q.profiles?.full_name || 'أنا'} (أنا)` : (q.profiles?.full_name || 'طالب المنصة'),
-            authorGrade: `الصف ${q.profiles?.grade_level || '3'} الثانوي`,
-            isMine,
-            timeAgo: 'مؤخراً',
-            createdAt: q.created_at ? q.created_at.split('T')[0] : 'اليوم',
-            status: q.status,
-            questionTitle: q.question_text.slice(0, 60),
-            questionText: q.question_text,
-            questionImageUrl: q.question_image_url,
-            isPublicApproved: !!q.is_public,
-            teacherReply: q.reply_text ? {
-              teacherName: 'مستر عمار رزق',
-              teacherRole: 'مدرس الأحياء للثانوية العامة',
-              timeAgo: 'الآن',
-              replyText: q.reply_text,
-              replyImageUrl: q.reply_image_url,
-              voiceNote: q.reply_voice_url ? { audioUrl: q.reply_voice_url, durationSeconds: 60 } : undefined,
-            } : undefined,
-          };
-        });
-
-        const todayCount = user ? mapped.filter((p) => p.isMine).length : 0;
-        return { posts: mapped, todayCount };
-      } catch {
-        return { posts: [], todayCount: 0 };
-      }
+    queryFn: () => loadStudentForumQuestions(),
+    staleTime: (query) => {
+      const d = query.state.data;
+      return !d || d.unauthenticated || d.error ? 0 : 5 * 60 * 1000;
     },
-    staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,
   });
+
+  useEffect(() => {
+    if (forumData?.unauthenticated) {
+      router.replace('/login?redirect=/forum');
+    }
+  }, [forumData, router]);
 
   const posts = forumData?.posts || [];
   const todayQuestionsCount = forumData?.todayCount || 0;
@@ -79,9 +48,9 @@ export default function StudentForumPage() {
   const handleAddNewQuestion = async (data: { title: string; text: string; imageUrl?: string; imageBlobUrl?: string }) => {
     try {
       const supabase = createClient();
-      const { data: { session } } = await supabase.auth.getSession();
+      const { session } = await verifyClientSession({ supabase });
       const user = session?.user;
-      if (!user) return;
+      if (!user) { setIsModalOpen(false); router.replace('/login?redirect=/forum'); return; }
 
       const img = data.imageUrl || data.imageBlobUrl;
       const cleanImg = img && !img.startsWith('blob:') ? img : null;
@@ -101,9 +70,38 @@ export default function StudentForumPage() {
         setCurrentPage(1);
         setSuccessToast('تم إرسال سؤالك العلمي بنجاح، وسيقوم مستر عمار بالرد قريباً ✅');
         setTimeout(() => setSuccessToast(''), 4500);
+      } else {
+        if (await handleProtectedRpcAuthFailure(error, supabase)) { setIsModalOpen(false); router.replace('/login?redirect=/forum'); return; }
+        const msg = error.message?.includes('FORUM_RATE_LIMIT')
+          ? 'لقد استنفدت الحد المسموح (5 أسئلة خلال 24 ساعة)'
+          : (error.message || 'تعذر إرسال السؤال، يرجى المحاولة لاحقاً');
+        setErrorToast(msg);
+        setTimeout(() => setErrorToast(''), 4500);
       }
-    } catch {}
+    } catch {
+      setErrorToast('حدث خطأ في الاتصال بالخادم، يرجى المحاولة مجدداً');
+      setTimeout(() => setErrorToast(''), 4500);
+    }
   };
+
+  if (isLoading || !forumData || forumData.unauthenticated) {
+    return (
+      <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-xs sm:text-sm font-bold text-slate-500 dark:border-teal-500/20 dark:bg-[#091D20] dark:text-slate-300" dir="rtl">
+        جارٍ التحقق وتحميل المنتدى العلمي...
+      </div>
+    );
+  }
+
+  if (forumData.error) {
+    return (
+      <div className="rounded-2xl border border-rose-200 bg-white p-8 text-center space-y-3 dark:border-rose-500/30 dark:bg-[#091D20]" dir="rtl">
+        <p className="text-sm font-bold text-rose-600 dark:text-rose-400">{forumData.error}</p>
+        <button type="button" onClick={() => refetch()} className="rounded-xl bg-bio-teal px-4 py-2 text-xs font-bold text-white hover:bg-bio-deep transition">
+          إعادة المحاولة
+        </button>
+      </div>
+    );
+  }
 
   const filteredPosts = posts.filter((post) => {
     if (activeTab === 'private') return post.isMine;
@@ -116,21 +114,9 @@ export default function StudentForumPage() {
   const paginatedPosts = filteredPosts.slice(startIndex, startIndex + PAGE_SIZE);
 
   const tabsConfig = [
-    {
-      id: 'private' as ForumTabId,
-      label: 'أسئلتي الخاصة',
-      badge: posts.filter((p) => p.isMine).length,
-    },
-    {
-      id: 'public' as ForumTabId,
-      label: 'المنتدى العام للدفعة',
-      badge: posts.filter((p) => p.isPublicApproved).length,
-    },
-    {
-      id: 'pending' as ForumTabId,
-      label: 'قيد المراجعة',
-      badge: posts.filter((p) => p.status === 'pending').length,
-    },
+    { id: 'private' as ForumTabId, label: 'أسئلتي الخاصة', badge: posts.filter((p) => p.isMine).length },
+    { id: 'public' as ForumTabId, label: 'المنتدى العام للدفعة', badge: posts.filter((p) => p.isPublicApproved).length },
+    { id: 'pending' as ForumTabId, label: 'قيد المراجعة', badge: posts.filter((p) => p.status === 'pending').length },
   ];
 
   return (
@@ -162,6 +148,14 @@ export default function StudentForumPage() {
         <div className="flex items-center gap-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 p-3 text-xs font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shadow-sm">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{successToast}</span>
+        </div>
+      )}
+
+      {/* Error Notification */}
+      {errorToast && (
+        <div className="flex items-center gap-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 p-3 text-xs font-bold text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 shadow-sm">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{errorToast}</span>
         </div>
       )}
 

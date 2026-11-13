@@ -3,14 +3,17 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { normalizeDigits, normalizePhoneNumber, sanitizePhoneInput } from '@/lib/utils/input-normalizer';
 import { createClient } from '@/lib/supabase/client';
+import { clearStudentClientCaches } from '@/lib/utils/student-storage';
 import { registerStudentAction } from '@/app/actions/auth-actions';
 import { HIGH_SCHOOL_GRADES, EDUCATION_TYPES, EGYPTIAN_GOVERNORATES, type FullRegisterInput } from './types';
 import { RegisterSuccessCard } from './RegisterSuccessCard';
 import { RegisterStepIndicator } from './RegisterStepIndicator';
 
 export function MultiStepRegisterForm() {
+  const queryClient = useQueryClient();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [formData, setFormData] = useState<FullRegisterInput>({
     fullName: '',
@@ -103,6 +106,8 @@ export function MultiStepRegisterForm() {
       // Ignored if session handled by action
     }
 
+    clearStudentClientCaches();
+    queryClient.clear();
     setIsSubmitting(false);
     setIsSuccess(true);
   };

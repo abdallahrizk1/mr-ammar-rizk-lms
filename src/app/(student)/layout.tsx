@@ -11,8 +11,8 @@ export default function StudentLayout({
 }) {
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#040D0E] text-slate-900 dark:text-slate-100 transition-colors" dir="rtl">
-      {/* 1. Top Navbar after login (Matching Image 5: Bell + Profile + Mobile Menu) */}
-      <TopNavbar isLoggedIn={true} />
+      {/* 1. Top Navbar reflects real session state */}
+      <TopNavbar />
 
       {/* 2. Main Layout with Right Sidebar and Left Content */}
       <div className="flex flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 mt-2.5 sm:mt-3 mb-6 gap-3 sm:gap-4">

@@ -25,7 +25,7 @@ export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
           title: vidItem?.title || `فيديو محاضرة: ${l.title}`,
           duration: `${Math.round((vidItem?.duration_seconds || 1800) / 60)} دقيقة`,
           durationSec: vidItem?.duration_seconds || 1800,
-          hlsUrl: vidItem?.item_id || '/video/sample.m3u8',
+          hlsUrl: vidItem?.item_id || '',
         },
         pdf: {
           title: pdfItem?.title || `مذكرة الشرح: ${l.title}`,

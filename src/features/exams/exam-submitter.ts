@@ -1,0 +1,74 @@
+import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+
+export interface ServerExamSubmissionResponse {
+  ok: boolean;
+  unauthenticated?: boolean;
+  error?: string;
+  score?: number;
+  percentage?: number;
+  passed?: boolean;
+  correctCount?: number;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  reviewQuestions?: any[] | null;
+}
+
+export async function submitServerExamAttempt(params: {
+  attemptId: string;
+  mappedAnswers: Record<string, string>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabaseOverride?: any;
+}): Promise<ServerExamSubmissionResponse> {
+  try {
+    const supabase = params.supabaseOverride ?? createClient();
+    const { session } = await verifyClientSession({ supabase });
+    if (!session?.user) {
+      return {
+        ok: false,
+        unauthenticated: true,
+        error: 'انتهت جلستك، يرجى تسجيل الدخول لتسليم الإجابات (تم حفظ إجاباتك محلياً)',
+      };
+    }
+
+    const { data, error: subErr } = await supabase.rpc('submit_exam_attempt', {
+      p_attempt_id: params.attemptId,
+      p_answers: params.mappedAnswers,
+    });
+
+    if (subErr) {
+      const isAuthFail = await handleProtectedRpcAuthFailure(subErr, supabase);
+      return {
+        ok: false,
+        unauthenticated: isAuthFail,
+        error: isAuthFail
+          ? 'انتهت جلستك، يرجى إعادة تسجيل الدخول (تم حفظ إجاباتك محلياً)'
+          : subErr.message || 'تعذر تسليم الامتحان للخادم، يمكنك إعادة المحاولة',
+      };
+    }
+
+    if (!data) {
+      return {
+        ok: false,
+        error: 'لم يتم تأكيد استلام النتيجة من الخادم، يرجى إعادة المحاولة',
+      };
+    }
+
+    const { data: rev } = await supabase.rpc('review_submitted_attempt', {
+      p_attempt_id: params.attemptId,
+    });
+
+    return {
+      ok: true,
+      score: Number(data.score) || 0,
+      percentage: Number(data.score_percentage) || 0,
+      passed: !!data.passed,
+      correctCount: Number(data.correct_answers_count) || 0,
+      reviewQuestions: Array.isArray(rev?.questions) ? rev.questions : null,
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'حدث خطأ في الاتصال بالخادم أثناء التسليم، تم حفظ إجاباتك محلياً',
+    };
+  }
+}

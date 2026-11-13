@@ -4,14 +4,18 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Lock, Phone, LogIn, AlertCircle, HelpCircle, X, MessageSquare, Eye, EyeOff } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { normalizeDigits, normalizePhoneNumber, sanitizePhoneInput, phoneToVirtualEmail } from '@/lib/utils/input-normalizer';
 import { createClient } from '@/lib/supabase/client';
+import { syncStudentStorageOwner } from '@/lib/utils/student-storage';
+import { resetClientSessionCache } from '@/lib/supabase/client-session';
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 5 * 60 * 1000;
 
 export function LoginForm() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -87,11 +91,20 @@ export function LoginForm() {
       }
 
       const userRole = data.user?.app_metadata?.role;
+      const isStaffUser = userRole === 'super_admin' || userRole === 'admin' || userRole === 'assistant';
+      resetClientSessionCache();
+      if (data.user?.id) syncStudentStorageOwner(data.user.id);
+      if (!isStaffUser) {
+        try { localStorage.removeItem('lms_admin_auth_user'); } catch {}
+      }
+      queryClient.clear();
       setIsSubmitting(false);
-      if (userRole === 'super_admin' || userRole === 'admin' || userRole === 'assistant') {
+      if (isStaffUser) {
         typeof window !== 'undefined' ? (window.location.href = '/admin') : router.push('/admin');
       } else {
-        router.push('/dashboard');
+        const rawRedirect = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('redirect') : null;
+        const safeRedirect = rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') && !rawRedirect.startsWith('/\\') ? rawRedirect : '/dashboard';
+        router.push(safeRedirect);
       }
     } catch {
       setErrorMsg('حدث خطأ في الاتصال بالخادم، يرجى المحاولة لاحقاً');

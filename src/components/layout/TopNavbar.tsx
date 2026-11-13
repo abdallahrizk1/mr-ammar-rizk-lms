@@ -9,10 +9,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MobileNavDrawer } from './MobileNavDrawer';
 import { NotificationsMenu, ProfileMenu, type NotificationItem } from './NavDropdowns';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, resetClientSessionCache, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { clearStudentClientCaches } from '@/lib/utils/student-storage';
 
-interface TopNavbarProps {
-  isLoggedIn?: boolean;
-}
+interface TopNavbarProps { isLoggedIn?: boolean; }
 
 export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
   const router = useRouter();
@@ -24,39 +24,51 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [unreadOverride, setUnreadOverride] = useState<boolean | null>(null);
-
   const navRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMounted(true);
-  }, []);
+    const supabase = createClient();
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event: string) => {
+      if (event !== 'INITIAL_SESSION') resetClientSessionCache();
+      if (event === 'SIGNED_OUT') {
+        clearStudentClientCaches();
+        queryClient.clear();
+      }
+      if (event !== 'INITIAL_SESSION') {
+        queryClient.invalidateQueries({ queryKey: ['navbar-auth-session'] });
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, [queryClient]);
 
   const { data: authData } = useQuery({
     queryKey: ['navbar-auth-session'],
     queryFn: async () => {
       try {
         const supabase = createClient();
-        const { data: { session } } = await supabase.auth.getSession();
+        const { session } = await verifyClientSession({ supabase });
         const user = session?.user || null;
         let notifs: NotificationItem[] = [];
         if (user) {
-          const { data } = await supabase
+          const { data, error: notifErr } = await supabase
             .from('notifications')
             .select('id, title, body, created_at')
             .order('created_at', { ascending: false })
             .limit(5);
+          if (notifErr) await handleProtectedRpcAuthFailure(notifErr, supabase);
           if (data && data.length > 0) notifs = data as NotificationItem[];
         }
         let role = user?.app_metadata?.role || user?.user_metadata?.role || (user ? 'student' : null);
         let fullName = user?.user_metadata?.full_name || 'طالب منصة عمار';
-        if (typeof window !== 'undefined' && (!role || role === 'student')) {
+        if (typeof window !== 'undefined' && user && role === 'student') {
           try {
             const adminCached = localStorage.getItem('lms_admin_auth_user');
             if (adminCached) {
               const p = JSON.parse(adminCached);
               if (p?.role && ['super_admin', 'admin', 'assistant'].includes(p.role)) {
                 role = p.role;
-                if (p.name) fullName = p.name;
+                if (p.fullName || p.name) fullName = p.fullName || p.name;
               }
             }
           } catch {}
@@ -91,10 +103,12 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
   const isDark = mounted ? (resolvedTheme === 'dark' || theme === 'dark') : false;
 
   const handleMarkAllRead = async () => {
+    if (!authData?.user) return;
     setUnreadOverride(false);
     try {
       const supabase = createClient();
-      await supabase.rpc('mark_all_notifications_read');
+      const { session } = await verifyClientSession({ supabase });
+      if (session?.user) await supabase.rpc('mark_all_notifications_read').then((r: any) => (r?.error ? handleProtectedRpcAuthFailure(r.error, supabase) : null));
     } catch {}
   };
 
@@ -103,7 +117,8 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
       const supabase = createClient();
       await supabase.auth.signOut();
     } catch {}
-    try { localStorage.removeItem('lms_admin_auth_user'); } catch {}
+    resetClientSessionCache();
+    clearStudentClientCaches();
     queryClient.clear();
     setIsProfileOpen(false);
     router.push('/login');
@@ -201,36 +216,15 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
                   <User className="h-4 w-4" />
                 </button>
 
-                <NotificationsMenu
-                  isOpen={isNotificationsOpen}
-                  hasUnread={hasUnread}
-                  onMarkAllRead={handleMarkAllRead}
-                  notifications={notifications}
-                />
-
-                <ProfileMenu
-                  isOpen={isProfileOpen}
-                  studentName={studentName}
-                  onClose={() => setIsProfileOpen(false)}
-                  onLogout={handleLogout}
-                  isStaff={isStaff}
-                />
+                <NotificationsMenu isOpen={isNotificationsOpen} hasUnread={hasUnread} onMarkAllRead={handleMarkAllRead} notifications={notifications} />
+                <ProfileMenu isOpen={isProfileOpen} studentName={studentName} onClose={() => setIsProfileOpen(false)} onLogout={handleLogout} isStaff={isStaff} />
               </div>
             ) : (
               <div className="flex items-center gap-1.5 sm:gap-2">
-                <Link
-                  href="/login"
-                  prefetch={false}
-                  className="flex items-center justify-center whitespace-nowrap rounded-xl border border-bio-teal/80 dark:border-emerald-500/50 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold text-bio-teal dark:text-emerald-300 transition hover:bg-bio-teal/10 dark:hover:bg-emerald-950/40 active:scale-95"
-                >
+                <Link href="/login" prefetch={false} className="flex items-center justify-center whitespace-nowrap rounded-xl border border-bio-teal/80 dark:border-emerald-500/50 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold text-bio-teal dark:text-emerald-300 transition hover:bg-bio-teal/10 dark:hover:bg-emerald-950/40 active:scale-95">
                   تسجيل الدخول
                 </Link>
-
-                <Link
-                  href="/register"
-                  prefetch={false}
-                  className="flex items-center justify-center whitespace-nowrap rounded-xl bg-bio-teal dark:bg-emerald-600 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold text-white shadow-sm transition hover:bg-bio-deep dark:hover:bg-emerald-500 active:scale-95"
-                >
+                <Link href="/register" prefetch={false} className="flex items-center justify-center whitespace-nowrap rounded-xl bg-bio-teal dark:bg-emerald-600 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold text-white shadow-sm transition hover:bg-bio-deep dark:hover:bg-emerald-500 active:scale-95">
                   حساب جديد
                 </Link>
               </div>
@@ -238,12 +232,9 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
           </div>
         </div>
       </header>
-
-      <MobileNavDrawer
-        isOpen={isMobileDrawerOpen}
-        onClose={() => setIsMobileDrawerOpen(false)}
-        studentName={studentName}
-      />
+      {userLoggedIn && (
+        <MobileNavDrawer isOpen={isMobileDrawerOpen} onClose={() => setIsMobileDrawerOpen(false)} studentName={studentName} />
+      )}
     </>
   );
 }

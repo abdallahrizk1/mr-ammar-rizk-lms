@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { MessageSquare, Check, RefreshCw, Globe, Lock, Send, User, Image as ImageIcon } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { VoiceNoteRecorder } from './VoiceNoteRecorder';
 
 interface ForumQuestionItem {
@@ -18,6 +20,7 @@ interface ForumQuestionItem {
 }
 
 export function AdminForumManager() {
+  const router = useRouter();
   const [questions, setQuestions] = useState<ForumQuestionItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedQuestion, setSelectedQuestion] = useState<ForumQuestionItem | null>(null);
@@ -33,23 +36,19 @@ export function AdminForumManager() {
     setIsLoading(true);
     try {
       const supabase = createClient();
-      const { data } = await supabase
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { router.replace('/admin/login'); return; }
+      const { data, error } = await supabase
         .from('forum_questions')
         .select('id, student_id, question_text, question_image_url, status, reply_text, is_public, created_at, profiles:student_id(full_name)')
         .order('created_at', { ascending: false });
-
+      if (error && (await handleProtectedRpcAuthFailure(error, supabase))) { router.replace('/admin/login'); return; }
       if (data) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const mapped: ForumQuestionItem[] = data.map((q: any) => ({
-          id: q.id,
-          student_id: q.student_id,
-          question_text: q.question_text,
-          question_image_url: q.question_image_url,
-          status: q.status,
-          reply_text: q.reply_text,
-          is_public: q.is_public,
-          created_at: q.created_at,
-          student_name: q.profiles?.full_name || 'طالب المنصة',
+          id: q.id, student_id: q.student_id, question_text: q.question_text,
+          question_image_url: q.question_image_url, status: q.status, reply_text: q.reply_text,
+          is_public: q.is_public, created_at: q.created_at, student_name: q.profiles?.full_name || 'طالب المنصة',
         }));
         setQuestions(mapped);
       }
@@ -69,6 +68,8 @@ export function AdminForumManager() {
     setIsSending(true);
     try {
       const supabase = createClient();
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { router.replace('/admin/login'); return; }
       const voicePath = voiceBlob ? `/audio/reply-${selectedQuestion.id}-${Date.now()}.mp4` : null;
 
       const { error } = await supabase
@@ -83,7 +84,9 @@ export function AdminForumManager() {
         })
         .eq('id', selectedQuestion.id);
 
-      if (!error) {
+      if (error) {
+        if (await handleProtectedRpcAuthFailure(error, supabase)) router.replace('/admin/login');
+      } else {
         setQuestions((prev) =>
           prev.map((q) =>
             q.id === selectedQuestion.id

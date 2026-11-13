@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { useRouter } from 'next/navigation';
 import { Search, Download, Eye, CheckCircle2, XCircle, RefreshCw, MessageSquare, ShieldCheck, GraduationCap } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { StudentDetailModal } from './StudentDetailModal';
 
 export interface AdminStudentProfile {
@@ -20,6 +22,7 @@ export interface AdminStudentProfile {
 }
 
 export function StudentManager() {
+  const router = useRouter();
   const [students, setStudents] = useState<AdminStudentProfile[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -38,6 +41,8 @@ export function StudentManager() {
     setIsLoading(true);
     try {
       const supabase = createClient();
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { router.replace('/admin/login'); return; }
       let query = supabase
         .from('profiles')
         .select('*')
@@ -49,7 +54,8 @@ export function StudentManager() {
         query = query.or(`full_name.ilike.%${debouncedQuery}%,phone.ilike.%${debouncedQuery}%,parent_phone.ilike.%${debouncedQuery}%`);
       }
 
-      const { data } = await query.limit(100);
+      const { data, error } = await query.limit(100);
+      if (error && (await handleProtectedRpcAuthFailure(error, supabase))) { router.replace('/admin/login'); return; }
       if (data) setStudents(data);
     } catch {}
     setIsLoading(false);
@@ -62,12 +68,16 @@ export function StudentManager() {
   const toggleVerification = async (studentId: string, currentStatus: boolean) => {
     try {
       const supabase = createClient();
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { router.replace('/admin/login'); return; }
       const { error } = await supabase
         .from('profiles')
         .update({ is_verified_by_admin: !currentStatus })
         .eq('id', studentId);
 
-      if (!error) {
+      if (error) {
+        if (await handleProtectedRpcAuthFailure(error, supabase)) router.replace('/admin/login');
+      } else {
         setStudents((prev) =>
           prev.map((s) => (s.id === studentId ? { ...s, is_verified_by_admin: !currentStatus } : s))
         );

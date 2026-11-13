@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import type {
   StudentProfile,
   StudentStats,
@@ -66,8 +67,14 @@ export function optToIndex(opt?: string | null): number {
 
 export async function fetchAttemptReview(attemptId: string): Promise<{ questions: ExamQuestion[]; studentAnswers: Record<string, number> } | null> {
   const supabase = createClient();
+  const { user } = await verifyClientSession({ supabase });
+  if (!user) return null;
   const { data, error } = await supabase.rpc('review_submitted_attempt', { p_attempt_id: attemptId });
-  if (error || !data || !Array.isArray(data.questions)) return null;
+  if (error) {
+    await handleProtectedRpcAuthFailure(error, supabase);
+    return null;
+  }
+  if (!data || !Array.isArray(data.questions)) return null;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const questions: ExamQuestion[] = data.questions.map((q: any, i: number) => ({

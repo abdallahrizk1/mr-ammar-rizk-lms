@@ -1,9 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { CheckCircle2, XCircle, RefreshCw, Eye, Loader2 } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 
 interface ReceiptItem {
   id: string;
@@ -19,6 +21,7 @@ interface ReceiptItem {
 }
 
 export function ReceiptReviewTable() {
+  const router = useRouter();
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -27,7 +30,9 @@ export function ReceiptReviewTable() {
     queryKey: ['admin-payment-receipts'],
     queryFn: async () => {
       const supabase = createClient();
-      const { data } = await supabase
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { router.replace('/admin/login'); return []; }
+      const { data, error } = await supabase
         .from('payment_receipts')
         .select(`
           id, student_id, course_id, sender_phone, reference_number, receipt_image_r2_path, status, created_at,
@@ -35,6 +40,11 @@ export function ReceiptReviewTable() {
           courses:course_id (title)
         `)
         .order('created_at', { ascending: false });
+
+      if (error && (await handleProtectedRpcAuthFailure(error, supabase))) {
+        router.replace('/admin/login');
+        return [];
+      }
 
       if (data) {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -57,39 +67,25 @@ export function ReceiptReviewTable() {
     gcTime: 10 * 60 * 1000,
   });
 
-  const handleApprove = async (id: string) => {
+  const handleUpdateStatus = async (id: string, status: 'approved' | 'rejected') => {
     if (processingId) return;
     setProcessingId(id);
     try {
       const supabase = createClient();
-      const { error } = await supabase
-        .from('payment_receipts')
-        .update({ status: 'approved' })
-        .eq('id', id);
-
-      if (!error) {
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { router.replace('/admin/login'); return; }
+      const { error } = await supabase.from('payment_receipts').update({ status }).eq('id', id);
+      if (error) {
+        if (await handleProtectedRpcAuthFailure(error, supabase)) router.replace('/admin/login');
+      } else {
         await queryClient.invalidateQueries({ queryKey: ['admin-payment-receipts'] });
       }
     } catch {}
     setProcessingId(null);
   };
 
-  const handleReject = async (id: string) => {
-    if (processingId) return;
-    setProcessingId(id);
-    try {
-      const supabase = createClient();
-      const { error } = await supabase
-        .from('payment_receipts')
-        .update({ status: 'rejected' })
-        .eq('id', id);
-
-      if (!error) {
-        await queryClient.invalidateQueries({ queryKey: ['admin-payment-receipts'] });
-      }
-    } catch {}
-    setProcessingId(null);
-  };
+  const handleApprove = (id: string) => handleUpdateStatus(id, 'approved');
+  const handleReject = (id: string) => handleUpdateStatus(id, 'rejected');
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-teal-500/20 dark:bg-[#091D20] space-y-4" dir="rtl">

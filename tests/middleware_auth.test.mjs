@@ -469,4 +469,88 @@ test('Middleware: redirects admin to safe admin redirect destination', async () 
   assert.ok(res.headers.get('location')?.endsWith('/admin/payments'));
 });
 
+test('Middleware: redirects unauthenticated user from student routes to /login with 307', async () => {
+  const protectedRoutes = ['/dashboard', '/account', '/forum', '/courses/c-chapter-1/subscribe', '/courses/c-chapter-1/exam/e-1'];
+  for (const path of protectedRoutes) {
+    const req = new NextRequest(`http://localhost:3000${path}`);
+    const res = await middleware(req);
+    assert.equal(res.status, 307);
+    const location = res.headers.get('location');
+    assert.ok(location?.includes(`/login?redirect=${encodeURIComponent(path)}`));
+  }
+});
 
+test('Middleware: permits authenticated student to access /dashboard, /account, /forum, /subscribe, and /exam', async () => {
+  const studentJwt = createMockJwt(
+    { alg: 'ES256', typ: 'JWT' },
+    {
+      sub: 'student-auth-ok',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      app_metadata: { role: 'student' },
+    }
+  );
+  const cookieValue = encodeToSupabaseCookie({ access_token: studentJwt });
+
+  for (const path of ['/dashboard', '/account', '/forum', '/courses/c-123/subscribe', '/courses/c-123/exam/e-1']) {
+    const req = new NextRequest(`http://localhost:3000${path}`, {
+      headers: { cookie: `sb-icgggnrrtkaoqsfbwqnf-auth-token=${cookieValue}` },
+    });
+    const res = await middleware(req);
+    assert.equal(res.status, 200, `Expected 200 for authenticated access to ${path}`);
+  }
+});
+
+test('Middleware: redirects authenticated student away from admin destination to /dashboard', async () => {
+  const studentJwt = createMockJwt(
+    { alg: 'ES256', typ: 'JWT' },
+    {
+      sub: 'student-auth-ok',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      app_metadata: { role: 'student' },
+    }
+  );
+  const cookieValue = encodeToSupabaseCookie({ access_token: studentJwt });
+  const req = new NextRequest('http://localhost:3000/login?redirect=%2Fadmin%2Fcourses', {
+    headers: { cookie: `sb-icgggnrrtkaoqsfbwqnf-auth-token=${cookieValue}` },
+  });
+  const res = await middleware(req);
+  assert.equal(res.status, 307);
+  assert.ok(res.headers.get('location')?.endsWith('/dashboard'));
+});
+
+test('Middleware: authorizes student when malformed cookie precedes valid student cookie', async () => {
+  const studentJwt = createMockJwt(
+    { alg: 'ES256', typ: 'JWT' },
+    {
+      sub: 'student-multi-token',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+      app_metadata: { role: 'student' },
+    }
+  );
+  const validCookie = encodeToSupabaseCookie({ access_token: studentJwt });
+  const req = new NextRequest('http://localhost:3000/dashboard', {
+    headers: {
+      cookie: `sb-access-token=invalid.token.here; sb-icgggnrrtkaoqsfbwqnf-auth-token=${validCookie}`,
+    },
+  });
+  const res = await middleware(req);
+  assert.equal(res.status, 200);
+});
+
+test('Middleware: preserves query parameters such as ?type=homework in redirect query string', async () => {
+  const hwReq = new NextRequest('http://localhost:3000/courses/c-1/exam/e-1?type=homework');
+  const hwRes = await middleware(hwReq);
+  assert.equal(hwRes.status, 307);
+  assert.ok(
+    hwRes.headers.get('location')?.includes(`/login?redirect=${encodeURIComponent('/courses/c-1/exam/e-1?type=homework')}`),
+    'Student login redirect must preserve ?type=homework query param'
+  );
+
+  const adminReq = new NextRequest('http://localhost:3000/admin/payments?tab=pending');
+  const adminRes = await middleware(adminReq);
+  assert.equal(adminRes.status, 307);
+  assert.ok(
+    adminRes.headers.get('location')?.includes(`/admin/login?redirect=${encodeURIComponent('/admin/payments?tab=pending')}`),
+    'Admin login redirect must preserve query params'
+  );
+});

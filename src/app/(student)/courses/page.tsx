@@ -1,13 +1,21 @@
 'use client';
 
 import React, { useState } from 'react';
-import { BookOpen, RefreshCw } from 'lucide-react';
+import { BookOpen } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { CoursesFilterType } from '@/features/courses/courses-types';
 import { CourseCard } from '@/features/courses/CourseCard';
 import { CourseItem } from '@/lib/data/courses-types';
 import { createClient } from '@/lib/supabase/client';
-import { getStoredEnrolledCourses } from '@/lib/utils/student-storage';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import {
+  buildActiveEnrollmentMap,
+  buildCourseModuleMap,
+  CourseMeta,
+  CourseModuleLink,
+  EnrollmentRecord,
+  resolveCourseAccess,
+} from '@/lib/utils/course-enrollment';
 
 export default function StudentCoursesPage() {
   const [filter, setFilter] = useState<CoursesFilterType>('my_courses');
@@ -17,7 +25,7 @@ export default function StudentCoursesPage() {
     queryFn: async () => {
       try {
         const supabase = createClient();
-        const { data: { session } } = await supabase.auth.getSession();
+        const { session } = await verifyClientSession({ supabase });
         const coursesPromise = supabase
           .from('courses')
           .select('*')
@@ -25,24 +33,102 @@ export default function StudentCoursesPage() {
           .is('deleted_at', null)
           .order('created_at', { ascending: false });
 
-        const enrollmentsPromise = session
-          ? supabase.from('course_enrollments').select('course_id, status').eq('status', 'active')
+        const moduleLinksPromise = supabase
+          .from('course_modules_map')
+          .select('course_id, module_id');
+
+        const enrollmentsPromise = session?.user
+          ? supabase
+              .from('course_enrollments')
+              .select('course_id, status, expires_at, is_temporary_activation, payment_receipt_id')
+              .eq('student_id', session.user.id)
+              .in('status', ['active', 'temp_active'])
           : Promise.resolve({ data: [] });
 
-        const [coursesRes, enrollmentsRes] = await Promise.all([coursesPromise, enrollmentsPromise]);
+        const rejectedReceiptsPromise = session?.user
+          ? supabase
+              .from('payment_receipts')
+              .select('id')
+              .eq('student_id', session.user.id)
+              .eq('status', 'rejected')
+          : Promise.resolve({ data: [] });
 
-        const stored = getStoredEnrolledCourses();
-        const enrolledSet = new Set<string>();
+        const lessonsPromise = supabase
+          .from('lessons')
+          .select('id, module_id')
+          .is('deleted_at', null);
 
-        if (enrollmentsRes.data) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          enrollmentsRes.data.forEach((e: any) => enrolledSet.add(e.course_id));
+        const completionsPromise = session?.user
+          ? supabase
+              .from('lesson_completions')
+              .select('lesson_id')
+              .eq('student_id', session.user.id)
+          : Promise.resolve({ data: [] });
+
+        const [coursesRes, moduleLinksRes, enrollmentsRes, rejectedRes, lessonsRes, completionsRes] = await Promise.all([
+          coursesPromise,
+          moduleLinksPromise,
+          enrollmentsPromise,
+          rejectedReceiptsPromise,
+          lessonsPromise,
+          completionsPromise,
+        ]);
+
+        if (!coursesRes.data || coursesRes.data.length === 0) return [];
+
+        const courseMetaMap = new Map<string, CourseMeta>(
+          coursesRes.data.map((c: CourseMeta) => [
+            c.id,
+            { id: c.id, is_bundle: !!c.is_bundle, is_free: !!c.is_free },
+          ])
+        );
+        const courseModuleMap = buildCourseModuleMap(
+          (moduleLinksRes.data || []) as CourseModuleLink[]
+        );
+        const rejectedReceiptIds = new Set<string>(
+          (rejectedRes.data || []).map((r: { id: string }) => r.id)
+        );
+        const authErr = [enrollmentsRes.error, rejectedRes.error, completionsRes.error].find(Boolean);
+        if (authErr) await handleProtectedRpcAuthFailure(authErr, supabase);
+        const activeDirectMap = buildActiveEnrollmentMap(
+          (enrollmentsRes.data || []) as EnrollmentRecord[],
+          Date.now(),
+          rejectedReceiptIds
+        );
+
+        const lessonsByModule = new Map<string, string[]>();
+        for (const l of (lessonsRes.data || []) as Array<{ id: string; module_id: string }>) {
+          const list = lessonsByModule.get(l.module_id) || [];
+          list.push(l.id);
+          lessonsByModule.set(l.module_id, list);
         }
-        stored.forEach((s) => enrolledSet.add(s.id));
+        const completedSet = new Set<string>(
+          (completionsRes.data || []).map((c: { lesson_id: string }) => c.lesson_id)
+        );
 
-        if (coursesRes.data && coursesRes.data.length > 0) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          return coursesRes.data.map((c: any) => ({
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        return coursesRes.data.map((c: any) => {
+          const access = resolveCourseAccess(
+            { id: c.id, is_bundle: !!c.is_bundle, is_free: !!c.is_free },
+            courseMetaMap,
+            courseModuleMap,
+            activeDirectMap
+          );
+          const courseLessonIds = new Set<string>();
+          courseModuleMap.get(c.id)?.forEach((modId) => {
+            (lessonsByModule.get(modId) || []).forEach((lid) => courseLessonIds.add(lid));
+          });
+          const lecturesCount = courseLessonIds.size;
+          let completedCount = 0;
+          if (access.hasContentAccess) {
+            courseLessonIds.forEach((lid) => {
+              if (completedSet.has(lid)) completedCount += 1;
+            });
+          }
+          const progress = lecturesCount > 0 && access.isEnrolled
+            ? Math.round((completedCount / lecturesCount) * 100)
+            : 0;
+          return {
             id: c.id,
             title: c.title,
             tagline: c.description || 'منهج الأحياء للثانوية العامة 2027',
@@ -51,15 +137,17 @@ export default function StudentCoursesPage() {
             price: c.price,
             priceFormatted: c.price === 0 ? 'مجاني' : `${c.price} ج.م`,
             isComprehensive: !!c.is_bundle,
-            isEnrolled: enrolledSet.has(c.id),
-            isTemporary: false,
-            progress: 0,
+            isEnrolled: access.isEnrolled,
+            isFree: access.isFree,
+            hiddenInMyCourses: access.hiddenInMyCourses,
+            isTemporary: access.isTemporary,
+            isSuggested: !!c.is_suggested,
+            progress,
             bannerImage: c.thumbnail_url || c.banner_image_url || '/images/teacher-circle.png',
-            lecturesCount: 12,
+            lecturesCount,
             modules: [],
-          }));
-        }
-        return [];
+          };
+        });
       } catch {
         return [];
       }
@@ -69,16 +157,13 @@ export default function StudentCoursesPage() {
     refetchOnWindowFocus: false,
   });
 
-  // Filter 1: كورساتي (Enrolled courses; if enrolled in comprehensive, show 1 unified card without repeating chapters)
+  // Filter 1: كورساتي (Enrolled courses; hide component courses covered by an enrolled comprehensive bundle)
   // Filter 2: جميع الكورسات (All courses)
   // Filter 3: كورساتنا المقترحة (Suggested courses)
   const filteredCourses = coursesList.filter((course) => {
     if (filter === 'my_courses') {
       if (!course.isEnrolled) return false;
-      const isEnrolledInComprehensive = coursesList.some(
-        (c) => c.isComprehensive && c.isEnrolled
-      );
-      if (isEnrolledInComprehensive && !course.isComprehensive) {
+      if (!course.isComprehensive && course.hiddenInMyCourses) {
         return false;
       }
       return true;

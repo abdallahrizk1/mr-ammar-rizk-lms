@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -11,7 +11,10 @@ import {
   ChevronRight,
   LogOut,
 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, resetClientSessionCache } from '@/lib/supabase/client-session';
+import { clearStudentClientCaches } from '@/lib/utils/student-storage';
 
 interface CollapsibleSidebarProps {
   className?: string;
@@ -28,19 +31,47 @@ const NAV_ITEMS = [
 export function CollapsibleSidebar({ className = '', onLogout }: CollapsibleSidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const pathname = usePathname();
+  const isPublicCourseRoute = pathname === '/courses' || /^\/courses\/[^/]+$/.test(pathname || '');
+  const [hasSession, setHasSession] = useState(!isPublicCourseRoute);
   const router = useRouter();
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    const supabase = createClient();
+    let mounted = true;
+    verifyClientSession({ supabase }).then(({ user }) => {
+      if (mounted) setHasSession(!!user);
+    }).catch(() => {
+      if (mounted) setHasSession(false);
+    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event: unknown, session: { user?: unknown } | null) => {
+      if (mounted) setHasSession(!!session?.user);
+    });
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, []);
 
   const handleLogout = async () => {
     if (onLogout) {
+      resetClientSessionCache();
+      clearStudentClientCaches();
+      queryClient.clear();
       onLogout();
     } else {
       try {
         const supabase = createClient();
         await supabase.auth.signOut();
       } catch {}
+      resetClientSessionCache();
+      clearStudentClientCaches();
+      queryClient.clear();
       router.push('/login');
     }
   };
+
+  if (!hasSession) return null;
 
   return (
     <aside
@@ -78,8 +109,6 @@ export function CollapsibleSidebar({ className = '', onLogout }: CollapsibleSide
                 href={item.href}
                 prefetch={false}
                 title={item.label}
-                onMouseEnter={() => router.prefetch(item.href)}
-                onTouchStart={() => router.prefetch(item.href)}
                 className={`flex items-center gap-2.5 rounded-xl p-2.5 text-xs sm:text-sm font-bold transition ${
                   isActive
                     ? 'bg-emerald-600 text-white shadow-sm'

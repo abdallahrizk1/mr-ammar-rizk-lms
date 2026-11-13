@@ -4,7 +4,10 @@ import React from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LayoutGrid, BookOpen, Users, User, LogOut, X } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
+import { resetClientSessionCache } from '@/lib/supabase/client-session';
+import { clearStudentClientCaches } from '@/lib/utils/student-storage';
 
 interface MobileNavDrawerProps {
   isOpen: boolean;
@@ -22,20 +25,28 @@ const NAV_ITEMS = [
 export function MobileNavDrawer({ isOpen, onClose, studentName }: MobileNavDrawerProps) {
   const pathname = usePathname();
   const router = useRouter();
-
-  if (!isOpen) return null;
+  const queryClient = useQueryClient();
 
   const handleLogout = async () => {
     try {
       const supabase = createClient();
       await supabase.auth.signOut();
     } catch {}
+    resetClientSessionCache();
+    clearStudentClientCaches();
+    queryClient.clear();
     onClose();
     router.push('/login');
   };
 
   return (
-    <div className="fixed inset-0 z-50 md:hidden" dir="rtl">
+    <div
+      aria-hidden={!isOpen}
+      className={`fixed inset-0 z-50 md:hidden transition-opacity duration-200 ${
+        isOpen ? 'pointer-events-auto opacity-100 visible' : 'pointer-events-none opacity-0 invisible'
+      }`}
+      dir="rtl"
+    >
       {/* Backdrop */}
       <div
         onClick={onClose}
@@ -43,7 +54,11 @@ export function MobileNavDrawer({ isOpen, onClose, studentName }: MobileNavDrawe
       />
 
       {/* Slide-out Drawer */}
-      <aside className="fixed inset-y-0 right-0 flex w-72 max-w-[85vw] flex-col justify-between border-l border-slate-200 bg-white p-4 sm:p-5 shadow-2xl dark:border-teal-500/20 dark:bg-[#091D20] transition-transform">
+      <aside
+        className={`fixed inset-y-0 right-0 flex w-72 max-w-[85vw] flex-col justify-between border-l border-slate-200 bg-white p-4 sm:p-5 shadow-2xl dark:border-teal-500/20 dark:bg-[#091D20] transition-transform duration-200 ${
+          isOpen ? 'translate-x-0' : 'translate-x-full'
+        }`}
+      >
         <div>
           {/* Header with Logo and Close Button */}
           <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-teal-500/20">
@@ -86,8 +101,6 @@ export function MobileNavDrawer({ isOpen, onClose, studentName }: MobileNavDrawe
                   href={item.href}
                   prefetch={false}
                   onClick={onClose}
-                  onMouseEnter={() => router.prefetch(item.href)}
-                  onTouchStart={() => router.prefetch(item.href)}
                   className={`flex items-center gap-3 rounded-xl p-2.5 text-xs sm:text-sm font-bold transition ${
                     isActive
                       ? 'bg-bio-teal text-white shadow-sm dark:bg-emerald-600'

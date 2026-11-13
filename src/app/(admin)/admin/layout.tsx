@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession } from '@/lib/supabase/client-session';
 import { AdminTopNavbar } from '@/features/admin/AdminTopNavbar';
 import { AdminSidebar } from '@/features/admin/AdminSidebar';
 import type { AdminUserSession } from '@/features/admin/admin-types';
@@ -26,51 +27,46 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
     let isMounted = true;
 
-    // Fast-path: immediate optimistic restore from localStorage prevents UI stall
-    try {
-      const cached = localStorage.getItem('lms_admin_auth_user');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (parsed?.role && ['super_admin', 'admin', 'assistant'].includes(parsed.role)) {
-          setUser(parsed);
-          setIsLoading(false);
-        }
-      }
-    } catch {
-      // Fallback to async check
-    }
-
     const checkAuth = async () => {
       try {
         const supabase = createClient();
         // 4s timeout prevents indefinite loading stall if Supabase client is slow
-        const sessionPromise = supabase.auth.getSession();
-        const timeoutPromise = new Promise<{ data: { session: null } }>((resolve) =>
-          setTimeout(() => resolve({ data: { session: null } }), 4000)
+        const sessionPromise = verifyClientSession({ supabase });
+        const timeoutPromise = new Promise<{ user: null; session: null; transientError: boolean }>((resolve) =>
+          setTimeout(() => resolve({ user: null, session: null, transientError: true }), 4000)
         );
 
-        const { data: { session } } = await Promise.race([sessionPromise, timeoutPromise]);
+        const { session, transientError } = await Promise.race([sessionPromise, timeoutPromise]);
         if (!isMounted) return;
 
         if (!session?.user) {
-          const cached = localStorage.getItem('lms_admin_auth_user');
-          if (!cached) {
-            router.push('/admin/login');
-            return;
+          if (transientError) {
+            try {
+              const cached = localStorage.getItem('lms_admin_auth_user');
+              if (cached) {
+                const parsed = JSON.parse(cached);
+                if (parsed?.id && ['super_admin', 'admin', 'assistant'].includes(parsed?.role)) {
+                  setUser(parsed);
+                  return;
+                }
+              }
+            } catch {}
           }
-          const parsed = JSON.parse(cached);
-          if (!['super_admin', 'admin', 'assistant'].includes(parsed?.role)) {
-            router.push('/admin/login');
-            return;
-          }
-          setUser(parsed);
+          try {
+            localStorage.removeItem('lms_admin_auth_user');
+          } catch {}
+          setUser(null);
+          router.replace('/admin/login');
           return;
         }
 
         const role = session.user.app_metadata?.role || session.user.user_metadata?.role;
         if (!['super_admin', 'admin', 'assistant'].includes(role)) {
-          localStorage.removeItem('lms_admin_auth_user');
-          router.push('/admin/login');
+          try {
+            localStorage.removeItem('lms_admin_auth_user');
+          } catch {}
+          setUser(null);
+          router.replace('/admin/login');
           return;
         }
 
@@ -83,11 +79,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         };
 
         setUser(adminSession);
-        localStorage.setItem('lms_admin_auth_user', JSON.stringify(adminSession));
+        try {
+          localStorage.setItem('lms_admin_auth_user', JSON.stringify(adminSession));
+        } catch {}
       } catch {
-        const cached = localStorage.getItem('lms_admin_auth_user');
-        if (!cached) {
-          router.push('/admin/login');
+        try {
+          localStorage.removeItem('lms_admin_auth_user');
+        } catch {}
+        if (isMounted) {
+          setUser(null);
+          router.replace('/admin/login');
         }
       } finally {
         if (isMounted) {
@@ -105,12 +106,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   // Realtime Presence for Live Online Students Counter
   useEffect(() => {
-    if (isLoginPage) return;
+    if (isLoginPage || !user?.id) return;
 
     try {
       const supabase = createClient();
       const channel = supabase.channel('platform_presence', {
-        config: { presence: { key: user?.id || 'admin_user' } },
+        config: { presence: { key: user.id } },
       });
 
       channel
@@ -121,7 +122,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         })
         .subscribe(async (status: string) => {
           if (status === 'SUBSCRIBED') {
-            await channel.track({ online_at: new Date().toISOString(), role: user?.role || 'staff' });
+            await channel.track({ online_at: new Date().toISOString(), role: user.role || 'staff' });
           }
         });
 
@@ -137,7 +138,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return <>{children}</>;
   }
 
-  if (isLoading) {
+  if (isLoading || !user) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#040D0E]" dir="rtl">
         <div className="flex flex-col items-center gap-3 text-sm font-bold text-slate-700 dark:text-emerald-300">

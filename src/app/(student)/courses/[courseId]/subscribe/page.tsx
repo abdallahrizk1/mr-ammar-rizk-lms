@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, use } from 'react';
+import React, { useState, useEffect, use } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ChevronRight, CreditCard, KeyRound, Smartphone } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { InvoiceSummaryStep } from '@/features/payments/InvoiceSummaryStep';
@@ -11,35 +12,33 @@ import { InstantActivationCelebration } from '@/features/payments/InstantActivat
 import { PaymentStep, PaymentMethodType } from '@/features/payments/payments-types';
 import { CourseItem } from '@/lib/data/courses-types';
 import { createClient } from '@/lib/supabase/client';
-import { addTemporaryEnrolledCourse } from '@/lib/utils/student-storage';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 
 interface PageProps {
   params: { courseId: string } | Promise<{ courseId: string }>;
 }
 
-const DEFAULT_COURSE: CourseItem = {
-  id: 'course-1',
-  title: 'كورس الأحياء',
-  tagline: 'منهج الأحياء 2027',
-  description: '',
-  grade: 'الصف الثالث الثانوي',
-  price: 350,
-  priceFormatted: '350 ج.م',
-  isComprehensive: false,
-  isEnrolled: false,
-  isTemporary: false,
-  progress: 0,
-  bannerImage: '/images/teacher-circle.png',
-  lecturesCount: 12,
-  modules: [],
-};
-
 export default function CourseSubscribePage({ params }: PageProps) {
   const resolvedParams = params && typeof (params as any)?.then === 'function' ? use(params as any) : (params as any) || {};
   const { courseId } = resolvedParams;
+  const router = useRouter();
   const queryClient = useQueryClient();
 
-  const { data: course = DEFAULT_COURSE } = useQuery<CourseItem>({
+  const { data: authCheck, isLoading: isCheckingAuth } = useQuery({
+    queryKey: ['subscribe-auth-session'],
+    queryFn: () => verifyClientSession(),
+    staleTime: 0,
+    refetchOnWindowFocus: false,
+  });
+
+  useEffect(() => {
+    if (!isCheckingAuth && !authCheck?.user) {
+      const redirectPath = courseId ? `/courses/${courseId}/subscribe` : '/courses';
+      router.replace(`/login?redirect=${encodeURIComponent(redirectPath)}`);
+    }
+  }, [isCheckingAuth, authCheck, courseId, router]);
+
+  const { data: course, isLoading: isLoadingCourse } = useQuery<CourseItem | null>({
     queryKey: ['subscribe-course-detail', courseId],
     initialData: () => {
       const cached = queryClient.getQueryData<CourseItem[]>(['student-courses-list']);
@@ -47,31 +46,39 @@ export default function CourseSubscribePage({ params }: PageProps) {
     },
     queryFn: async () => {
       if (!courseId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(courseId)) {
-        return DEFAULT_COURSE;
+        return null;
       }
       const supabase = createClient();
-      const { data } = await supabase.from('courses').select('*').eq('id', courseId).single();
-      if (data) {
-        return {
-          id: data.id,
-          title: data.title,
-          tagline: data.description || 'منهج الأحياء 2027',
-          description: data.description || '',
-          grade: `الصف ${data.grade_level} الثانوي`,
-          price: data.price,
-          priceFormatted: data.price === 0 ? 'مجاني' : `${data.price} ج.م`,
-          isComprehensive: !!data.is_bundle,
-          isEnrolled: false,
-          isTemporary: false,
-          progress: 0,
-          bannerImage: data.thumbnail_url || '/images/teacher-circle.png',
-          lecturesCount: 12,
-          modules: [],
-        };
+      const { data, error } = await supabase
+        .from('courses')
+        .select('*')
+        .eq('id', courseId)
+        .is('deleted_at', null)
+        .maybeSingle();
+      if (error && (await handleProtectedRpcAuthFailure(error, supabase))) {
+        queryClient.invalidateQueries({ queryKey: ['subscribe-auth-session'] });
+        return null;
       }
-      return DEFAULT_COURSE;
+      if (!data) return null;
+      return {
+        id: data.id,
+        title: data.title,
+        tagline: data.description || 'منهج الأحياء 2027',
+        description: data.description || '',
+        grade: `الصف ${data.grade_level} الثانوي`,
+        price: data.price,
+        priceFormatted: data.price === 0 ? 'مجاني' : `${data.price} ج.م`,
+        isComprehensive: !!data.is_bundle,
+        isEnrolled: false,
+        isTemporary: false,
+        progress: 0,
+        bannerImage: data.thumbnail_url || '/images/teacher-circle.png',
+        lecturesCount: 12,
+        modules: [],
+      };
     },
-    staleTime: 5 * 60 * 1000,
+    enabled: !!authCheck?.user,
+    staleTime: (query) => (query.state.data ? 5 * 60 * 1000 : 0),
     gcTime: 10 * 60 * 1000,
   });
 
@@ -81,13 +88,39 @@ export default function CourseSubscribePage({ params }: PageProps) {
 
   const handleActivationComplete = (isCode: boolean) => {
     setIsCenterCodeActivation(isCode);
-    addTemporaryEnrolledCourse({
-      id: course.id,
-      title: course.title,
-      grade: course.grade,
-    });
+    queryClient.invalidateQueries({ queryKey: ['student-courses-list'] });
+    queryClient.invalidateQueries({ queryKey: ['student-dashboard-data'] });
+    queryClient.invalidateQueries({ queryKey: ['student-account-data'] });
+    queryClient.invalidateQueries({ queryKey: ['course-detail-tree', courseId] });
     setCurrentStep(3);
   };
+
+  if (isCheckingAuth || !authCheck?.user) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16 text-center text-sm font-bold text-slate-500 dark:text-slate-400" dir="rtl">
+        جاري التحقق من تسجيل الدخول...
+      </div>
+    );
+  }
+
+  if (isLoadingCourse) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16 text-center text-sm font-bold text-slate-500 dark:text-slate-400" dir="rtl">
+        جاري تحميل بيانات الكورس...
+      </div>
+    );
+  }
+
+  if (!course) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-3 rounded-2xl border border-slate-200 bg-white dark:border-teal-500/20 dark:bg-[#091D20]" dir="rtl">
+        <p className="text-sm font-bold text-slate-800 dark:text-slate-100">تعذر العثور على الكورس المطلوب أو لم يعد متاحاً.</p>
+        <Link href="/courses" prefetch={false} className="inline-block rounded-xl bg-bio-teal px-4 py-2 text-xs font-bold text-white hover:bg-bio-deep transition">
+          العودة لجميع الكورسات
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4 max-w-3xl mx-auto" dir="rtl">

@@ -2,15 +2,19 @@
 
 import React, { useState, useEffect, use } from 'react';
 import Link from 'next/link';
-import { ArrowRight, ChevronRight, ChevronLeft, CheckSquare, AlertTriangle, AlertCircle } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, ChevronRight, ChevronLeft, CheckSquare, AlertCircle } from 'lucide-react';
 import { ExamTimer } from '@/features/exams/ExamTimer';
 import { QuestionCard } from '@/features/exams/QuestionCard';
 import { QuestionNavigator } from '@/features/exams/QuestionNavigator';
 import { ExamResultModal } from '@/features/exams/ExamResultModal';
 import { UnansweredWarningModal } from '@/features/exams/UnansweredWarningModal';
 import { ExamSubmissionResult } from '@/features/exams/exams-types';
+import { submitServerExamAttempt } from '@/features/exams/exam-submitter';
 import { ExamQuestion } from '@/lib/data/exam-types';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { recordExamSubmission, removeMistakeByQuestionId } from '@/lib/utils/student-storage';
 
 interface PageProps {
@@ -19,18 +23,21 @@ interface PageProps {
 }
 
 export default function InteractiveExamPage({ params, searchParams }: PageProps) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const resolvedParams: any = params && typeof (params as any)?.then === 'function' ? use(params as any) : params || {};
   const resolvedSearchParams: any = searchParams && typeof (searchParams as any)?.then === 'function' ? use(searchParams as any) : searchParams || {};
   const { courseId, examId } = resolvedParams;
   const isHomework = resolvedSearchParams?.type === 'homework';
   const examTitle = isHomework ? 'واجب المحاضرة التطبيقي' : 'كويز المحاضرة التفاعلي';
+  const loginRedirectUrl = `/login?redirect=${encodeURIComponent(`/courses/${courseId}/exam/${examId}${isHomework ? '?type=homework' : ''}`)}`;
   const storageKey = `lms_exam_draft_${examId}`;
   const [attemptId, setAttemptId] = useState<string | null>(null);
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
   const [remainingSeconds, setRemainingSeconds] = useState(20 * 60);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
-
+  const [submitError, setSubmitError] = useState('');
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [flagged, setFlagged] = useState<Record<string, boolean>>({});
@@ -49,38 +56,34 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
       }
       try {
         const supabase = createClient();
+        const { session } = await verifyClientSession({ supabase });
+        if (!session?.user) {
+          router.replace(loginRedirectUrl);
+          setErrorMessage('يجب تسجيل الدخول أولاً لأداء الامتحان');
+          setIsLoading(false);
+          return;
+        }
         const { data, error } = await supabase.rpc('start_or_resume_exam', { p_exam_id: examId });
 
         if (error || !data) {
+          if (error && (await handleProtectedRpcAuthFailure(error, supabase))) router.replace(loginRedirectUrl);
           setErrorMessage(error?.message || 'تعذر بدء الامتحان، يرجى التأكد من فتح المحاضرة');
           setIsLoading(false);
           return;
         }
-
         setAttemptId(data.attempt_id);
         if (data.remaining_seconds) setRemainingSeconds(data.remaining_seconds);
-
         if (Array.isArray(data.questions) && data.questions.length > 0) {
-          const mapped: ExamQuestion[] = data.questions.map((q: any, idx: number) => ({
-            id: q.id,
-            questionNumber: idx + 1,
-            questionText: q.question_text || 'انظر السؤال وحدد الإجابة الصحيحة:',
-            diagramTitle: q.image_url ? 'رسم السؤال والاختيارات' : undefined,
-            choices: ['( أ )', '( ب )', '( ج )', '( د )'],
-            correctChoiceIndex: 0,
-          }));
-          setQuestions(mapped);
-        } else {
-          setErrorMessage('لم يتم إضافة أسئلة لهذا الامتحان بعد');
-        }
-      } catch {
-        setErrorMessage('حدث خطأ في الاتصال بالسيرفر');
-      }
+          setQuestions(data.questions.map((q: any, idx: number) => ({
+            id: q.id, questionNumber: idx + 1, questionText: q.question_text || 'انظر السؤال وحدد الإجابة الصحيحة:',
+            diagramTitle: q.image_url ? 'رسم السؤال والاختيارات' : undefined, choices: ['( أ )', '( ب )', '( ج )', '( د )'], correctChoiceIndex: 0,
+          })));
+        } else { setErrorMessage('لم يتم إضافة أسئلة لهذا الامتحان بعد'); }
+      } catch { setErrorMessage('حدث خطأ في الاتصال بالسيرفر'); }
       setIsLoading(false);
     };
-
     if (examId) initExam();
-  }, [examId]);
+  }, [examId, loginRedirectUrl, router]);
 
   useEffect(() => {
     try {
@@ -98,22 +101,19 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
     if (!q) return;
     const updated = { ...answers, [q.id]: choiceIndex };
     setAnswers(updated);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify({ answers: updated, flagged }));
-    } catch {}
+    try { localStorage.setItem(storageKey, JSON.stringify({ answers: updated, flagged })); } catch {}
   };
 
   const handleToggleFlag = (questionId: string) => {
     const updated = { ...flagged, [questionId]: !flagged[questionId] };
     setFlagged(updated);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify({ answers, flagged: updated }));
-    } catch {}
+    try { localStorage.setItem(storageKey, JSON.stringify({ answers, flagged: updated })); } catch {}
   };
 
   const executeFinalSubmit = async () => {
     if (isSubmitting) return;
     setIsSubmitting(true);
+    setSubmitError('');
     setUnansweredWarningCount(null);
     const optionLetters = ['a', 'b', 'c', 'd'];
     const mappedAnswers: Record<string, string> = {};
@@ -124,62 +124,48 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
 
     try {
       if (attemptId) {
-        try {
-          const supabase = createClient();
-          const { data } = await supabase.rpc('submit_exam_attempt', { p_attempt_id: attemptId, p_answers: mappedAnswers });
-          await supabase.rpc('review_submitted_attempt', { p_attempt_id: attemptId });
-          score = Number(data?.score) || 0;
-          pct = Number(data?.score_percentage) || 0;
-          passed = !!data?.passed;
-          correct = Number(data?.correct_answers_count) || 0;
-        } catch {}
+        const res = await submitServerExamAttempt({ attemptId, mappedAnswers });
+        if (!res.ok) {
+          setSubmitError(res.error || 'تعذر تسليم الامتحان للخادم، إجاباتك محفوظة محلياً');
+          if (res.unauthenticated) router.replace(loginRedirectUrl);
+          return;
+        }
+        score = res.score ?? 0; pct = res.percentage ?? 0; passed = !!res.passed; correct = res.correctCount ?? 0;
+        if (res.reviewQuestions) {
+          const letterMap: Record<string, number> = { a: 0, b: 1, c: 2, d: 3 };
+          const rqList = res.reviewQuestions;
+          setQuestions((prev) => prev.map((q) => {
+            const rq = rqList.find((item: any) => item.question_id === q.id);
+            if (!rq) return q;
+            if (rq.is_correct === true) removeMistakeByQuestionId(rq.question_id, isHomework ? 'homework' : 'quiz');
+            const cIdx = rq.correct_option ? letterMap[rq.correct_option.toLowerCase()] : undefined;
+            return typeof cIdx === 'number' ? { ...q, correctChoiceIndex: cIdx } : q;
+          }));
+        }
+        queryClient.invalidateQueries({ queryKey: ['course-detail-tree', courseId] });
+        queryClient.invalidateQueries({ queryKey: ['student-dashboard-data'] });
       } else {
         correct = questions.filter((q) => answers[q.id] === q.correctChoiceIndex).length;
-        score = correct;
-        pct = Math.round((correct / (questions.length || 1)) * 100);
-        passed = pct >= 50;
+        score = correct; pct = Math.round((correct / (questions.length || 1)) * 100); passed = pct >= 50;
+        questions.forEach((q) => { if (answers[q.id] === q.correctChoiceIndex) removeMistakeByQuestionId(q.id, isHomework ? 'homework' : 'quiz'); });
       }
-
       const result: ExamSubmissionResult = { totalQuestions: questions.length, solvedCount: solved, correctCount: correct, score, percentage: pct, isPassed: passed };
       recordExamSubmission({ examId, courseId, isHomework, score, total: questions.length, percentage: pct, isPassed: passed, examTitle, submittedAt: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) });
-      questions.forEach((q) => { if (answers[q.id] === q.correctChoiceIndex) removeMistakeByQuestionId(q.id, isHomework ? 'homework' : 'quiz'); });
       setWrongCount(questions.length - correct);
       setSubmissionResult(result);
       try { localStorage.removeItem(storageKey); } catch {}
-    } finally {
-      setIsSubmitting(false);
-    }
+    } finally { setIsSubmitting(false); }
   };
 
   const handleRequestSubmit = () => {
-    const unansweredCount = questions.length - Object.keys(answers).length;
-    if (unansweredCount > 0) {
-      setUnansweredWarningCount(unansweredCount);
-      return;
-    }
+    const unanswered = questions.length - Object.keys(answers).length;
+    if (unanswered > 0) return setUnansweredWarningCount(unanswered);
     executeFinalSubmit();
   };
 
   const activeQuestion = questions[currentIndex];
-
-  if (isLoading) {
-    return (
-      <div className="p-8 text-center" dir="rtl">
-        <div className="h-8 w-8 animate-spin rounded-full border-4 border-bio-teal border-t-transparent mx-auto mb-3" />
-        <span className="text-xs font-bold text-slate-500">جارٍ إعداد وتحميل أسئلة الامتحان...</span>
-      </div>
-    );
-  }
-
-  if (errorMessage && questions.length === 0) {
-    return (
-      <div className="p-8 text-center text-slate-500 rounded-2xl bg-white dark:bg-[#091D20]" dir="rtl">
-        <AlertCircle className="h-10 w-10 mx-auto mb-2 text-rose-500" />
-        <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">{errorMessage}</h3>
-        <Link href={`/courses/${courseId}`} prefetch={false} className="mt-3 inline-block text-xs font-bold text-bio-teal">العودة للمحاضرات</Link>
-      </div>
-    );
-  }
+  if (isLoading) return (<div className="p-8 text-center" dir="rtl"><div className="h-8 w-8 animate-spin rounded-full border-4 border-bio-teal border-t-transparent mx-auto mb-3" /><span className="text-xs font-bold text-slate-500">جارٍ إعداد وتحميل أسئلة الامتحان...</span></div>);
+  if (errorMessage && questions.length === 0) return (<div className="p-8 text-center text-slate-500 rounded-2xl bg-white dark:bg-[#091D20]" dir="rtl"><AlertCircle className="h-10 w-10 mx-auto mb-2 text-rose-500" /><h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">{errorMessage}</h3><Link href={`/courses/${courseId}`} prefetch={false} className="mt-3 inline-block text-xs font-bold text-bio-teal">العودة للمحاضرات</Link></div>);
 
   return (
     <div className="space-y-3 sm:space-y-4" dir="rtl">
@@ -202,6 +188,10 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
           </button>
         </div>
       </div>
+
+      {submitError && (
+        <div className="flex items-center gap-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 p-3 text-xs font-bold text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 shadow-sm"><AlertCircle className="h-4 w-4 shrink-0" /><span>{submitError}</span></div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
         <div className="lg:col-span-8 space-y-3">
