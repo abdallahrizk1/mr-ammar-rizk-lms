@@ -132,6 +132,30 @@ export function addTemporaryEnrolledCourse(course: {
   }
 }
 
+export function recordCourseEnrollment(course: {
+  id: string;
+  title: string;
+  grade?: string;
+  status?: 'active' | 'temporary';
+  statusLabel?: string;
+  expiresAt?: string;
+}): void {
+  if (typeof window === 'undefined') return;
+  const courses = getStoredEnrolledCourses();
+  const existing = courses.find((c) => c.id === course.id);
+  const newCourse: EnrolledCourseItem = {
+    id: course.id,
+    title: course.title,
+    grade: course.grade || 'الصف الثالث الثانوي',
+    status: course.status || 'active',
+    statusLabel: course.statusLabel || (course.status === 'temporary' ? 'تفعيل مؤقت قيد المراجعة' : 'مفعل نهائياً'),
+    expiresAt: course.expiresAt || (course.status === 'temporary' ? 'بعد 14 يوماً (مؤقت)' : 'مفعل بالكامل'),
+    progress: existing ? existing.progress : 0,
+  };
+  const filtered = courses.filter((c) => c.id !== course.id);
+  localStorage.setItem(ENROLLED_COURSES_KEY, JSON.stringify([newCourse, ...filtered]));
+}
+
 export function getStoredWatchHistory(): WatchHistoryItem[] {
   if (typeof window === 'undefined') return SAMPLE_WATCH_HISTORY;
   const raw = localStorage.getItem(WATCH_HISTORY_KEY);

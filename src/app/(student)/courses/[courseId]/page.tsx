@@ -1,17 +1,16 @@
 'use client';
 
-import React, { useState, use, useMemo } from 'react';
+import React, { useState, useEffect, useRef, use, useMemo } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { ChevronRight, Layers, ArrowRight, BookOpen } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
 import { CourseHeader } from '@/features/courses/CourseHeader';
 import { LectureItem } from '@/features/courses/LectureItem';
 import { QuizPreCardModal } from '@/features/courses/QuizPreCardModal';
 import { PdfViewerModal } from '@/features/courses/PdfViewerModal';
 import { InAppNotificationBanner, InAppNotification } from '@/components/ui/InAppNotificationBanner';
-import { CourseItem, CourseModule, LectureMaterials } from '@/lib/data/courses-types';
-import { mapTreeDataToModules } from '@/features/courses/course-tree-mapper';
+import { LectureMaterials } from '@/lib/data/courses-types';
+import { useCourseTreeData } from '@/features/courses/useCourseTreeData';
 import { createClient } from '@/lib/supabase/client';
 import { recordWatchHistory, getStoredExamSubmissions } from '@/lib/utils/student-storage';
 
@@ -36,61 +35,23 @@ export default function CourseDetailPage({ params }: PageProps) {
   const resolvedParams = params && typeof (params as any)?.then === 'function' ? use(params as any) : (params as any) || {};
   const courseId = resolvedParams.courseId;
 
-  const [activeVideo, setActiveVideo] = useState<{ hlsUrl: string; title: string; lessonId: string } | null>(null);
+  const [activeVideo, setActiveVideo] = useState<{ hlsUrl: string; rawSource: string; title: string; lessonId: string } | null>(null);
   const [activePdf, setActivePdf] = useState<{ title: string; pagesCount: number } | null>(null);
   const [activeQuizLecture, setActiveQuizLecture] = useState<LectureMaterials | null>(null);
   const [notification, setNotification] = useState<InAppNotification | null>(null);
+  const hasAutoRestoredRef = useRef<boolean>(false);
 
   const showToast = (title: string, subtitle?: string) => {
     setNotification({ title, subtitle, type: 'success' });
     setTimeout(() => setNotification(null), 4000);
   };
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['course-detail-tree', courseId],
-    queryFn: async () => {
-      if (!courseId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(courseId)) {
-        return { course: null, rawModules: [] as CourseModule[] };
-      }
-      const supabase = createClient();
-      const [courseRes, treeRes] = await Promise.all([
-        supabase.from('courses').select('*').eq('id', courseId).single(),
-        supabase.rpc('get_course_tree_with_locks', { p_course_id: courseId }),
-      ]);
-
-      let cItem: CourseItem | null = null;
-      if (courseRes.data) {
-        const c = courseRes.data;
-        cItem = {
-          id: c.id,
-          title: c.title,
-          tagline: c.description || 'منهج الأحياء للثانوية العامة 2027',
-          description: c.description || '',
-          grade: `الصف ${c.grade_level} الثانوي`,
-          price: c.price,
-          priceFormatted: c.price === 0 ? 'مجاني' : `${c.price} ج.م`,
-          isComprehensive: !!c.is_bundle,
-          isEnrolled: true,
-          isTemporary: false,
-          progress: 0,
-          bannerImage: c.thumbnail_url || '/images/teacher-circle.png',
-          lecturesCount: 0,
-          modules: [],
-        };
-      }
-      const rawModules = Array.isArray(treeRes.data) ? mapTreeDataToModules(treeRes.data) : [];
-      return { course: cItem, rawModules };
-    },
-    staleTime: 30 * 1000,
-    gcTime: 10 * 60 * 1000,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: false,
-  });
-
+  const { data, isLoading } = useCourseTreeData(courseId);
   const course = data?.course || null;
 
   const modules = useMemo(() => {
     if (!data?.rawModules) return [];
+    const isEnrolled = !!course?.isEnrolled;
     const submissions = getStoredExamSubmissions();
     return data.rawModules.map((mod) => {
       const dynamicLectures: LectureMaterials[] = [];
@@ -103,7 +64,7 @@ export default function CourseDetailPage({ params }: PageProps) {
         const prev = dynamicLectures[i - 1];
         const prevQuizDone = prev ? (!prev.quiz.id || prev.quiz.isPassed) : false;
         const prevHwDone = prev ? (!prev.homework.id || prev.homework.isSubmitted) : false;
-        const isUnlocked = orig.isUnlocked || i === 0 || !!(prev && prevQuizDone && prevHwDone);
+        const isUnlocked = orig.isUnlocked || (isEnrolled && (i === 0 || !!(prev && prevQuizDone && prevHwDone)));
         dynamicLectures.push({
           ...orig,
           isUnlocked,
@@ -113,28 +74,57 @@ export default function CourseDetailPage({ params }: PageProps) {
       }
       return { ...mod, lectures: dynamicLectures };
     });
-  }, [data?.rawModules]);
+  }, [data?.rawModules, course?.isEnrolled]);
 
-  const handlePlayVideo = async (hlsUrl: string, title: string, lessonId: string) => {
-    let resolvedUrl = hlsUrl;
-    if (hlsUrl && !hlsUrl.includes('/') && hlsUrl.length > 20) {
+  const resolveAuthorizedHlsUrl = async (rawUrl: string): Promise<string> => {
+    if (rawUrl && !rawUrl.includes('/') && rawUrl.length > 20) {
       try {
         const supabase = createClient();
-        const { data: itemData } = await supabase.rpc('get_authorized_lesson_item_content', { p_item_id: hlsUrl });
-        if (itemData?.r2_path_or_url) resolvedUrl = itemData.r2_path_or_url;
+        const { data: itemData } = await supabase.rpc('get_authorized_lesson_item_content', { p_item_id: rawUrl });
+        if (itemData?.r2_path_or_url) return itemData.r2_path_or_url;
       } catch {}
     }
+    return rawUrl;
+  };
 
-    recordWatchHistory({
-      id: `watch-${lessonId}-${Date.now()}`,
-      videoTitle: title,
-      courseTitle: course?.title || 'كورس الأحياء',
-      watchDuration: 'مشاهدة مستمرة',
-      watchDate: 'اليوم',
-    });
-    setActiveVideo({ hlsUrl: resolvedUrl, title, lessonId });
+  const handlePlayVideo = async (hlsUrl: string, title: string, lessonId: string) => {
+    const resolvedUrl = await resolveAuthorizedHlsUrl(hlsUrl);
+    recordWatchHistory({ id: `watch-${lessonId}-${Date.now()}`, videoTitle: title, courseTitle: course?.title || 'كورس الأحياء', watchDuration: 'مشاهدة مستمرة', watchDate: 'اليوم' });
+    setActiveVideo({ hlsUrl: resolvedUrl, rawSource: hlsUrl, title, lessonId });
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.set('lesson', lessonId);
+      window.history.replaceState({}, '', u.toString());
+      sessionStorage.setItem(`active_lesson_${courseId}`, lessonId);
+    } catch {}
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
+
+  const handleCloseVideo = () => {
+    setActiveVideo(null);
+    try {
+      const u = new URL(window.location.href);
+      u.searchParams.delete('lesson');
+      window.history.replaceState({}, '', u.toString());
+      sessionStorage.removeItem(`active_lesson_${courseId}`);
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (hasAutoRestoredRef.current || !modules.length) return;
+    hasAutoRestoredRef.current = true;
+    try {
+      const targetId = new URLSearchParams(window.location.search).get('lesson') || sessionStorage.getItem(`active_lesson_${courseId}`);
+      if (!targetId) return;
+      for (const mod of modules) {
+        for (const lec of mod.lectures) {
+          if (lec.id === targetId && lec.isUnlocked) { handlePlayVideo(lec.video.hlsUrl, lec.video.title, lec.id); return; }
+          if (course?.isEnrolled && `${lec.id}-sol-q` === targetId && lec.quiz.isPassed) { handlePlayVideo(lec.solution.quizVideoUrl, lec.solution.quizVideoTitle, `${lec.id}-sol-q`); return; }
+          if (course?.isEnrolled && `${lec.id}-sol-hw` === targetId && lec.homework.isSubmitted) { handlePlayVideo(lec.solution.homeworkVideoUrl, lec.solution.homeworkVideoTitle, `${lec.id}-sol-hw`); return; }
+        }
+      }
+    } catch {}
+  }, [modules, courseId]);
 
   if (isLoading) {
     return (
@@ -169,7 +159,7 @@ export default function CourseDetailPage({ params }: PageProps) {
             <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
               <button
                 type="button"
-                onClick={() => setActiveVideo(null)}
+                onClick={handleCloseVideo}
                 className="inline-flex items-center gap-1 sm:gap-1.5 rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/20 px-2 sm:px-3 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold text-white transition active:scale-95 shrink-0"
               >
                 <ArrowRight className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
@@ -183,9 +173,11 @@ export default function CourseDetailPage({ params }: PageProps) {
           <div className="mx-auto w-full max-w-5xl">
             <CrossPlatformHlsPlayer
               lessonId={activeVideo.lessonId}
+              courseId={course.id}
               manifestUrl={activeVideo.hlsUrl}
               title={activeVideo.title}
               showWatermark={false}
+              onRefreshManifest={() => resolveAuthorizedHlsUrl(activeVideo.rawSource)}
               onLessonComplete={() => showToast('أحسنت! أتممت مشاهدة الفيديو بنجاح 👏', 'تم تسجيل المشاهدة في سجل مشاهداتك')}
             />
           </div>

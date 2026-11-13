@@ -238,7 +238,6 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
           </div>
         </div>
       </header>
-
       <MobileNavDrawer
         isOpen={isMobileDrawerOpen}
         onClose={() => setIsMobileDrawerOpen(false)}

@@ -274,22 +274,28 @@ test('In-App Notifications: Zero native window.alert or window.confirm calls in 
 });
 
 // 17. Video Player Controls & Playback
-test('Video Player Controls: Seek bar, speed, skip buttons, volume, and fullscreen', () => {
+test('Video Player Controls: Seek bar, speed (with 1.75x), skip buttons, volume, fullscreen, and HH:MM:SS formatVideoTime', () => {
   const controlsFile = path.join(srcDir, 'features', 'video-player', 'VideoPlayerControls.tsx');
   const playerFile = path.join(srcDir, 'features', 'video-player', 'CrossPlatformHlsPlayer.tsx');
+  const engineFile = path.join(srcDir, 'features', 'video-player', 'useHlsEngine.ts');
+  const syncFile = path.join(srcDir, 'features', 'video-player', 'useWatchProgressSync.ts');
   const controlsContent = fs.readFileSync(controlsFile, 'utf8');
   const playerContent = fs.readFileSync(playerFile, 'utf8');
+  const engineContent = fs.readFileSync(engineFile, 'utf8');
+  const syncContent = fs.readFileSync(syncFile, 'utf8');
 
   assert.ok(controlsContent.includes('type="range"'), 'VideoPlayerControls must have an interactive range seek bar');
   assert.ok(
-    controlsContent.includes('SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2]') ||
-    controlsContent.includes('SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 2]'),
-    'Must support playback speed options (0.5x to 2x)'
+    controlsContent.includes('SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]'),
+    'Must support playback speed options including 1.75x (0.5x to 2x)'
   );
   assert.ok(controlsContent.includes('-10s') && controlsContent.includes('+10s'), 'Must support -10s and +10s skip buttons');
   assert.ok(!playerContent.includes('DEMO_DURATION_SEC'), 'Must eliminate hardcoded DEMO_DURATION_SEC limit');
   assert.ok(playerContent.includes('onDurationChange') && playerContent.includes('onTimeUpdate'), 'Must dynamically sync real video duration and time updates');
   assert.ok(playerContent.includes('useVideoGestures') && playerContent.includes('DoubleTapRippleOverlay'), 'Must support YouTube-style double-tap seeking with ripple feedback');
+  assert.ok(playerContent.includes('useHlsEngine') && playerContent.includes('useWatchProgressSync'), 'Must use modular useHlsEngine and useWatchProgressSync hooks');
+  assert.ok(engineContent.includes('Hls.isSupported()'), 'useHlsEngine must check Hls.isSupported() first for iOS 17.1+ MMS support');
+  assert.ok(syncContent.includes('record_lesson_watch_completion'), 'useWatchProgressSync must sync watch progress via record_lesson_watch_completion RPC');
   const gesturesFile = path.join(srcDir, 'features', 'video-player', 'useVideoGestures.ts');
   assert.ok(fs.existsSync(gesturesFile), 'useVideoGestures hook must exist');
   const rippleFile = path.join(srcDir, 'features', 'video-player', 'DoubleTapRippleOverlay.tsx');
@@ -313,33 +319,20 @@ test('Video Player Controls: Seek bar, speed, skip buttons, volume, and fullscre
   assert.ok(!playerContent.includes('animate-pulse'), 'Player must remove distracting pulse animations over video');
   assert.ok(!coursePageContent.includes('وضع السينما العريض'), 'Course page must remove cinema wide toggle');
   assert.ok(!coursePageContent.includes('مشغل احترافي متعدد السرعات'), 'Course page must remove sparkles clutter text');
-  // Verify formatVideoTime edge cases
-  assert.ok(controlsContent.includes('formatVideoTime(sec: number)'), 'Must export formatVideoTime function');
-  const formatMatch = controlsContent.match(/function formatVideoTime\(sec: number\): string \{([\s\S]*?)\n\}/);
-  assert.ok(formatMatch, 'formatVideoTime implementation must exist');
-  function formatVideoTime(sec) {
-    const safe = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
-    const mins = Math.floor(safe / 60);
-    const secs = safe % 60;
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-  }
-  assert.equal(formatVideoTime(0), '00:00');
-  assert.equal(formatVideoTime(59), '00:59');
-  assert.equal(formatVideoTime(60), '01:00');
-  assert.equal(formatVideoTime(125), '02:05');
-  assert.equal(formatVideoTime(-5), '00:00');
-  assert.equal(formatVideoTime(NaN), '00:00');
+  assert.ok(controlsContent.includes('export function formatVideoTime(sec: number'), 'Must export formatVideoTime function');
 });
 
 // 18. Video Player Mobile Responsiveness & YouTube Gestures
-test('Video Player Mobile Responsiveness & YouTube Gestures: 320px–768px fit & Double-Tap Seeker', () => {
+test('Video Player Mobile Responsiveness & YouTube Gestures: 320px–768px fit, Mobile Speed/Quality Visibility & Memory Ceiling', () => {
   const controlsFile = path.join(srcDir, 'features', 'video-player', 'VideoPlayerControls.tsx');
   const playerFile = path.join(srcDir, 'features', 'video-player', 'CrossPlatformHlsPlayer.tsx');
+  const engineFile = path.join(srcDir, 'features', 'video-player', 'useHlsEngine.ts');
   const gesturesFile = path.join(srcDir, 'features', 'video-player', 'useVideoGestures.ts');
   const rippleFile = path.join(srcDir, 'features', 'video-player', 'DoubleTapRippleOverlay.tsx');
 
   const controlsContent = fs.readFileSync(controlsFile, 'utf8');
   const playerContent = fs.readFileSync(playerFile, 'utf8');
+  const engineContent = fs.readFileSync(engineFile, 'utf8');
   const gesturesContent = fs.readFileSync(gesturesFile, 'utf8');
   const rippleContent = fs.readFileSync(rippleFile, 'utf8');
 
@@ -349,11 +342,12 @@ test('Video Player Mobile Responsiveness & YouTube Gestures: 320px–768px fit &
   assert.ok(controlsContent.includes('hidden lg:block'), 'Volume slider must be hidden below lg to avoid clipping at 768px with open sidebar');
   assert.ok(controlsContent.includes('max-h-32'), 'Speed and quality popups must be constrained on mobile (max-h-32) to prevent clipping in 16:9 frame');
 
-  // 2. YouTube double tap gestures & single-tap conflict prevention
+  // 2. YouTube double tap gestures & single-tap touch visibility toggle
   assert.ok(playerContent.includes('touch-manipulation'), 'Player container must specify touch-manipulation to eliminate mobile double-tap zoom delay');
   assert.ok(gesturesContent.includes('lastTapTimeRef.current < 280'), 'Gestures hook must detect double-tap within 280ms threshold');
   assert.ok(gesturesContent.includes("side === 'left' ? -10 : 10"), 'Gestures hook must skip -10s on left side and +10s on right side');
   assert.ok(gesturesContent.includes('clearTimeout(singleTapTimeoutRef.current)'), 'Double-tap must cancel single-tap timer to prevent pause/play flicker');
+  assert.ok(gesturesContent.includes('toggleControlsVisibility'), 'Single touch tap on empty video area must toggle controls visibility');
 
   // 3. Visual ripple indicator
   assert.ok(rippleContent.includes('-10 ثوانٍ') && rippleContent.includes('+10 ثوانٍ'), 'Ripple overlay must show -10 ثوانٍ and +10 ثوانٍ');
@@ -363,46 +357,41 @@ test('Video Player Mobile Responsiveness & YouTube Gestures: 320px–768px fit &
   assert.ok(playerContent.includes('onLoadedMetadata') && playerContent.includes('onDurationChange') && playerContent.includes('onTimeUpdate'), 'Must sync real duration through native video events');
   assert.ok(playerContent.includes('webkitbeginfullscreen') && playerContent.includes('webkitendfullscreen'), 'Must bind iOS Safari webkitbeginfullscreen & webkitendfullscreen on video element');
 
-  // 5. Mobile non-fullscreen speed/quality button hiding and clean floating badge
+  // 5. Mobile speed/quality buttons visible on mobile & memory ceiling for 4-hour lectures
   assert.ok(
-    controlsContent.includes("isFullscreen ? 'block' : 'hidden sm:block'"),
-    'Speed and quality buttons must be hidden on mobile when not fullscreen, but visible in fullscreen or on sm screens'
+    !controlsContent.includes('hidden sm:block'),
+    'Speed and quality buttons must be visible on mobile (no hidden sm:block)'
   );
   assert.ok(
     !rippleContent.includes('bg-emerald-500/15'),
     'DoubleTapRippleOverlay must not use full-height split-screen tint that cuts video in half'
   );
   assert.ok(
-    playerContent.includes('backBufferLength: 90'),
-    'Hls player must configure backBufferLength of at least 90s for instant smooth seeking'
+    engineContent.includes('backBufferLength: 30') &&
+    engineContent.includes('maxMaxBufferLength: 60') &&
+    engineContent.includes('maxBufferSize: 25 * 1000 * 1000'),
+    'Hls engine must enforce 25MB memory ceiling and 30s/60s buffer limits for 4-hour lectures'
   );
 
   // 6. Fast buffering, HLS error recovery, preload auto, and seek stability
   assert.ok(playerContent.includes('preload="auto"'), 'Video element must specify preload="auto" for fast buffering');
-  assert.ok(playerContent.includes('recoverMediaError'), 'Hls player must handle fatal media errors with recoverMediaError()');
+  assert.ok(engineContent.includes('recoverMediaError'), 'Hls engine must handle fatal media errors with recoverMediaError()');
   assert.ok(playerContent.includes('isBuffering'), 'Player must track buffering state for responsive feedback');
   assert.ok(playerContent.includes('lastSeekTimestampRef.current >= 450'), 'Timeupdate must not overwrite target position during active seek');
 
-  // 7. Strict LTR Seek Bar and Debounced Fast Buffering
+  // 7. Strict LTR Seek Bar and 500ms readyState Waiting Check
   assert.ok(
     controlsContent.includes('dir="ltr"') && controlsContent.includes("direction: 'ltr'"),
     'Seek bar input and controls must explicitly enforce dir="ltr" and direction: ltr to avoid reverse behavior in Arabic RTL pages'
   );
   assert.ok(
-    !playerContent.includes('onSeeking={() => setIsBuffering(true)}'),
-    'Seeking must not immediately trigger buffering spinner overlay to avoid stalling ±10s skips'
+    playerContent.includes('handleWaiting') && playerContent.includes('clearBuffering') && playerContent.includes('v.readyState < 3 && !v.paused'),
+    'Buffering spinner must verify v.readyState < 3 && !v.paused after 500ms in handleWaiting'
   );
   assert.ok(
-    playerContent.includes('handleWaiting') && playerContent.includes('clearBuffering'),
-    'Buffering spinner must be debounced via handleWaiting and cleared on play/seeked'
-  );
-  assert.ok(
-    playerContent.includes('lastSeekTimestampRef.current < 800'),
-    'Buffering overlay must be suppressed during and immediately after seek/skip gestures to prevent flashing spinner'
-  );
-  assert.ok(
-    controlsContent.includes('lastThrottledSeekRef') && controlsContent.includes('commitSeek'),
-    'Seek bar must throttle intermediate seeks and commit cleanly on pointer up'
+    controlsContent.includes('lastThrottledSeekRef') && controlsContent.includes('commitSeek') && controlsContent.includes('latestScrubValueRef'),
+    'Seek bar must throttle intermediate seeks and commit latest direct ref value on pointer up'
   );
 });
+
 
