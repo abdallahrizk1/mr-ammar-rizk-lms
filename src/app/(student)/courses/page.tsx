@@ -33,12 +33,19 @@ export default function StudentCoursesPage() {
 
         const stored = getStoredEnrolledCourses();
         const enrolledSet = new Set<string>();
+        const temporarySet = new Set<string>();
 
         if (enrollmentsRes.data) {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          enrollmentsRes.data.forEach((e: any) => enrolledSet.add(e.course_id));
+          enrollmentsRes.data.forEach((e: any) => {
+            enrolledSet.add(e.course_id);
+            if (e.is_temporary_activation) temporarySet.add(e.course_id);
+          });
         }
-        stored.forEach((s) => enrolledSet.add(s.id));
+        stored.forEach((s) => {
+          enrolledSet.add(s.id);
+          if (s.status === 'temporary') temporarySet.add(s.id);
+        });
 
         if (coursesRes.data && coursesRes.data.length > 0) {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -52,7 +59,7 @@ export default function StudentCoursesPage() {
             priceFormatted: c.price === 0 ? 'مجاني' : `${c.price} ج.م`,
             isComprehensive: !!c.is_bundle,
             isEnrolled: enrolledSet.has(c.id),
-            isTemporary: false,
+            isTemporary: temporarySet.has(c.id),
             progress: 0,
             bannerImage: c.thumbnail_url || c.banner_image_url || '/images/teacher-circle.png',
             lecturesCount: 12,

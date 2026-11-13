@@ -1440,7 +1440,7 @@ BEGIN
     RAISE EXCEPTION 'LESSON_LOCKED';
   END IF;
 
-  SELECT COALESCE(MAX(duration_seconds), 7200) INTO v_max_duration
+  SELECT COALESCE(NULLIF(MAX(duration_seconds), 0), 21600) INTO v_max_duration
   FROM public.lesson_items
   WHERE lesson_id = p_lesson_id AND item_type = 'video' AND deleted_at IS NULL;
 

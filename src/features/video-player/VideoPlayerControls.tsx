@@ -5,193 +5,157 @@ import { Play, Pause, RotateCcw, RotateCw, Volume2, VolumeX, Maximize2, Minimize
 
 export interface VideoPlayerControlsProps {
   isPlaying: boolean; isMuted: boolean; volume: number; currentTime: number; duration: number;
-  playbackRate: number; quality: string; isFullscreen: boolean; isVisible?: boolean;
+  bufferedEnd?: number; playbackRate: number; quality: string; qualityOptions?: string[];
+  autoQualityHeight?: number | null; isFullscreen: boolean; isVisible?: boolean;
   onTogglePlay: () => void; onSeek: (newTimeSec: number) => void; onSkip: (deltaSec: number) => void;
   onToggleMute: () => void; onVolumeChange: (newVol: number) => void;
   onPlaybackRateChange: (rate: number) => void; onQualityChange: (q: string) => void;
-  onToggleFullscreen: () => void;
+  onToggleFullscreen: () => void; onScrubbingChange?: (isScrubbing: boolean) => void;
+  onUserInteraction?: () => void;
 }
 
-export const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
-const QUALITY_OPTIONS = ['1080p FHD', '720p HD', '480p', 'تلقائي'];
+export const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+export const DEFAULT_QUALITY_OPTIONS = ['تلقائي', '1080p', '720p', '480p', '360p'];
 
-export function formatVideoTime(sec: number): string {
+export function formatVideoTime(sec: number, totalDurationSec = 0): string {
   const safe = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
-  const mins = Math.floor(safe / 60);
+  const showHours = safe >= 3600 || (Number.isFinite(totalDurationSec) && totalDurationSec >= 3600);
+  const hours = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
   const secs = safe % 60;
+  if (showHours) {
+    return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 export function VideoPlayerControls({
-  isPlaying, isMuted, volume, currentTime, duration, playbackRate, quality, isFullscreen, isVisible = true,
-  onTogglePlay, onSeek, onSkip, onToggleMute, onVolumeChange, onPlaybackRateChange, onQualityChange, onToggleFullscreen,
+  isPlaying, isMuted, volume, currentTime, duration, bufferedEnd = 0,
+  playbackRate, quality, qualityOptions = DEFAULT_QUALITY_OPTIONS, autoQualityHeight = null,
+  isFullscreen, isVisible = true, onTogglePlay, onSeek, onSkip, onToggleMute,
+  onVolumeChange, onPlaybackRateChange, onQualityChange, onToggleFullscreen, onScrubbingChange,
+  onUserInteraction,
 }: VideoPlayerControlsProps) {
   const [openMenu, setOpenMenu] = useState<'speed' | 'quality' | null>(null);
   const [isScrubbing, setIsScrubbing] = useState<boolean>(false);
   const [scrubTime, setScrubTime] = useState<number | null>(null);
+  const isScrubbingLocalRef = useRef<boolean>(false);
+  const latestScrubValueRef = useRef<number | null>(null);
   const lastThrottledSeekRef = useRef<number>(0);
-  const seekThrottleTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const safeDuration = Math.max(1, duration);
-  const isEnded = duration > 0 && currentTime >= duration;
-  const activeTime = isScrubbing && scrubTime !== null ? scrubTime : currentTime;
-  const progressPercent = Math.min(100, Math.max(0, (activeTime / safeDuration) * 100));
+
+  const hasValidDuration = Number.isFinite(duration) && duration > 0;
+  const maxRangeValue = hasValidDuration ? duration : 0;
+  const isEnded = hasValidDuration && currentTime >= duration;
+  const activeTime = scrubTime !== null ? scrubTime : currentTime;
+  const progressPercent = hasValidDuration ? Math.min(100, Math.max(0, (activeTime / duration) * 100)) : 0;
+  const bufferedPercent = hasValidDuration ? Math.min(100, Math.max(0, (bufferedEnd / duration) * 100)) : 0;
 
   const commitSeek = useCallback((time: number) => {
-    if (seekThrottleTimerRef.current) clearTimeout(seekThrottleTimerRef.current);
-    onSeek(time);
-    setIsScrubbing(false);
+    lastThrottledSeekRef.current = Date.now();
+    onSeek(time); isScrubbingLocalRef.current = false; setIsScrubbing(false); onScrubbingChange?.(false);
+    onUserInteraction?.();
     setTimeout(() => setScrubTime(null), 80);
-  }, [onSeek]);
+  }, [onScrubbingChange, onSeek, onUserInteraction]);
 
-  const handlePointerUp = useCallback(() => {
-    const target = scrubTime !== null ? scrubTime : currentTime;
+  const handlePointerDown = useCallback(() => {
+    isScrubbingLocalRef.current = true; setIsScrubbing(true); onScrubbingChange?.(true);
+    onUserInteraction?.();
+  }, [onScrubbingChange, onUserInteraction]);
+
+  const handlePointerUp = useCallback((e: React.PointerEvent<HTMLInputElement>) => {
+    const directInputVal = Number(e.currentTarget.value);
+    const target = latestScrubValueRef.current !== null
+      ? latestScrubValueRef.current
+      : Number.isFinite(directInputVal) && directInputVal >= 0
+      ? directInputVal
+      : scrubTime !== null ? scrubTime : currentTime;
+    latestScrubValueRef.current = null;
     commitSeek(target);
   }, [commitSeek, currentTime, scrubTime]);
 
   const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const val = Number(e.target.value);
-    setScrubTime(val);
-    if (!isScrubbing) {
-      commitSeek(val);
-      return;
-    }
-    const now = Date.now();
-    if (now - lastThrottledSeekRef.current >= 180) {
-      lastThrottledSeekRef.current = now;
-      onSeek(val);
-    } else {
-      if (seekThrottleTimerRef.current) clearTimeout(seekThrottleTimerRef.current);
-      seekThrottleTimerRef.current = setTimeout(() => {
-        lastThrottledSeekRef.current = Date.now();
-        onSeek(val);
-      }, 180);
-    }
-  }, [commitSeek, isScrubbing, onSeek]);
+    latestScrubValueRef.current = val; setScrubTime(val);
+    if (!isScrubbingLocalRef.current) commitSeek(val);
+  }, [commitSeek]);
 
   useEffect(() => {
     setOpenMenu(null);
-    return () => {
-      if (seekThrottleTimerRef.current) clearTimeout(seekThrottleTimerRef.current);
-    };
   }, [isFullscreen]);
+
+  const activeQualityBadge = quality === 'تلقائي' && autoQualityHeight ? `تلقائي (${autoQualityHeight}p)` : quality.split(' ')[0];
 
   return (
     <>
-      {openMenu && (
-        <div className="fixed inset-0 z-40 bg-transparent" onClick={() => setOpenMenu(null)} onTouchStart={() => setOpenMenu(null)} />
-      )}
+      {openMenu && <div className="fixed inset-0 z-40 bg-transparent" onClick={() => { setOpenMenu(null); onUserInteraction?.(); }} onTouchStart={() => { setOpenMenu(null); onUserInteraction?.(); }} />}
       <div
-        dir="ltr"
-        style={{ direction: 'ltr' }}
-        onClick={(e) => e.stopPropagation()}
+        dir="ltr" style={{ direction: 'ltr' }}
+        onClick={(e) => { e.stopPropagation(); onUserInteraction?.(); }}
+        onPointerDown={(e) => { e.stopPropagation(); onUserInteraction?.(); }}
         className={`video-player-controls absolute inset-x-0 bottom-0 z-40 bg-gradient-to-t from-black/95 via-black/80 to-transparent px-1 pt-3 pb-1 sm:px-3 sm:pt-6 sm:pb-3 text-white select-none transition-opacity duration-300 ${
-          isVisible || openMenu ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          isVisible || openMenu || isScrubbing ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
       >
-        {/* Interactive Seek Bar */}
-        <div
-          dir="ltr"
-          style={{ direction: 'ltr' }}
-          className="group/bar relative mb-1 sm:mb-2 flex items-center w-full"
-        >
+        <div dir="ltr" style={{ direction: 'ltr' }} className="group/bar relative mb-1 sm:mb-2 flex items-center w-full">
           <div className="relative h-1.5 sm:h-2 w-full overflow-hidden rounded-full bg-white/25 pointer-events-none">
-            <div
-              className={`h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 ${
-                isScrubbing ? '' : 'transition-all duration-75'
-              }`}
-              style={{ width: `${progressPercent}%` }}
-            />
+            <div className="absolute inset-y-0 left-0 rounded-full bg-emerald-300/35 transition-all duration-150" style={{ width: `${bufferedPercent}%` }} />
+            <div className={`relative h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 ${isScrubbing ? '' : 'transition-all duration-75'}`} style={{ width: `${progressPercent}%` }} />
           </div>
-          <div
-            className="pointer-events-none absolute top-1/2 -translate-y-1/2 h-3.5 w-3.5 sm:h-4 sm:w-4 -translate-x-1/2 rounded-full bg-emerald-400 shadow-md ring-2 ring-white transition-transform group-hover/bar:scale-125"
-            style={{ left: `${progressPercent}%` }}
-          />
+          <div className="pointer-events-none absolute top-1/2 -translate-y-1/2 h-3.5 w-3.5 sm:h-4 sm:w-4 -translate-x-1/2 rounded-full bg-emerald-400 shadow-md ring-2 ring-white transition-transform group-hover/bar:scale-125" style={{ left: `${progressPercent}%` }} />
           <input
-            dir="ltr"
-            style={{ direction: 'ltr' }}
-            type="range"
-            min={0}
-            max={safeDuration}
-            step={0.1}
-            value={Math.min(activeTime, safeDuration)}
-            onPointerDown={() => setIsScrubbing(true)}
-            onPointerUp={handlePointerUp}
-            onPointerCancel={handlePointerUp}
-            onChange={handleChange}
-            aria-label="شريط تقديم وتأخير الفيديو"
-            className="absolute inset-0 -top-2 h-7 w-full cursor-pointer opacity-0 m-0 p-0"
+            dir="ltr" style={{ direction: 'ltr' }} type="range" min={0} max={maxRangeValue > 0 ? maxRangeValue : 100} step={0.1}
+            disabled={!hasValidDuration} value={hasValidDuration ? Math.min(activeTime, duration) : 0}
+            onPointerDown={handlePointerDown} onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp} onChange={handleChange}
+            aria-label="شريط تقديم وتأخير الفيديو" className="absolute inset-0 -top-2 h-7 w-full cursor-pointer opacity-0 m-0 p-0"
           />
         </div>
 
-        {/* Responsive Non-Wrapping Row */}
         <div className="flex items-center justify-between gap-0.5 sm:gap-2 w-full flex-nowrap min-w-0">
-          {/* Left Transport */}
           <div className="flex items-center gap-0.5 sm:gap-1.5 shrink min-w-0">
             <button
-              type="button" onClick={onTogglePlay}
+              type="button" onClick={() => { onTogglePlay(); onUserInteraction?.(); }}
               className="flex h-7 w-7 sm:h-8 sm:w-8 md:h-9 md:w-9 items-center justify-center rounded-lg sm:rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition active:scale-95 shadow-sm shrink-0"
               aria-label={isEnded ? 'إعادة التشغيل' : isPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
             >
               {isEnded ? <RotateCcw className="h-3.5 w-3.5 sm:h-4 sm:w-4 stroke-[2.5]" /> : isPlaying ? <Pause className="h-3.5 w-3.5 sm:h-4 sm:w-4 fill-current" /> : <Play className="h-3.5 w-3.5 sm:h-4 sm:w-4 fill-current ml-0.5" />}
             </button>
-            <button
-              type="button" onClick={() => onSkip(-10)}
-              className="flex items-center gap-0.5 rounded-lg px-0.5 sm:px-1.5 py-1 text-[9px] sm:text-[11px] font-bold text-white/90 hover:bg-white/15 transition active:scale-95 shrink-0"
-              title="إرجاع 10 ثواني"
-            >
+            <button type="button" onClick={() => { onSkip(-10); onUserInteraction?.(); }} className="flex items-center gap-0.5 rounded-lg px-0.5 sm:px-1.5 py-1 text-[9px] sm:text-[11px] font-bold text-white/90 hover:bg-white/15 transition active:scale-95 shrink-0" title="إرجاع 10 ثواني">
               <RotateCcw className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" /><span>-10s</span>
             </button>
-            <button
-              type="button" onClick={() => onSkip(10)}
-              className="flex items-center gap-0.5 rounded-lg px-0.5 sm:px-1.5 py-1 text-[9px] sm:text-[11px] font-bold text-white/90 hover:bg-white/15 transition active:scale-95 shrink-0"
-              title="تقديم 10 ثواني"
-            >
+            <button type="button" onClick={() => { onSkip(10); onUserInteraction?.(); }} className="flex items-center gap-0.5 rounded-lg px-0.5 sm:px-1.5 py-1 text-[9px] sm:text-[11px] font-bold text-white/90 hover:bg-white/15 transition active:scale-95 shrink-0" title="تقديم 10 ثواني">
               <RotateCw className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" /><span>+10s</span>
             </button>
             <div className="flex items-center gap-0.5 shrink-0">
-              <button type="button" onClick={onToggleMute} className="rounded-lg p-0.5 sm:p-1 text-white/90 hover:bg-white/15 transition active:scale-95 shrink-0" aria-label={isMuted ? 'تشغيل الصوت' : 'كتم الصوت'}>
+              <button type="button" onClick={() => { onToggleMute(); onUserInteraction?.(); }} className="rounded-lg p-0.5 sm:p-1 text-white/90 hover:bg-white/15 transition active:scale-95 shrink-0" aria-label={isMuted ? 'تشغيل الصوت' : 'كتم الصوت'}>
                 {isMuted || volume === 0 ? <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
               </button>
               <input
-                dir="ltr"
-                style={{ direction: 'ltr' }}
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={isMuted ? 0 : volume}
-                onChange={(e) => onVolumeChange(Number(e.target.value))}
-                aria-label="مستوى الصوت"
+                dir="ltr" style={{ direction: 'ltr' }} type="range" min={0} max={1} step={0.05} value={isMuted ? 0 : volume}
+                onChange={(e) => { onVolumeChange(Number(e.target.value)); onUserInteraction?.(); }} aria-label="مستوى الصوت"
                 className="hidden lg:block w-12 xl:w-16 accent-emerald-400 cursor-pointer h-1"
               />
             </div>
             <div className="font-mono text-[9px] sm:text-[11px] md:text-xs font-bold text-slate-200 whitespace-nowrap shrink-0">
-              <span className="text-emerald-400">{formatVideoTime(activeTime)}</span><span className="mx-0.5 text-white/40">/</span><span>{formatVideoTime(safeDuration)}</span>
+              <span className="text-emerald-400">{formatVideoTime(activeTime, maxRangeValue)}</span>
+              <span className="mx-0.5 text-white/40">/</span>
+              <span>{hasValidDuration ? formatVideoTime(duration, duration) : '00:00'}</span>
             </div>
           </div>
 
-          {/* Right Controls */}
           <div className="relative flex items-center gap-0.5 sm:gap-1.5 shrink-0">
-            {/* Speed Selector */}
-            <div className={`relative ${isFullscreen ? 'block' : 'hidden sm:block'}`}>
+            <div className={`relative ${isFullscreen ? 'block' : 'max-sm:hidden'}`}>
               <button
-                type="button" onClick={(e) => { e.stopPropagation(); setOpenMenu(openMenu === 'speed' ? null : 'speed'); }}
+                type="button" onClick={(e) => { e.stopPropagation(); onUserInteraction?.(); setOpenMenu(openMenu === 'speed' ? null : 'speed'); }}
                 className="inline-flex items-center gap-0.5 rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-1 sm:px-2 py-1 text-[9px] sm:text-xs font-bold transition active:scale-95 shrink-0"
                 aria-label="سرعة التشغيل"
               >
                 <Gauge className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-emerald-400 shrink-0" /><span>{playbackRate}x</span>
               </button>
               {openMenu === 'speed' && (
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 w-28 rounded-xl border border-teal-500/30 bg-[#091D20]/95 p-1.5 shadow-2xl backdrop-blur-md z-50 max-h-32 sm:max-h-52 overflow-y-auto"
-                >
+                <div onClick={(e) => e.stopPropagation()} className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 w-28 rounded-xl border border-teal-500/30 bg-[#091D20]/95 p-1.5 shadow-2xl backdrop-blur-md z-50 max-h-32 sm:max-h-52 overflow-y-auto">
                   <div className="px-2 py-0.5 text-[10px] font-bold text-teal-300/70 border-b border-white/10 mb-1 text-center">سرعة التشغيل</div>
                   {SPEED_OPTIONS.map((rate) => (
-                    <button
-                      key={rate} type="button" onClick={() => { onPlaybackRateChange(rate); setOpenMenu(null); }}
-                      className={`flex w-full items-center justify-between rounded-lg px-2 py-1 text-xs font-bold transition ${playbackRate === rate ? 'bg-emerald-600 text-white' : 'text-slate-200 hover:bg-white/10'}`}
-                    >
+                    <button key={rate} type="button" onClick={() => { onPlaybackRateChange(rate); setOpenMenu(null); onUserInteraction?.(); }} className={`flex w-full items-center justify-between rounded-lg px-2 py-1 text-xs font-bold transition ${playbackRate === rate ? 'bg-emerald-600 text-white' : 'text-slate-200 hover:bg-white/10'}`}>
                       <span>{rate}x</span>{rate === 1 && <span className="text-[10px] opacity-75">عادي</span>}
                     </button>
                   ))}
@@ -199,36 +163,28 @@ export function VideoPlayerControls({
               )}
             </div>
 
-            {/* Quality Selector */}
-            <div className={`relative ${isFullscreen ? 'block' : 'hidden sm:block'}`}>
+            <div className={`relative ${isFullscreen ? 'block' : 'max-sm:hidden'}`}>
               <button
-                type="button" onClick={(e) => { e.stopPropagation(); setOpenMenu(openMenu === 'quality' ? null : 'quality'); }}
+                type="button" onClick={(e) => { e.stopPropagation(); onUserInteraction?.(); setOpenMenu(openMenu === 'quality' ? null : 'quality'); }}
                 className="inline-flex items-center gap-0.5 rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-1 sm:px-2 py-1 text-[9px] sm:text-xs font-bold transition active:scale-95 shrink-0"
                 aria-label="جودة الفيديو"
               >
-                <Settings className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-amber-400 shrink-0" /><span>{quality.split(' ')[0]}</span>
+                <Settings className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-amber-400 shrink-0" /><span>{activeQualityBadge}</span>
               </button>
               {openMenu === 'quality' && (
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute bottom-full mb-1.5 right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 w-32 rounded-xl border border-teal-500/30 bg-[#091D20]/95 p-1.5 shadow-2xl backdrop-blur-md z-50 max-h-32 sm:max-h-52 overflow-y-auto"
-                >
+                <div onClick={(e) => e.stopPropagation()} className="absolute bottom-full mb-1.5 right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 w-36 rounded-xl border border-teal-500/30 bg-[#091D20]/95 p-1.5 shadow-2xl backdrop-blur-md z-50 max-h-32 sm:max-h-52 overflow-y-auto">
                   <div className="px-2 py-0.5 text-[10px] font-bold text-teal-300/70 border-b border-white/10 mb-1 text-center">جودة العرض</div>
-                  {QUALITY_OPTIONS.map((q) => (
-                    <button
-                      key={q} type="button" onClick={() => { onQualityChange(q); setOpenMenu(null); }}
-                      className={`flex w-full items-center justify-between rounded-lg px-2 py-1 text-xs font-bold transition ${quality === q ? 'bg-emerald-600 text-white' : 'text-slate-200 hover:bg-white/10'}`}
-                    >
-                      <span>{q}</span>
+                  {qualityOptions.map((q) => (
+                    <button key={q} type="button" onClick={() => { onQualityChange(q); setOpenMenu(null); onUserInteraction?.(); }} className={`flex w-full items-center justify-between rounded-lg px-2 py-1 text-xs font-bold transition ${quality === q ? 'bg-emerald-600 text-white' : 'text-slate-200 hover:bg-white/10'}`}>
+                      <span>{q === 'تلقائي' && autoQualityHeight ? `تلقائي (${autoQualityHeight}p)` : q}</span>
                     </button>
                   ))}
                 </div>
               )}
             </div>
 
-            {/* Fullscreen Button */}
             <button
-              type="button" onClick={onToggleFullscreen}
+              type="button" onClick={() => { onToggleFullscreen(); onUserInteraction?.(); }}
               className="flex h-7 w-7 sm:h-8 sm:w-8 md:h-9 md:w-9 items-center justify-center rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 transition active:scale-95 shrink-0"
               aria-label={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة'}
             >
