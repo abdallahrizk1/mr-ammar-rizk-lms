@@ -5,9 +5,35 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Lock, Phone, ShieldCheck, AlertCircle, Eye, EyeOff, GraduationCap } from 'lucide-react';
 import { normalizePhoneNumber, sanitizePhoneInput, normalizeDigits } from '@/lib/utils/input-normalizer';
+import { signInStaffAction } from '@/app/actions/auth-actions';
 import { createClient } from '@/lib/supabase/client';
 import { resetClientSessionCache } from '@/lib/supabase/client-session';
 import { clearStudentClientCaches } from '@/lib/utils/student-storage';
+import { recordClientLoginSession } from '@/lib/utils/device-session';
+
+function resolveSafeAdminRedirect(): string {
+  if (typeof window === 'undefined') return '/admin';
+  const raw = (new URLSearchParams(window.location.search).get('redirect') || '')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .trim();
+  if (
+    !raw ||
+    !(raw === '/admin' || raw.startsWith('/admin/')) ||
+    raw.startsWith('//') ||
+    raw.startsWith('/\\') ||
+    raw.startsWith('/admin/login') ||
+    raw.startsWith('/admin/unauthorized')
+  ) {
+    return '/admin';
+  }
+  try {
+    const parsed = new URL(raw, window.location.origin);
+    if (parsed.origin !== window.location.origin) return '/admin';
+    return `${parsed.pathname}${parsed.search}`;
+  } catch {
+    return '/admin';
+  }
+}
 
 export function AdminLoginForm() {
   const router = useRouter();
@@ -18,7 +44,6 @@ export function AdminLoginForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    // Clear any previous lockout immediately on page load
     try {
       localStorage.removeItem('lms_admin_login_lockout_until');
     } catch {}
@@ -41,79 +66,29 @@ export function AdminLoginForm() {
     setErrorMsg('');
 
     try {
-      const supabase = createClient();
-      let candidateEmails: string[] = [];
-      try {
-        const { data: resEmail, error: rpcErr } = await supabase.rpc('get_staff_auth_email', { p_phone: cleanPhone });
-        if (!rpcErr && resEmail) candidateEmails = [resEmail];
-      } catch {
-        // Fallback to candidates
-      }
-
-      if (candidateEmails.length === 0) {
-        candidateEmails = [
-          `${cleanPhone}@teacher.platform.local`,
-          `${cleanPhone}@student.platform.local`,
-          `${cleanPhone}@staff.platform.local`,
-        ];
-      }
-
-      let signedInUser = null;
-      let lastError: { status?: number; code?: string; message?: string } | null = null;
-
-      for (const email of candidateEmails) {
-        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-        if (!error && data?.user) {
-          signedInUser = data.user;
-          break;
-        }
-        lastError = error;
-        if (error?.status === 429 || error?.code === 'over_request_rate_limit' || error?.message?.toLowerCase().includes('rate limit')) {
-          break;
-        }
-      }
-
-      if (!signedInUser) {
-        const isRateLimit =
-          lastError?.status === 429 ||
-          lastError?.code === 'over_request_rate_limit' ||
-          lastError?.message?.toLowerCase().includes('rate limit');
-
-        if (isRateLimit) {
-          setErrorMsg('تم حظر المحاولات مؤقتاً لحماية الحساب لكثرة الطلبات. يرجى الانتظار دقيقة.');
-        } else {
-          setErrorMsg('بيانات الدخول غير صحيحة، يرجى التأكد من رقم الهاتف وكلمة السر');
-        }
-        setIsSubmitting(false);
-        return;
-      }
-
-      const role = signedInUser.app_metadata?.role || signedInUser.user_metadata?.role;
-      if (!role || !['super_admin', 'admin', 'assistant'].includes(role)) {
-        await supabase.auth.signOut();
-        setErrorMsg('عفواً، هذا الحساب ليس لديه صلاحية الدخول للوحة التحكم');
+      const res = await signInStaffAction(cleanPhone, password);
+      if (!res.success || !res.staffSession) {
+        setErrorMsg(res.error || 'بيانات الدخول غير صحيحة، يرجى التأكد من رقم الهاتف وكلمة السر');
         setIsSubmitting(false);
         return;
       }
 
       clearStudentClientCaches();
       resetClientSessionCache();
-      localStorage.setItem('lms_admin_auth_user', JSON.stringify({
-        id: signedInUser.id,
-        phone: cleanPhone,
-        role,
-        permissions: signedInUser.app_metadata?.permissions || {},
-        fullName: signedInUser.user_metadata?.full_name || 'الكادر التعليمي',
-      }));
+      try {
+        localStorage.setItem('lms_admin_auth_user', JSON.stringify(res.staffSession));
+      } catch {}
 
-      // Full document navigation ensures all cookies are committed and prevents Next.js router cache stall
+      const supabase = createClient();
+      await recordClientLoginSession(supabase);
+
+      const targetPath = resolveSafeAdminRedirect();
       if (typeof window !== 'undefined') {
-        window.location.replace('/admin');
+        window.location.replace(targetPath);
       } else {
-        router.push('/admin');
+        router.push(targetPath);
       }
 
-      // Safety timeout in case browser delays navigation
       setTimeout(() => {
         setIsSubmitting(false);
       }, 7000);

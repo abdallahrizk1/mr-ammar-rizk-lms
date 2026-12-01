@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -40,19 +41,29 @@ function loadClientSessionModule(defaultSupabaseGetter = () => null) {
 }
 
 function loadMiddleware() {
+  const edgeJwtMod = transpileTsModule('src/lib/supabase/edge-jwt.ts', (s) => require(s));
   const middlewareFile = path.join(srcDir, 'middleware.ts');
   const transpiled = ts.transpileModule(fs.readFileSync(middlewareFile, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   });
   const mod = { exports: {} };
   const fn = new Function('require', 'module', 'exports', transpiled.outputText);
-  fn((id) => (id === 'next/server' ? { NextRequest, NextResponse } : require(id)), mod, mod.exports);
+  fn((id) => {
+    if (id === 'next/server') return { NextRequest, NextResponse };
+    if (id === '@/lib/supabase/edge-jwt') return edgeJwtMod;
+    return require(id);
+  }, mod, mod.exports);
   return mod.exports.middleware;
 }
 
+const { publicKey: TEST_EC_PUB, privateKey: TEST_EC_PRIV } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+const TEST_EC_JWK = { ...TEST_EC_PUB.export({ format: 'jwk' }), ext: true, key_ops: ['verify'] };
+
 function makeJwt(payload) {
   const b64u = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
-  return `${b64u({ alg: 'ES256', typ: 'JWT' })}.${b64u(payload)}.mock_signature`;
+  const input = `${b64u({ alg: 'ES256', typ: 'JWT' })}.${b64u(payload)}`;
+  const sig = crypto.sign('sha256', Buffer.from(input, 'utf8'), { key: TEST_EC_PRIV, dsaEncoding: 'ieee-p1363' });
+  return `${input}.${sig.toString('base64url')}`;
 }
 
 function createAuthCookie(jwt) {
@@ -263,10 +274,12 @@ test('Account Loader & Mappers runtime: unauthenticated, revoked, or mid-flight 
   let activeMockClient = null;
   const { clientSessionMod, studentStorageMod } = loadClientSessionModule(() => activeMockClient);
   let mappersMod = null;
+  const gradesMod = transpileTsModule('src/lib/utils/grades.ts', (s) => require(s));
   const sharedResolver = (spec, dir) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => activeMockClient };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
     if (spec === '@/lib/utils/student-storage') return studentStorageMod;
+    if (spec === '@/lib/utils/grades') return gradesMod;
     if (spec === './account-mappers') return mappersMod;
     if (spec.startsWith('@/lib/data/')) return {};
     return require(path.resolve(dir, spec));
@@ -292,7 +305,6 @@ test('Account Loader & Mappers runtime: unauthenticated, revoked, or mid-flight 
   assert.equal(reviewRes, null, 'fetchAttemptReview must return null when unauthenticated');
   assert.deepEqual(rpcCalls, [], 'Zero RPCs must fire when unauthenticated');
 
-  // Revoked local session on fetchAttemptReview
   let signOutCount = 0;
   activeMockClient = {
     auth: {
@@ -311,7 +323,6 @@ test('Account Loader & Mappers runtime: unauthenticated, revoked, or mid-flight 
   assert.equal(signOutCount, 1);
   assert.deepEqual(rpcCalls, [], 'fetchAttemptReview must abort before review_submitted_attempt RPC on revoked session');
 
-  // Mid-flight 42501 error during loadStudentAccountData must clear session and return null instead of DEFAULT_PROFILE
   let midSignOutCount = 0;
   const makeChain = (res) => {
     const chain = {
@@ -369,6 +380,7 @@ test('Account Loader & Mappers runtime: unauthenticated, revoked, or mid-flight 
     if (spec === '@/lib/supabase/client') return { createClient: () => activeMockClient };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
     if (spec === '@/lib/utils/student-storage') return studentStorageMod;
+    if (spec === '@/lib/utils/grades') return gradesMod;
     if (spec === '@/features/courses/course-tree-mapper') return { mapTreeDataToModules: (rows) => rows || [] };
     if (spec === '@/lib/utils/course-enrollment' || spec === '@/features/courses/course-enrollment') {
       return transpileTsModule('src/lib/utils/course-enrollment.ts', (s) => (s.startsWith('@/lib/data/') ? {} : require(s)));
@@ -407,7 +419,9 @@ test('Account Loader & Mappers runtime: unauthenticated, revoked, or mid-flight 
 test('Middleware hardens against anon JWT cookies and missing sub/exp claims on Edge', async () => {
   const middleware = loadMiddleware();
   const prevSecret = process.env.SUPABASE_JWT_SECRET;
+  const prevJwks = process.env.SUPABASE_JWT_JWKS;
   delete process.env.SUPABASE_JWT_SECRET;
+  process.env.SUPABASE_JWT_JWKS = JSON.stringify({ keys: [TEST_EC_JWK] });
   try {
     const anonJwt = makeJwt({ sub: 'anon-sub', role: 'anon', exp: Math.floor(Date.now() / 1000) + 3600 });
     const reqAnon = new NextRequest('http://localhost:3000/dashboard', { headers: { cookie: createAuthCookie(anonJwt) } });
@@ -428,6 +442,8 @@ test('Middleware hardens against anon JWT cookies and missing sub/exp claims on 
     assert.match(resNoExp.headers.get('location'), /\/login\?redirect=%2Fforum/);
   } finally {
     if (prevSecret !== undefined) process.env.SUPABASE_JWT_SECRET = prevSecret;
+    if (prevJwks !== undefined) process.env.SUPABASE_JWT_JWKS = prevJwks;
+    else delete process.env.SUPABASE_JWT_JWKS;
   }
 });
 
@@ -503,7 +519,6 @@ test('Runtime Guards: exam submitter, forum loader, secondary account errors, ad
   let activeClient = null;
   const { clientSessionMod, studentStorageMod } = loadClientSessionModule(() => activeClient);
 
-  // 1. submitServerExamAttempt runtime verification
   const examSubmitMod = transpileTsModule('src/features/exams/exam-submitter.ts', (spec) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => activeClient };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
@@ -545,7 +560,6 @@ test('Runtime Guards: exam submitter, forum loader, secondary account errors, ad
   assert.equal(authFailRes.unauthenticated, true);
   assert.equal(examSignOuts, 1, '401/42501 on submit_exam_attempt must trigger client session cleanup');
 
-  // 2. loadStudentForumQuestions runtime verification
   const forumLoaderMod = transpileTsModule('src/features/forum/forum-loader.ts', (spec) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => activeClient };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
@@ -571,11 +585,12 @@ test('Runtime Guards: exam submitter, forum loader, secondary account errors, ad
   assert.equal(forumAuthFail.unauthenticated, true);
   assert.equal(forumSignOuts, 1);
 
-  // 3. loadStudentAccountData: benign primary error must NOT shadow secondary 42501 error, and missing profile uses metadata (not '01000000000')
+  const accGradesMod = transpileTsModule('src/lib/utils/grades.ts', (s) => require(s));
   const accLoaderMod = transpileTsModule('src/features/account/account-data-loader.ts', (spec) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => activeClient };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
-    if (spec.startsWith('./')) return transpileTsModule('src/features/account/' + spec.slice(2) + '.ts', (s) => (s === '@/lib/supabase/client' ? { createClient: () => activeClient } : s === '@/lib/supabase/client-session' ? clientSessionMod : require(s)));
+    if (spec === '@/lib/utils/grades') return accGradesMod;
+    if (spec.startsWith('./')) return transpileTsModule('src/features/account/' + spec.slice(2) + '.ts', (s) => (s === '@/lib/supabase/client' ? { createClient: () => activeClient } : s === '@/lib/supabase/client-session' ? clientSessionMod : s === '@/lib/utils/grades' ? accGradesMod : require(s)));
     return require(spec);
   });
   const makeChain = (res) => {
@@ -623,7 +638,6 @@ test('Runtime Guards: exam submitter, forum loader, secondary account errors, ad
   assert.equal(metaBundle.profile.name, 'سارة علي');
   assert.notEqual(metaBundle.profile.phone, '01000000000');
 
-  // 4. Static guard assertions on AdminLayout, Login, Subscribe, Exam, and VideoPlayerControls
   const adminLayout = read('app', '(admin)', 'admin', 'layout.tsx');
   assert.ok(adminLayout.includes('if (isLoading || !user)'), 'AdminLayout must not render admin children while user is null');
   assert.ok(adminLayout.includes('if (isLoginPage || !user?.id) return'), 'AdminLayout must gate presence channel behind verified user.id');
@@ -645,4 +659,3 @@ test('Runtime Guards: exam submitter, forum loader, secondary account errors, ad
   assert.ok(controls.includes('if (isScrubbing) return;') && controls.includes('scrubTimeRef'), 'VideoPlayerControls must avoid firing video seeks mid-drag and keep fresh scrubTimeRef');
   void studentStorageMod;
 });
-

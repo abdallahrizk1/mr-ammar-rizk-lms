@@ -26,12 +26,10 @@ export default function StudentDashboardPage() {
           return { __unauthenticated: true as const };
         }
         if (error) {
-          console.warn('Dashboard RPC notice:', error.message);
           return { __error: error.message || 'تعذر تحميل بيانات لوحة التحكم' };
         }
         return data || { __error: 'تعذر تحميل بيانات لوحة التحكم' };
-      } catch (err) {
-        console.warn('Dashboard fetch notice:', err);
+      } catch {
         return { __error: 'حدث خطأ في الاتصال بالخادم' };
       }
     },
@@ -72,16 +70,22 @@ export default function StudentDashboardPage() {
     );
   }
 
-  const stats = dashboardData?.student_stats || { mistakes_count: 0, completed_lessons_count: 0 };
+  const stats = dashboardData?.student_stats || {
+    mistakes_count: 0,
+    completed_lessons_count: 0,
+    overall_progress_percentage: 0,
+  };
+  const overallProgressPct = Math.min(
+    100,
+    Math.max(0, Number(stats.overall_progress_percentage || 0))
+  );
   const enrolledCourses = Array.isArray(dashboardData?.enrolled_courses) ? dashboardData.enrolled_courses : [];
   const videoProgress = dashboardData?.recent_video_progress || [];
   const recentExams = dashboardData?.recent_exam_attempts || [];
 
   return (
     <div className="space-y-3 sm:space-y-4" dir="rtl">
-      {/* Top Row: 3 Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5">
-        {/* Card 1: Completed Lessons */}
         <div className="flex items-center justify-between rounded-xl bg-[#134647] dark:bg-[#0D2628] dark:border dark:border-teal-500/20 p-2.5 sm:p-3 text-white shadow-sm transition">
           <div>
             <div className="text-lg sm:text-xl font-black">{isLoading ? '...' : stats.completed_lessons_count}</div>
@@ -92,7 +96,6 @@ export default function StudentDashboardPage() {
           </div>
         </div>
 
-        {/* Card 2: Current Courses */}
         <div className="flex items-center justify-between rounded-xl bg-[#134647] dark:bg-[#0D2628] dark:border dark:border-teal-500/20 p-2.5 sm:p-3 text-white shadow-sm transition">
           <div>
             <div className="text-lg sm:text-xl font-black">{isLoading ? '...' : enrolledCourses.length}</div>
@@ -103,7 +106,6 @@ export default function StudentDashboardPage() {
           </div>
         </div>
 
-        {/* Card 3: Mistakes Bank Count */}
         <div className="flex items-center justify-between rounded-xl bg-[#134647] dark:bg-[#0D2628] dark:border dark:border-teal-500/20 p-2.5 sm:p-3 text-white shadow-sm transition">
           <div>
             <div className="text-lg sm:text-xl font-black">{isLoading ? '...' : stats.mistakes_count}</div>
@@ -115,14 +117,11 @@ export default function StudentDashboardPage() {
         </div>
       </div>
 
-      {/* Middle Row: "نشاطك التعليمي" (2/3) and "تقدمك" (1/3) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-stretch">
-        {/* Right (2/3): Dynamic Interactive Activity Chart */}
         <div className="lg:col-span-8">
           <WeeklyActivityChart videoProgress={videoProgress} examAttempts={recentExams} />
         </div>
 
-        {/* Left (1/3): "تقدمك" Card */}
         <div className="lg:col-span-4 relative overflow-hidden rounded-2xl border-2 border-[#134647] dark:border-emerald-500/40 bg-white p-3 sm:p-3.5 shadow-sm dark:bg-[#091D20] flex flex-col justify-between text-center">
           <div className="absolute top-0 right-0 w-16 h-16 border-b-2 border-l-2 border-[#134647]/20 dark:border-emerald-500/25 rounded-bl-[2.5rem] pointer-events-none" />
           <div>
@@ -130,12 +129,12 @@ export default function StudentDashboardPage() {
               معدل تقدمك العام
             </h3>
             <div className="text-xl sm:text-2xl font-black text-[#134647] dark:text-emerald-400 mb-1.5">
-              %{stats.completed_lessons_count > 0 ? Math.min(100, stats.completed_lessons_count * 20) : 0}
+              %{overallProgressPct}
             </div>
             <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-[#071719] overflow-hidden mb-2.5">
               <div
                 className="h-full bg-gradient-to-r from-emerald-500 to-teal-600 rounded-full transition-all"
-                style={{ width: `${Math.min(100, stats.completed_lessons_count * 20)}%` }}
+                style={{ width: `${overallProgressPct}%` }}
               />
             </div>
           </div>
@@ -145,7 +144,6 @@ export default function StudentDashboardPage() {
         </div>
       </div>
 
-      {/* Bottom Row: Enrolled Courses List */}
       <div className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-3.5 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20]">
         <div className="flex items-center justify-between mb-2.5">
           <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-emerald-300 flex items-center gap-1.5">
@@ -169,12 +167,12 @@ export default function StudentDashboardPage() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={c.thumbnail_url || '/images/teacher-circle.png'}
-                    alt={c.title || 'كورس الأحياء'}
+                    alt={c.title || 'كورس العلوم والعلوم المتكاملة'}
                     className="h-10 w-10 sm:h-11 sm:w-11 rounded-lg object-cover bg-slate-100 dark:bg-[#0D2628]"
                   />
                   <div>
                     <h4 className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white">
-                      {c.title || 'كورس الأحياء'}
+                      {c.title || 'كورس العلوم والعلوم المتكاملة'}
                     </h4>
                     <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-teal-200/60 mt-0.5">
                       {c.is_temporary_activation ? 'تفعيل مؤقت ⏳' : 'اشتراك مفعل بالكامل ✅'}
@@ -196,7 +194,7 @@ export default function StudentDashboardPage() {
           <div className="rounded-xl border border-dashed border-slate-200 dark:border-teal-500/20 p-6 text-center text-xs text-slate-500 dark:text-teal-200/60">
             <BookOpen className="h-7 w-7 mx-auto mb-1.5 text-slate-400" />
             <p className="font-bold text-slate-700 dark:text-slate-300">أنت غير مشترك في أي كورس حالياً.</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">استكشف كورسات الأحياء للثانوية العامة واشترك الآن للبدء</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">استكشف كورسات العلوم (تالتة إعدادي) والعلوم المتكاملة (أولى ثانوي) واشترك الآن للبدء</p>
             <Link
               href="/courses"
               prefetch={false}

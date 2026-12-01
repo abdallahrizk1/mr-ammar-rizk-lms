@@ -1,11 +1,15 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, Download, Eye, CheckCircle2, XCircle, RefreshCw, MessageSquare, ShieldCheck, GraduationCap } from 'lucide-react';
+import { Search, Download, Eye, GraduationCap } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { PaginationControls } from '@/components/ui/PaginationControls';
+import { formatEducationType, formatGradeShort } from '@/lib/utils/grades';
 import { StudentDetailModal } from './StudentDetailModal';
+
+const PAGE_SIZE = 20;
 
 export interface AdminStudentProfile {
   id: string;
@@ -21,49 +25,67 @@ export interface AdminStudentProfile {
   created_at: string;
 }
 
+function sanitizeCsvCell(raw: string): string {
+  const val = String(raw ?? '').replace(/"/g, '""');
+  const safeFormula = /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
+  return `"${safeFormula}"`;
+}
+
 export function StudentManager() {
   const router = useRouter();
   const [students, setStudents] = useState<AdminStudentProfile[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalStudents, setTotalStudents] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedStudent, setSelectedStudent] = useState<AdminStudentProfile | null>(null);
+  const prevSearchRef = useRef('');
 
-  // Debounce 500ms
   useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed === prevSearchRef.current) return;
     const handler = setTimeout(() => {
-      setDebouncedQuery(searchQuery.trim());
+      prevSearchRef.current = trimmed;
+      setCurrentPage(1);
+      setDebouncedQuery(trimmed);
     }, 500);
     return () => clearTimeout(handler);
   }, [searchQuery]);
 
-  const fetchStudents = async () => {
+  const fetchStudents = async (page = currentPage) => {
     setIsLoading(true);
     try {
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase });
       if (!session?.user) { router.replace('/admin/login'); return; }
+      const from = (page - 1) * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
       let query = supabase
         .from('profiles')
-        .select('*')
+        .select('*', { count: 'exact' })
         .eq('role', 'student')
         .is('deleted_at', null)
         .order('created_at', { ascending: false });
 
-      if (debouncedQuery) {
-        query = query.or(`full_name.ilike.%${debouncedQuery}%,phone.ilike.%${debouncedQuery}%,parent_phone.ilike.%${debouncedQuery}%`);
+      const safeSearch = debouncedQuery.replace(/[,().%*\\'"`;:_]/g, '').trim();
+      if (safeSearch) {
+        query = query.or(`full_name.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,parent_phone.ilike.%${safeSearch}%`);
       }
 
-      const { data, error } = await query.limit(100);
+      const { data, count, error } = await query.range(from, to);
       if (error && (await handleProtectedRpcAuthFailure(error, supabase))) { router.replace('/admin/login'); return; }
-      if (data) setStudents(data);
+      if (data) {
+        setStudents(data);
+        setTotalStudents(count ?? data.length);
+      }
     } catch {}
     setIsLoading(false);
   };
 
   useEffect(() => {
-    fetchStudents();
-  }, [debouncedQuery]);
+    fetchStudents(currentPage);
+  }, [debouncedQuery, currentPage]);
 
   const toggleVerification = async (studentId: string, currentStatus: boolean) => {
     try {
@@ -88,12 +110,20 @@ export function StudentManager() {
   const exportStudentsToExcel = () => {
     if (students.length === 0) return;
     const bom = '\uFEFF';
-    let csv = `${bom}اسم الطالب,رقم هاتف الطالب,رقم ولي الأمر,الصف,نوع التعليم,المحافظة,حالة التوثيق,تاريخ التسجيل\n`;
+    let csv = `${bom}اسم الطالب,رقم هاتف الطالب,رقم ولي الأمر,الصف,نوع التعليم,المحافظة,حالة الحساب,تاريخ التسجيل\n`;
 
     students.forEach((s) => {
-      const verified = s.is_verified_by_admin ? 'موثق ومعتمد' : 'بانتظار المراجعة';
-      const cleanName = `"${s.full_name.replace(/"/g, '""')}"`;
-      csv += `${cleanName},${s.phone},${s.parent_phone},الصف ${s.grade_level},${s.education_type},${s.governorate},${verified},${s.created_at.split('T')[0]}\n`;
+      const statusLabel = s.review_status === 'suspended' ? 'موقوف' : s.is_verified_by_admin ? 'موثق ومعتمد' : 'بانتظار المراجعة';
+      csv += [
+        sanitizeCsvCell(s.full_name),
+        sanitizeCsvCell(s.phone),
+        sanitizeCsvCell(s.parent_phone),
+        sanitizeCsvCell(formatGradeShort(s.grade_level)),
+        sanitizeCsvCell(formatEducationType(s.education_type)),
+        sanitizeCsvCell(s.governorate),
+        sanitizeCsvCell(statusLabel),
+        sanitizeCsvCell(s.created_at.split('T')[0] || ''),
+      ].join(',') + '\n';
     });
 
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -104,6 +134,7 @@ export function StudentManager() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
 
   return (
@@ -115,7 +146,7 @@ export function StudentManager() {
             <span>شؤون الطلاب ومتابعة ولي الأمر</span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">
-            بحث فوري (500ms)، كشوفات الدرجات، تقرير واتساب لولي الأمر، وتوثيق الحسابات
+            بحث فوري آمن، كشوفات الدرجات، تقرير واتساب لولي الأمر، وتوثيق أو إيقاف الحسابات
           </p>
         </div>
 
@@ -126,11 +157,10 @@ export function StudentManager() {
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-500/20 transition disabled:opacity-50"
         >
           <Download className="h-3.5 w-3.5" />
-          <span>تصدير كشف الطلاب (Excel CSV)</span>
+          <span>تصدير الصفحة الحالية (CSV)</span>
         </button>
       </div>
 
-      {/* Search Input */}
       <div className="relative">
         <input
           type="text"
@@ -142,7 +172,6 @@ export function StudentManager() {
         <Search className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
       </div>
 
-      {/* Students Table */}
       {isLoading ? (
         <div className="p-8 text-center text-xs text-slate-400">جارٍ البحث وجلب الطلاب...</div>
       ) : students.length === 0 ? (
@@ -156,7 +185,7 @@ export function StudentManager() {
                 <th className="p-2.5">رقم الطالب</th>
                 <th className="p-2.5">رقم ولي الأمر</th>
                 <th className="p-2.5">الصف / النوع</th>
-                <th className="p-2.5">التوثيق</th>
+                <th className="p-2.5">الحالة والتوثيق</th>
                 <th className="p-2.5 text-center">الإجراءات</th>
               </tr>
             </thead>
@@ -164,23 +193,27 @@ export function StudentManager() {
               {students.map((s) => (
                 <tr key={s.id} className="hover:bg-slate-50/50 dark:hover:bg-[#071719]/40">
                   <td className="p-2.5 font-bold text-slate-900 dark:text-white">{s.full_name}</td>
-                  <td className="p-2.5 font-mono dir-ltr text-right">{s.phone}</td>
-                  <td className="p-2.5 font-mono dir-ltr text-right">{s.parent_phone}</td>
+                  <td className="p-2.5 font-mono text-right" dir="ltr">{s.phone}</td>
+                  <td className="p-2.5 font-mono text-right" dir="ltr">{s.parent_phone}</td>
                   <td className="p-2.5 text-slate-500">
-                    الصف {s.grade_level} ({s.education_type === 'general' ? 'عام' : s.education_type === 'azhar' ? 'أزهر' : 'لغات'})
+                    {formatGradeShort(s.grade_level)} ({formatEducationType(s.education_type)})
                   </td>
                   <td className="p-2.5">
-                    <button
-                      type="button"
-                      onClick={() => toggleVerification(s.id, s.is_verified_by_admin)}
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full transition ${
-                        s.is_verified_by_admin
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                          : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                      }`}
-                    >
-                      {s.is_verified_by_admin ? 'موثق ✅' : 'قيد المراجعة ⏳'}
-                    </button>
+                    {s.review_status === 'suspended' ? (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-300">موقوف ⛔</span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => toggleVerification(s.id, s.is_verified_by_admin)}
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full transition ${
+                          s.is_verified_by_admin
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                            : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {s.is_verified_by_admin ? 'موثق ✅' : 'قيد المراجعة ⏳'}
+                      </button>
+                    )}
                   </td>
                   <td className="p-2.5 text-center">
                     <button
@@ -199,12 +232,13 @@ export function StudentManager() {
         </div>
       )}
 
-      {/* Student Detail Modal */}
+      <PaginationControls currentPage={currentPage} totalItems={totalStudents} pageSize={PAGE_SIZE} onPageChange={setCurrentPage} itemLabel="طالب" />
+
       {selectedStudent && (
         <StudentDetailModal
           student={selectedStudent}
           onClose={() => setSelectedStudent(null)}
-          onRefresh={fetchStudents}
+          onRefresh={() => fetchStudents(currentPage)}
         />
       )}
     </div>

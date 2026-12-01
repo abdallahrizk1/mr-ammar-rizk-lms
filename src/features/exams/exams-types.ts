@@ -13,4 +13,5 @@ export interface ExamSubmissionResult {
   score: number;
   percentage: number;
   isPassed: boolean;
+  passingScorePercent?: number;
 }

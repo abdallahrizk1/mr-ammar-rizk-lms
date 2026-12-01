@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Mic, Square, Play, Pause, Trash2, CheckCircle2 } from 'lucide-react';
 
 interface VoiceNoteRecorderProps {
@@ -15,14 +15,47 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
   const [recordSeconds, setRecordSeconds] = useState(0);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const recordedUrlRef = useRef<string | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
 
+  const revokeCurrentAudioUrl = () => {
+    if (recordedUrlRef.current && recordedUrlRef.current.startsWith('blob:')) {
+      URL.revokeObjectURL(recordedUrlRef.current);
+      recordedUrlRef.current = null;
+    }
+  };
+
+  const stopActiveStream = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current);
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+        try { mediaRecorderRef.current.stop(); } catch {}
+      }
+      stopActiveStream();
+      if (audioElementRef.current) {
+        audioElementRef.current.pause();
+        audioElementRef.current = null;
+      }
+      revokeCurrentAudioUrl();
+    };
+  }, []);
+
   const startRecording = async () => {
     try {
+      revokeCurrentAudioUrl();
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      // Use audio/mp4 if supported (iOS/Safari) else audio/webm with fallback
+      streamRef.current = stream;
+
       const mimeType = MediaRecorder.isTypeSupported('audio/mp4')
         ? 'audio/mp4'
         : MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
@@ -40,9 +73,10 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
       mediaRecorder.onstop = () => {
         const finalBlob = new Blob(audioChunksRef.current, { type: mimeType });
         const url = URL.createObjectURL(finalBlob);
+        recordedUrlRef.current = url;
         setRecordedUrl(url);
         onAudioRecorded(finalBlob, url);
-        stream.getTracks().forEach((track) => track.stop());
+        stopActiveStream();
       };
 
       mediaRecorder.start(250);
@@ -52,7 +86,7 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
         setRecordSeconds((sec) => sec + 1);
       }, 1000);
     } catch {
-      // Microphone access error
+      stopActiveStream();
     }
   };
 
@@ -74,7 +108,7 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
         audioElementRef.current.pause();
         setIsPlaying(false);
       } else {
-        audioElementRef.current.play();
+        audioElementRef.current.play().catch(() => {});
         setIsPlaying(true);
       }
     }
@@ -85,6 +119,7 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
       audioElementRef.current.pause();
       audioElementRef.current = null;
     }
+    revokeCurrentAudioUrl();
     setRecordedUrl(null);
     setIsPlaying(false);
     setRecordSeconds(0);
@@ -109,20 +144,12 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
       {!recordedUrl ? (
         <div>
           {!isRecording ? (
-            <button
-              type="button"
-              onClick={startRecording}
-              className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition shadow-sm"
-            >
+            <button type="button" onClick={startRecording} className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition shadow-sm">
               <Mic className="h-3.5 w-3.5" />
               <span>بدء التسجيل من المايك 🎙️</span>
             </button>
           ) : (
-            <button
-              type="button"
-              onClick={stopRecording}
-              className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition"
-            >
+            <button type="button" onClick={stopRecording} className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition">
               <Square className="h-3.5 w-3.5" />
               <span>إنهاء التسجيل وحفظ الريكورد ⏹️</span>
             </button>
@@ -130,11 +157,7 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
         </div>
       ) : (
         <div className="flex items-center gap-2 pt-1">
-          <button
-            type="button"
-            onClick={togglePlayback}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs font-bold"
-          >
+          <button type="button" onClick={togglePlayback} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs font-bold">
             {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
             <span>{isPlaying ? 'إيقاف' : 'استماع للتسجيل'}</span>
           </button>
@@ -142,12 +165,7 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
             <CheckCircle2 className="h-3.5 w-3.5" />
             <span>تم التسجيل ({recordSeconds} ث)</span>
           </span>
-          <button
-            type="button"
-            onClick={handleReset}
-            className="p-1.5 text-slate-400 hover:text-rose-500 transition mr-auto"
-            title="حذف وإعادة التسجيل"
-          >
+          <button type="button" onClick={handleReset} className="p-1.5 text-slate-400 hover:text-rose-500 transition mr-auto" title="حذف وإعادة التسجيل">
             <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>

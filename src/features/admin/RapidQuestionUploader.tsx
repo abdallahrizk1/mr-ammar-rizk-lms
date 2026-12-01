@@ -1,11 +1,14 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { UploadCloud, Check, Trash2, Edit3, Image as ImageIcon, Sparkles } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { AlertCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { compressImageToWebp } from '@/lib/utils/image-compression';
+import { uploadValidatedWebpAction } from '@/app/actions/upload-actions';
 import type { AdminExam, AdminQuestion } from './admin-types';
 import { QuestionUploadBox } from './QuestionUploadBox';
+import { AdminQuestionCardItem } from './AdminQuestionCardItem';
 
 interface RapidQuestionUploaderProps {
   exam: AdminExam;
@@ -21,82 +24,114 @@ const OPTION_LABELS: Record<'A' | 'B' | 'C' | 'D', string> = {
 export function RapidQuestionUploader({ exam }: RapidQuestionUploaderProps) {
   const [questions, setQuestions] = useState<AdminQuestion[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-
-  // New question form state
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [correctOption, setCorrectOption] = useState<'A' | 'B' | 'C' | 'D'>('A');
   const [points, setPoints] = useState('1');
   const [isUploading, setIsUploading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
+
+  const setSafePreviewUrl = (nextUrl: string | null) => {
+    if (previewUrlRef.current?.startsWith('blob:')) URL.revokeObjectURL(previewUrlRef.current);
+    previewUrlRef.current = nextUrl;
+    setImagePreview(nextUrl);
+  };
+
+  useEffect(() => () => { if (previewUrlRef.current?.startsWith('blob:')) URL.revokeObjectURL(previewUrlRef.current); }, []);
 
   const fetchQuestions = async () => {
     setIsLoading(true);
+    setErrorMsg(null);
     try {
       const supabase = createClient();
-      const { data } = await supabase
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { setIsLoading(false); return; }
+      const { data, error } = await supabase
         .from('exam_questions')
         .select('*')
         .eq('exam_id', exam.id)
+        .is('deleted_at', null)
         .order('sort_order', { ascending: true });
 
-      if (data) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        setQuestions(data.map((q: any) => ({
-          id: q.id,
-          exam_id: q.exam_id,
-          image_url: q.image_url || '/images/teacher-circle.png',
-          correct_option: (q.correct_option?.toUpperCase() || 'A') as 'A' | 'B' | 'C' | 'D',
-          points: q.points || 1,
-          sort_order: q.sort_order || 1,
-        })));
+      if (error) {
+        await handleProtectedRpcAuthFailure(error, supabase);
+        setErrorMsg(error.message || 'تعذر تحميل الأسئلة');
+      } else if (data) {
+        setQuestions(
+          data.map((q: { id: string; exam_id: string; image_url?: string; correct_option?: string; points?: number; sort_order?: number }) => ({
+            id: q.id,
+            exam_id: q.exam_id,
+            image_url: q.image_url || '/images/teacher-circle.png',
+            correct_option: (q.correct_option?.toUpperCase() || 'A') as 'A' | 'B' | 'C' | 'D',
+            points: q.points || 1,
+            sort_order: q.sort_order || 1,
+          }))
+        );
       }
-    } catch {}
+    } catch {
+      setErrorMsg('حدث خطأ في الاتصال بالخادم');
+    }
     setIsLoading(false);
   };
 
-  useEffect(() => {
-    fetchQuestions();
-  }, [exam.id]);
+  useEffect(() => { fetchQuestions(); }, [exam.id]);
 
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
+    setErrorMsg(null);
     try {
-      // Auto compress to WebP under 500KB
       const compressed = await compressImageToWebp(file, { maxSizeBytes: 500 * 1024, initialQuality: 0.85 });
       setImageFile(compressed);
-      const url = URL.createObjectURL(compressed);
-      setImagePreview(url);
+      setSafePreviewUrl(URL.createObjectURL(compressed));
     } catch {
-      setImageFile(file);
-      setImagePreview(URL.createObjectURL(file));
+      setErrorMsg('تعذر ضغط الصورة إلى صيغة WebP صالحة أقل من 500KB، يرجى اختيار صورة أخرى');
     }
   };
 
   const handleAddQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!imagePreview) return;
+    if (!imageFile || !imagePreview) return;
 
     setIsUploading(true);
+    setErrorMsg(null);
     try {
       const supabase = createClient();
-      // For instant zero-typing exam building: store image preview or presigned R2 path
-      const imagePath = imagePreview.startsWith('blob:') ? `/images/exam-question-${Date.now()}.webp` : imagePreview;
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) {
+        setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول');
+        setIsUploading(false);
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('folder', 'questions');
+      formData.append('file', imageFile);
+
+      const uploadRes = await uploadValidatedWebpAction(formData);
+      if (!uploadRes.success || !uploadRes.publicUrl) {
+        setErrorMsg(uploadRes.error || 'تعذر رفع صورة السؤال إلى خادم التخزين السحابي');
+        setIsUploading(false);
+        return;
+      }
 
       const { data, error } = await supabase
         .from('exam_questions')
         .insert({
           exam_id: exam.id,
-          image_url: imagePath,
+          image_url: uploadRes.publicUrl,
           correct_option: correctOption.toLowerCase(),
-          points: Number(points) || 1,
+          points: Math.max(0.5, Number(points) || 1),
           sort_order: questions.length + 1,
         })
         .select()
         .single();
 
-      if (!error && data) {
+      if (error) {
+        await handleProtectedRpcAuthFailure(error, supabase);
+        setErrorMsg(error.message || 'تعذر حفظ السؤال في قاعدة البيانات');
+      } else if (data) {
         setQuestions((prev) => [
           ...prev,
           {
@@ -109,32 +144,43 @@ export function RapidQuestionUploader({ exam }: RapidQuestionUploaderProps) {
           },
         ]);
         setImageFile(null);
-        setImagePreview(null);
+        setSafePreviewUrl(null);
         setCorrectOption('A');
       }
-    } catch {}
+    } catch {
+      setErrorMsg('حدث خطأ أثناء رفع وحفظ السؤال');
+    }
     setIsUploading(false);
   };
 
   const handleUpdateCorrectOption = async (qId: string, newOption: 'A' | 'B' | 'C' | 'D') => {
+    setErrorMsg(null);
     try {
       const supabase = createClient();
-      // Triggers trg_regrade_question in Postgres automatically!
-      await supabase
-        .from('exam_questions')
-        .update({ correct_option: newOption.toLowerCase() })
-        .eq('id', qId);
-
-      setQuestions((prev) =>
-        prev.map((q) => (q.id === qId ? { ...q, correct_option: newOption } : q))
-      );
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) return;
+      const { error } = await supabase.from('exam_questions').update({ correct_option: newOption.toLowerCase() }).eq('id', qId);
+      if (error) {
+        await handleProtectedRpcAuthFailure(error, supabase);
+        setErrorMsg(error.message || 'تعذر تحديث الإجابة النموذجية');
+        return;
+      }
+      setQuestions((prev) => prev.map((q) => (q.id === qId ? { ...q, correct_option: newOption } : q)));
     } catch {}
   };
 
   const handleDeleteQuestion = async (qId: string) => {
+    setErrorMsg(null);
     try {
       const supabase = createClient();
-      await supabase.from('exam_questions').delete().eq('id', qId);
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) return;
+      const { error } = await supabase.from('exam_questions').update({ deleted_at: new Date().toISOString() }).eq('id', qId);
+      if (error) {
+        await handleProtectedRpcAuthFailure(error, supabase);
+        setErrorMsg(error.message || 'تعذر حذف السؤال');
+        return;
+      }
       setQuestions((prev) => prev.filter((q) => q.id !== qId));
     } catch {}
   };
@@ -147,11 +193,17 @@ export function RapidQuestionUploader({ exam }: RapidQuestionUploaderProps) {
           <span className="text-bio-teal dark:text-emerald-400 font-black">{exam.title}</span>
         </h3>
         <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">
-          رفع سريع بالصور بدون كتابة نصوص — اختر الحرف الصحيح فقط وتُضغط الصورة تلقائياً لـ WebP
+          رفع سريع بالصور بدون كتابة نصوص — اختر الحرف الصحيح فقط وتُضغط الصورة تلقائياً لـ WebP وتُرفع لـ R2
         </p>
       </div>
 
-      {/* Upload Box */}
+      {errorMsg && (
+        <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs font-bold text-rose-600 dark:text-rose-400">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
       <QuestionUploadBox
         imagePreview={imagePreview}
         onImageChange={handleImageChange}
@@ -164,12 +216,10 @@ export function RapidQuestionUploader({ exam }: RapidQuestionUploaderProps) {
         optionLabels={OPTION_LABELS}
       />
 
-      {/* Questions List */}
       <div className="space-y-3">
         <h4 className="text-xs font-bold text-slate-500 dark:text-teal-300/70">
           الأسئلة الحالية ({questions.length} سؤال) — يمكنك تعديل الحرف الصحيح وسيُعاد تصحيح الطلاب تلقائياً:
         </h4>
-
         {isLoading ? (
           <div className="p-4 text-center text-xs text-slate-400">جارٍ تحميل الأسئلة...</div>
         ) : questions.length === 0 ? (
@@ -177,43 +227,14 @@ export function RapidQuestionUploader({ exam }: RapidQuestionUploaderProps) {
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {questions.map((q, idx) => (
-              <div key={q.id} className="rounded-xl border border-slate-200 bg-white dark:border-teal-500/20 dark:bg-[#071719] p-3 space-y-2">
-                <div className="flex items-center justify-between text-xs font-bold">
-                  <span>سؤال #{idx + 1} ({q.points} درجة)</span>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteQuestion(q.id)}
-                    className="p-1 text-slate-400 hover:text-rose-500"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <div className="h-28 rounded-lg bg-slate-100 dark:bg-[#091D20] flex items-center justify-center overflow-hidden border">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={q.image_url} alt="السؤال" className="h-full w-full object-contain" />
-                </div>
-
-                <div>
-                  <span className="text-[10px] text-slate-400 block mb-1">تعديل الإجابة الصحيحة:</span>
-                  <div className="grid grid-cols-4 gap-1">
-                    {(['A', 'B', 'C', 'D'] as const).map((opt) => (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => handleUpdateCorrectOption(q.id, opt)}
-                        className={`py-1 text-xs font-bold rounded-lg border ${
-                          q.correct_option === opt
-                            ? 'bg-emerald-600 text-white border-emerald-600 font-black'
-                            : 'bg-slate-50 dark:bg-[#0D2628] text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        {OPTION_LABELS[opt]}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
+              <AdminQuestionCardItem
+                key={q.id}
+                question={q}
+                index={idx}
+                optionLabels={OPTION_LABELS}
+                onUpdateCorrectOption={handleUpdateCorrectOption}
+                onDeleteQuestion={handleDeleteQuestion}
+              />
             ))}
           </div>
         )}

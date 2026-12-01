@@ -38,6 +38,7 @@ export interface LectureMaterials {
     questionsCount: number;
     totalGrade: number;
     isSubmitted: boolean;
+    isPassed?: boolean;
     studentScore?: number;
   };
   solution: {

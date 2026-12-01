@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { formatGradeLevel } from '@/lib/utils/grades';
 import type {
   StudentProfile,
   StudentStats,
@@ -35,7 +36,7 @@ export const DEFAULT_PROFILE: StudentProfile = {
   phone: '01000000000',
   parentPhone: '01100000000',
   governorate: 'الإسكندرية',
-  grade: 'الصف الثالث الثانوي',
+  grade: 'الصف الأول الثانوي (العلوم المتكاملة)',
   studyType: 'عام',
 };
 
@@ -47,10 +48,8 @@ export const DEFAULT_STATS: StudentStats = {
   totalQuizzes: 1,
 };
 
-export function formatGrade(level?: string | null): string {
-  if (level === '1') return 'الصف الأول الثانوي';
-  if (level === '2') return 'الصف الثاني الثانوي';
-  return 'الصف الثالث الثانوي';
+export function formatGrade(level?: string | number | null): string {
+  return formatGradeLevel(level);
 }
 
 export function formatStudyType(t?: string | null): 'عام' | 'أزهري' | 'لغات' {
@@ -60,9 +59,9 @@ export function formatStudyType(t?: string | null): 'عام' | 'أزهري' | '�
 }
 
 export function optToIndex(opt?: string | null): number {
-  if (!opt) return 0;
+  if (!opt) return -1;
   const idx = ['a', 'b', 'c', 'd'].indexOf(opt.toLowerCase());
-  return idx >= 0 ? idx : 0;
+  return idx >= 0 ? idx : -1;
 }
 
 export async function fetchAttemptReview(attemptId: string): Promise<{ questions: ExamQuestion[]; studentAnswers: Record<string, number> } | null> {
@@ -81,6 +80,7 @@ export async function fetchAttemptReview(attemptId: string): Promise<{ questions
     id: q.question_id,
     questionNumber: i + 1,
     questionText: q.question_text || `السؤال ${i + 1}`,
+    imageUrl: q.image_url || undefined,
     diagramTitle: q.image_url ? 'رسم توضيحي' : undefined,
     choices: ['الاختيار (أ)', 'الاختيار (ب)', 'الاختيار (ج)', 'الاختيار (د)'],
     correctChoiceIndex: optToIndex(q.correct_option),

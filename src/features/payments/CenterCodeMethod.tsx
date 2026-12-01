@@ -3,15 +3,17 @@
 import React, { useState } from 'react';
 import { KeyRound, AlertCircle } from 'lucide-react';
 import { normalizeActivationCode } from '@/lib/utils/input-normalizer';
-
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 interface CenterCodeMethodProps {
+  courseId?: string;
   onSuccess: (code: string) => void;
 }
 
-export function CenterCodeMethod({ onSuccess }: CenterCodeMethodProps) {
+export function CenterCodeMethod({ courseId, onSuccess }: CenterCodeMethodProps) {
   const [code, setCode] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
@@ -35,7 +37,11 @@ export function CenterCodeMethod({ onSuccess }: CenterCodeMethodProps) {
         setIsVerifying(false);
         return;
       }
-      const { data, error } = await supabase.rpc('redeem_activation_code', { p_raw_code: cleanCode });
+      const rpcParams: { p_raw_code: string; p_expected_course_id?: string } = { p_raw_code: cleanCode };
+      if (courseId && UUID_RE.test(courseId)) {
+        rpcParams.p_expected_course_id = courseId;
+      }
+      const { data, error } = await supabase.rpc('redeem_activation_code', rpcParams);
       if (error) {
         const wasAuthFailure = await handleProtectedRpcAuthFailure(error, supabase);
         if (wasAuthFailure) {
@@ -75,7 +81,7 @@ export function CenterCodeMethod({ onSuccess }: CenterCodeMethodProps) {
             setCode(normalizeActivationCode(e.target.value));
             setErrorMsg('');
           }}
-          placeholder="BIO-2027-XXXX"
+          placeholder="AMMAR-XXXX-XXXX"
           className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-base sm:text-sm text-left text-slate-900 placeholder-slate-400 focus:border-bio-teal focus:outline-none dark:border-teal-500/30 dark:bg-[#091D20] dark:text-white"
         />
       </div>

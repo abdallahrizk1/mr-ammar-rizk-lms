@@ -14,12 +14,31 @@ export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
     id: m.module_id || `mod-${mIdx}`,
     title: m.module_title || `الباب ${mIdx + 1}`,
     lectures: (m.lessons || []).map((l: any, lIdx: number) => {
-      const vidItem = l.items?.find((i: any) => i.item_type === 'video');
-      const pdfItem = l.items?.find((i: any) => i.item_type === 'pdf');
-      const quizItem = l.items?.find((i: any) => i.item_type === 'quiz');
-      const hwItem = l.items?.find((i: any) => i.item_type === 'homework');
-      const solVid = l.items?.find((i: any) => i.item_type === 'solution_video');
-      const solPdf = l.items?.find((i: any) => i.item_type === 'solution_pdf');
+      const items = Array.isArray(l.items) ? l.items : [];
+      const vidItem = items.find((i: any) => i.item_type === 'video');
+      const pdfItem = items.find((i: any) => i.item_type === 'pdf');
+      const quizItem = items.find((i: any) => i.item_type === 'quiz');
+      const hwItem = items.find((i: any) => i.item_type === 'homework');
+
+      const solVideos = items.filter((i: any) => i.item_type === 'solution_video');
+      const solPdfs = items.filter((i: any) => i.item_type === 'solution_pdf');
+
+      const quizExamId = toValidExamId(quizItem?.exam_id);
+      const hwExamId = toValidExamId(hwItem?.exam_id);
+
+      const quizSolVid =
+        (quizExamId && solVideos.find((i: any) => i.unlock_after_exam_id === quizExamId)) ||
+        solVideos.find((i: any) => !i.unlock_after_exam_id);
+      const hwSolVid =
+        (hwExamId && solVideos.find((i: any) => i.unlock_after_exam_id === hwExamId)) ||
+        solVideos.find((i: any) => !i.unlock_after_exam_id && i.item_id !== quizSolVid?.item_id);
+
+      const quizSolPdf =
+        (quizExamId && solPdfs.find((i: any) => i.unlock_after_exam_id === quizExamId)) ||
+        solPdfs.find((i: any) => !i.unlock_after_exam_id);
+      const hwSolPdf =
+        (hwExamId && solPdfs.find((i: any) => i.unlock_after_exam_id === hwExamId)) ||
+        solPdfs.find((i: any) => !i.unlock_after_exam_id && i.item_id !== quizSolPdf?.item_id);
 
       const qMeta = quizItem?.exam_meta;
       const hwMeta = hwItem?.exam_meta;
@@ -32,18 +51,18 @@ export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
         isUnlocked: !!l.is_unlocked,
         video: {
           title: vidItem?.title || `فيديو محاضرة: ${l.title}`,
-          duration: `${Math.round((vidItem?.duration_seconds || 1800) / 60)} دقيقة`,
+          duration: `${Math.max(1, Math.round((vidItem?.duration_seconds || 1800) / 60))} دقيقة`,
           durationSec: vidItem?.duration_seconds || 1800,
           hlsUrl: vidItem?.item_id || '',
         },
         pdf: {
           title: pdfItem?.title || `مذكرة الشرح: ${l.title}`,
           pagesCount: 16,
-          fileUrl: '#',
-          downloadUrl: '#',
+          fileUrl: pdfItem?.item_id || '',
+          downloadUrl: pdfItem?.item_id || '',
         },
         quiz: {
-          id: toValidExamId(quizItem?.exam_id),
+          id: quizExamId,
           title: quizItem?.title || 'كويز المحاضرة',
           description: qMeta?.description || 'كويز سريع لقياس فهم المحاضرة',
           questionsCount: qMeta?.questions_count ?? 0,
@@ -58,23 +77,24 @@ export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
           studentScore: qMeta?.student_score !== undefined ? Number(qMeta?.student_score) : undefined,
         },
         homework: {
-          id: toValidExamId(hwItem?.exam_id),
+          id: hwExamId,
           title: hwItem?.title || 'واجب المحاضرة',
           description: hwMeta?.description || 'تطبيق عملي وأسئلة مستويات عليا',
           questionsCount: hwMeta?.questions_count ?? 0,
           totalGrade: hwMeta?.questions_count ?? 0,
           isSubmitted: !!hwMeta?.student_submitted,
+          isPassed: !!hwMeta?.student_passed,
           studentScore: hwMeta?.student_score !== undefined ? Number(hwMeta?.student_score) : undefined,
         },
         solution: {
-          quizVideoTitle: solVid?.title || 'فيديو حل الكويز',
-          quizVideoUrl: solVid?.item_id || '',
-          quizPdfTitle: solPdf?.title || 'ملف نموذج الإجابة',
-          quizPdfUrl: solPdf?.item_id || '',
-          homeworkVideoTitle: '',
-          homeworkVideoUrl: '',
-          homeworkPdfTitle: '',
-          homeworkPdfUrl: '',
+          quizVideoTitle: quizSolVid?.title || 'فيديو حل الكويز',
+          quizVideoUrl: quizSolVid?.item_id || '',
+          quizPdfTitle: quizSolPdf?.title || 'ملف نموذج إجابة الكويز',
+          quizPdfUrl: quizSolPdf?.item_id || '',
+          homeworkVideoTitle: hwSolVid?.title || 'فيديو حل الواجب',
+          homeworkVideoUrl: hwSolVid?.item_id || '',
+          homeworkPdfTitle: hwSolPdf?.title || 'ملف نموذج إجابة الواجب',
+          homeworkPdfUrl: hwSolPdf?.item_id || '',
         },
       } as LectureMaterials;
     }),

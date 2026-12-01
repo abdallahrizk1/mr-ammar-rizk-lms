@@ -5,7 +5,7 @@ import { Footer } from '@/components/landing/Footer';
 import { ShieldCheck, ArrowRight } from 'lucide-react';
 
 export const metadata = {
-  title: 'الشروط والأحكام | منصة مستر عمار رزق للأحياء',
+  title: 'الشروط والأحكام | منصة الأستاذ عمار رزق للعلوم والعلوم المتكاملة',
 };
 
 export default function TermsPage() {
@@ -17,7 +17,7 @@ export default function TermsPage() {
           <div className="flex items-center justify-between border-b border-slate-100 dark:border-teal-500/20 pb-3">
             <h1 className="text-base sm:text-lg font-black text-bio-teal dark:text-emerald-400 flex items-center gap-2">
               <ShieldCheck className="h-5 w-5" />
-              <span>الشروط والأحكام (Terms & Conditions)</span>
+              <span>الشروط والأحكام (Terms &amp; Conditions)</span>
             </h1>
             <Link
               href="/"

@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Plus, Video, ChevronDown, ChevronUp } from 'lucide-react';
+import { Plus, Video, ChevronDown, ChevronUp, Trash2 } from 'lucide-react';
 import type { AdminModule, AdminLesson } from './admin-types';
 
 interface ModuleAccordionItemProps {
@@ -13,6 +13,8 @@ interface ModuleAccordionItemProps {
   onToggleExpand: () => void;
   onAddLesson: () => void;
   onSelectLesson: (lesson: AdminLesson) => void;
+  onDeleteModule?: (moduleId: string) => void;
+  onDeleteLesson?: (lessonId: string) => void;
 }
 
 export function ModuleAccordionItem({
@@ -24,32 +26,30 @@ export function ModuleAccordionItem({
   onToggleExpand,
   onAddLesson,
   onSelectLesson,
+  onDeleteModule,
+  onDeleteLesson,
 }: ModuleAccordionItemProps) {
   return (
     <div className="rounded-2xl border border-slate-200 bg-white dark:border-teal-500/20 dark:bg-[#091D20] overflow-hidden">
-      <div
-        className="flex items-center justify-between p-3.5 bg-slate-50 dark:bg-[#071719] cursor-pointer"
-        onClick={onToggleExpand}
-      >
+      <div className="flex items-center justify-between p-3.5 bg-slate-50 dark:bg-[#071719] cursor-pointer" onClick={onToggleExpand}>
         <div className="flex items-center gap-2">
           <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-bio-teal/15 dark:bg-emerald-500/20 text-bio-teal dark:text-emerald-400 text-xs font-black">
             {index + 1}
           </span>
-          <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
-            {m.title}
-          </span>
+          <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">{m.title}</span>
           <span className="text-[11px] text-slate-400">({lessons.length} محاضرة)</span>
         </div>
 
         <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-          <button
-            type="button"
-            onClick={onAddLesson}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-bio-teal/10 hover:bg-bio-teal/20 text-bio-teal dark:text-emerald-400 text-[11px] font-bold"
-          >
+          <button type="button" onClick={onAddLesson} className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-bio-teal/10 hover:bg-bio-teal/20 text-bio-teal dark:text-emerald-400 text-[11px] font-bold">
             <Plus className="h-3 w-3" />
             <span>إضافة محاضرة</span>
           </button>
+          {onDeleteModule && (
+            <button type="button" onClick={() => onDeleteModule(m.id)} className="p-1 rounded-lg text-slate-400 hover:text-rose-500 transition" title="إزالة الباب">
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          )}
           {isExpanded ? <ChevronUp className="h-4 w-4 text-slate-400" /> : <ChevronDown className="h-4 w-4 text-slate-400" />}
         </div>
       </div>
@@ -73,9 +73,14 @@ export function ModuleAccordionItem({
                   <Video className="h-3.5 w-3.5 text-slate-400" />
                   <span className="text-xs">{l.title}</span>
                 </div>
-                <span className="text-[10px] text-slate-400">
-                  نسبة النجاح: {l.required_pass_percentage}%
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="text-[10px] text-slate-400">نسبة النجاح: {l.required_pass_percentage}%</span>
+                  {onDeleteLesson && (
+                    <button type="button" onClick={(e) => { e.stopPropagation(); onDeleteLesson(l.id); }} className="p-1 rounded text-slate-400 hover:text-rose-500 transition" title="حذف المحاضرة">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
             ))
           )}

@@ -1,45 +1,45 @@
 /**
  * Utilities for opening PDFs / answer keys externally in a new browser tab
- * and downloading PDF files directly without native browser alert popups.
+ * and downloading PDF files safely with strict HTML entity escaping.
  */
 
+export function escapeHtml(raw: string): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isDirectMediaUrl(url?: string | null): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  return /^https?:\/\//i.test(trimmed) || (trimmed.startsWith('/') && trimmed !== '/#' && !trimmed.startsWith('//'));
+}
+
 export function buildPrintableDocumentHtml(title: string, pagesCount: number): string {
-  const safePages = Math.max(1, Math.min(pagesCount || 8, 12));
+  const safeTitle = escapeHtml(title || 'ملف علمي');
+  const totalPages = Math.max(1, Math.floor(Number(pagesCount) || 1));
+  const safePages = Math.max(1, Math.min(totalPages, 12));
+
   const pagesHtml = Array.from({ length: safePages }, (_, idx) => {
     const pageNum = idx + 1;
     return `
       <section class="page">
         <header class="page-header">
-          <span class="brand">منصة الأستاذ عمار رزق • الأحياء للثانوية العامة 2027</span>
-          <span class="page-num">صفحة ${pageNum} من ${pagesCount}</span>
+          <span class="brand">منصة الأستاذ عمار رزق • العلوم والعلوم المتكاملة</span>
+          <span class="page-num">صفحة ${pageNum} من ${totalPages}</span>
         </header>
         <div class="page-body">
-          <h2>${title} — الجزء (${pageNum})</h2>
+          <h2>${safeTitle} — الجزء (${pageNum})</h2>
           <p class="lead">
-            ملف علمي متكامل ومفصل يشمل الشرح، الرسومات التشريحية التوضيحية، وأهم نقاط الربط والاستنتاج ونماذج الإجابة المعتمدة.
+            ملخص معتمد ومهيأ للطباعة والمراجعة من منصة الأستاذ عمار رزق.
           </p>
-          <div class="box">
-            <strong>📌 خلاصة الفكرة العلمية ونموذج الحل (${pageNum}):</strong>
-            <ul>
-              <li>تعتمد الدعامة الفسيولوجية على امتلاء الفجوة العصارية بالماء بالخاصية الأسموزية كظاهرة مؤقتة.</li>
-              <li>الدعامة التركيبية دائمة وتعتمد على ترسيب السليلوز واللجنين والسيوبرين والكيوتين في جدر الخلايا.</li>
-              <li>مراجعة العلاقات البيانية بين الضغط الأسموزي وضغط الامتلاء وحجم الخلية النباتية.</li>
-            </ul>
-          </div>
-          <div class="diagram">
-            <svg viewBox="0 0 500 120" width="100%" height="110">
-              <rect x="10" y="10" width="480" height="100" rx="14" fill="#f0fdfa" stroke="#0d9488" stroke-width="1.5" stroke-dasharray="5,5" />
-              <circle cx="120" cy="60" r="32" fill="#10b981" fill-opacity="0.2" stroke="#059669" stroke-width="2" />
-              <circle cx="380" cy="60" r="22" fill="#f43f5e" fill-opacity="0.18" stroke="#e11d48" stroke-width="2" />
-              <path d="M 175 60 L 335 60" stroke="#0f766e" stroke-width="2" />
-              <text x="255" y="48" text-anchor="middle" font-size="13" fill="#0f766e" font-weight="bold">مخطط توضيحي رقم (${pageNum})</text>
-              <text x="255" y="82" text-anchor="middle" font-size="11" fill="#334155">مقارنة ضغط الامتلاء والانكماش الأسموزي</text>
-            </svg>
-          </div>
         </div>
         <footer class="page-footer">
-          <span>جميع الحقوق محفوظة © منصة أ/ عمار رزق 2027</span>
-          <span>${title}</span>
+          <span>جميع الحقوق محفوظة © منصة أ/ عمار رزق</span>
+          <span>${safeTitle}</span>
         </footer>
       </section>
     `;
@@ -50,7 +50,7 @@ export function buildPrintableDocumentHtml(title: string, pagesCount: number): s
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>${title} - منصة مستر عمار رزق</title>
+  <title>${safeTitle} - منصة مستر عمار رزق</title>
   <style>
     * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; }
     body { margin: 0; background: #071719; color: #0f172a; padding: 16px; }
@@ -79,11 +79,6 @@ export function buildPrintableDocumentHtml(title: string, pagesCount: number): s
     .brand { color: #0f766e; font-weight: bold; }
     h2 { font-size: 18px; color: #0f172a; margin: 18px 0 10px; }
     .lead { font-size: 14px; color: #334155; line-height: 1.8; }
-    .box {
-      background: #f0fdfa; border: 1px solid #99f6e4; border-radius: 12px;
-      padding: 14px 18px; margin: 16px 0; font-size: 13px; color: #134e4a; line-height: 1.9;
-    }
-    .diagram { margin-top: 14px; }
     @media print {
       body { background: #fff; padding: 0; }
       .toolbar { display: none; }
@@ -93,7 +88,7 @@ export function buildPrintableDocumentHtml(title: string, pagesCount: number): s
 </head>
 <body>
   <div class="toolbar">
-    <h1>📄 ${title} (${pagesCount} صفحة)</h1>
+    <h1>📄 ${safeTitle} (${totalPages} صفحة)</h1>
     <button class="btn" onclick="window.print()">طباعة / حفظ كملف PDF</button>
   </div>
   ${pagesHtml}
@@ -101,8 +96,22 @@ export function buildPrintableDocumentHtml(title: string, pagesCount: number): s
 </html>`;
 }
 
-export function openPdfExternally(title: string, pagesCount: number = 10): void {
+export function openPdfExternally(title: string, pagesCount: number = 10, fileUrl?: string): void {
   if (typeof window === 'undefined') return;
+  if (isDirectMediaUrl(fileUrl)) {
+    const win = window.open(fileUrl!.trim(), '_blank', 'noopener,noreferrer');
+    if (!win) {
+      const a = document.createElement('a');
+      a.href = fileUrl!.trim();
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }
+    return;
+  }
+
   const html = buildPrintableDocumentHtml(title, pagesCount);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -119,13 +128,26 @@ export function openPdfExternally(title: string, pagesCount: number = 10): void 
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-export function downloadPdfFile(title: string, pagesCount: number = 10): void {
+export function downloadPdfFile(title: string, pagesCount: number = 10, fileUrl?: string): void {
   if (typeof window === 'undefined') return;
+  const cleanName = (title || 'document').replace(/[\\/:*?"<>|]/g, '-').trim() || 'document';
+
+  if (isDirectMediaUrl(fileUrl)) {
+    const a = document.createElement('a');
+    a.href = fileUrl!.trim();
+    a.download = cleanName.toLowerCase().endsWith('.pdf') ? cleanName : `${cleanName}.pdf`;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return;
+  }
+
   const html = buildPrintableDocumentHtml(title, pagesCount);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  const cleanName = title.replace(/[\\/:*?"<>|]/g, '-').trim() || 'document';
   a.href = url;
   a.download = `${cleanName}.html`;
   document.body.appendChild(a);

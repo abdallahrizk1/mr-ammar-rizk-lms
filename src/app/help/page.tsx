@@ -2,10 +2,11 @@ import React from 'react';
 import Link from 'next/link';
 import { TopNavbar } from '@/components/layout/TopNavbar';
 import { Footer } from '@/components/landing/Footer';
-import { HelpCircle, MessageSquare, ShieldCheck, ArrowRight } from 'lucide-react';
+import { HelpCircle, ShieldCheck, ArrowRight } from 'lucide-react';
+import { SupportWhatsappButton } from '@/components/ui/SupportWhatsappButton';
 
 export const metadata = {
-  title: 'المساعدة والدعم الفني | منصة مستر عمار رزق للأحياء',
+  title: 'المساعدة والدعم الفني | منصة الأستاذ عمار رزق للعلوم والعلوم المتكاملة',
 };
 
 export default function HelpPage() {
@@ -48,15 +49,7 @@ export default function HelpPage() {
           </div>
 
           <div className="pt-2">
-            <a
-              href="https://wa.me/201000000000"
-              target="_blank"
-              rel="noreferrer"
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition active:scale-95"
-            >
-              <MessageSquare className="h-4 w-4" />
-              <span>تواصل مباشر مع الدعم الفني عبر واتساب</span>
-            </a>
+            <SupportWhatsappButton />
           </div>
         </div>
       </main>

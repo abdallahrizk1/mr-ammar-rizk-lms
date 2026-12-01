@@ -22,11 +22,12 @@ export function ExamResultModal({
   onRetake,
   onViewAnswers,
 }: ExamResultModalProps) {
+  const passThreshold = result.passingScorePercent ?? 50;
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-2.5 sm:p-4 overflow-y-auto" dir="rtl">
       <div className="flex flex-col w-full max-w-md max-h-[92dvh] rounded-2xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 shadow-2xl overflow-hidden my-auto">
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 text-center space-y-3">
-          {/* Celebration / Result Icon */}
           <div className="mx-auto flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-bio-teal to-[#0d3435] text-white shadow-lg">
             <Award className="h-6 w-6 sm:h-7 sm:w-7 text-emerald-300" />
           </div>
@@ -40,13 +41,15 @@ export function ExamResultModal({
             </p>
           </div>
 
-          {/* Score & Percentage */}
           <div className="rounded-2xl bg-slate-50 dark:bg-[#071719] border border-slate-200/80 dark:border-teal-500/20 p-3 sm:p-3.5">
             <div className="text-2xl sm:text-3xl font-black text-bio-teal dark:text-emerald-400">
-              {result.score} / {result.totalQuestions}
+              {result.correctCount} / {result.totalQuestions}
             </div>
             <div className="text-xs font-bold text-slate-500 dark:text-teal-300 mt-1">
               النسبة المئوية: <span className="text-emerald-600 dark:text-emerald-400 font-black">{result.percentage}%</span>
+              {result.score !== result.correctCount && (
+                <span className="mr-1.5 text-[11px] text-slate-400">({result.score} درجة)</span>
+              )}
             </div>
 
             <div className="mt-2.5 flex items-center justify-around border-t border-slate-200/60 dark:border-teal-500/15 pt-2 text-xs">
@@ -61,29 +64,34 @@ export function ExamResultModal({
             </div>
           </div>
 
-          {/* Unlock Status Message */}
           {result.isPassed ? (
             <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/60 p-2.5 text-[11px] sm:text-xs font-bold text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 leading-relaxed text-right">
-              🎉 مبروك! حققت نسبة أعلى من 50%، تم فتح المحاضرة التالية وفيديوهات ونماذج الحل التفسيرية لك الآن!
+              🎉 مبروك! حققت نسبة الاجتياز المطلوبة ({passThreshold}%)، وتم فتح المحاضرة التالية وفيديوهات ونماذج الحل التفسيرية لك الآن!
             </div>
           ) : (
             <div className="rounded-xl bg-amber-50 dark:bg-amber-950/60 p-2.5 text-[11px] sm:text-xs font-bold text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 leading-relaxed text-right">
-              ⚠️ نتيجتك أقل من 50% المطلوبة لفتح المحاضرة التالية. يمكنك مراجعة الأسئلة وإعادة المحاولة.
+              ⚠️ نتيجتك أقل من نسبة الاجتياز المطلوبة ({passThreshold}%) لفتح المحاضرة التالية. يمكنك مراجعة الشرح وإعادة المحاولة.
             </div>
           )}
 
-          {/* Mistakes Bank Sync Message */}
           {wrongCount > 0 && (
             <div className="flex items-start gap-2 rounded-xl bg-bio-teal/5 dark:bg-emerald-950/20 p-2.5 text-[11px] sm:text-xs text-slate-700 dark:text-teal-200/90 text-right border border-bio-teal/20">
               <AlertCircle className="h-4 w-4 text-bio-teal dark:text-emerald-400 shrink-0 mt-0.5" />
               <span>
-                تمت إضافة {wrongCount} سؤال إلى تاب <strong>&quot;غلطاتي&quot;</strong> في حسابك لتتدرب عليها حتى تتقنها تماماً.
+                {result.isPassed ? (
+                  <>
+                    تمت إضافة {wrongCount} سؤال إلى تاب <strong>&quot;غلطاتي&quot;</strong> في حسابك لتتدرب عليها حتى تتقنها تماماً.
+                  </>
+                ) : (
+                  <>
+                    تم تسجيل {wrongCount} سؤال غير متقن؛ ستُفتح لك داخل تاب <strong>&quot;غلطاتي&quot;</strong> للتدريب فور اجتيازك للامتحان بنجاح.
+                  </>
+                )}
               </span>
             </div>
           )}
         </div>
 
-        {/* Pinned Action Buttons Footer */}
         <div className="shrink-0 p-3 sm:p-4 border-t border-slate-100 dark:border-teal-500/15 bg-slate-50/80 dark:bg-[#071719]/80 flex flex-col sm:flex-row items-center gap-2">
           <Link
             href={`/courses/${courseId}`}

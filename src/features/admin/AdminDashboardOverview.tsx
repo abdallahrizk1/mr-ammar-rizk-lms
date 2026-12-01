@@ -8,8 +8,6 @@ import {
   MessageSquare,
   BookOpen,
   ArrowUpRight,
-  TrendingUp,
-  AlertCircle,
   FileCheck2,
   RefreshCw,
 } from 'lucide-react';
@@ -63,24 +61,19 @@ export function AdminDashboardOverview() {
   });
 
   useEffect(() => {
-    try {
-      const supabase = createClient();
-      const channel = supabase.channel('platform_presence');
-      channel
-        .on('presence', { event: 'sync' }, () => {
-          const state = channel.presenceState();
-          setOnlineCount(Math.max(1, Object.keys(state).length));
-        })
-        .subscribe();
-      return () => {
-        supabase.removeChannel(channel);
-      };
-    } catch {}
+    if (typeof window === 'undefined') return;
+    const cached = (window as unknown as { __lmsOnlineCount?: number }).__lmsOnlineCount;
+    if (typeof cached === 'number' && cached > 0) setOnlineCount(cached);
+    const onSync = (e: Event) => {
+      const next = (e as CustomEvent<number>).detail;
+      if (typeof next === 'number' && next > 0) setOnlineCount(next);
+    };
+    window.addEventListener('lms:presence-count', onSync);
+    return () => window.removeEventListener('lms:presence-count', onSync);
   }, []);
 
   return (
     <div className="space-y-6" dir="rtl">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
@@ -108,9 +101,7 @@ export function AdminDashboardOverview() {
         </button>
       </div>
 
-      {/* 4 Metric Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        {/* Total Students */}
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20]">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 dark:text-teal-200/70">إجمالي الطلاب المسجلين</span>
@@ -130,7 +121,6 @@ export function AdminDashboardOverview() {
           </Link>
         </div>
 
-        {/* Pending Receipts */}
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 sm:p-5 shadow-sm dark:border-amber-500/25 dark:bg-[#091D20]">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-amber-700 dark:text-amber-300">إيصالات بانتظار المراجعة</span>
@@ -150,7 +140,6 @@ export function AdminDashboardOverview() {
           </Link>
         </div>
 
-        {/* Unanswered Forum */}
         <div className="rounded-2xl border border-rose-500/30 bg-rose-500/5 p-4 sm:p-5 shadow-sm dark:border-rose-500/25 dark:bg-[#091D20]">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-rose-700 dark:text-rose-300">أسئلة منتدى غير مجابة</span>
@@ -170,7 +159,6 @@ export function AdminDashboardOverview() {
           </Link>
         </div>
 
-        {/* Total Courses */}
         <div className="rounded-2xl border border-slate-200/80 bg-white p-4 sm:p-5 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20]">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold text-slate-500 dark:text-teal-200/70">الكورسات المتاحة</span>
@@ -191,7 +179,6 @@ export function AdminDashboardOverview() {
         </div>
       </div>
 
-      {/* Quick Launchpad Grid */}
       <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20]">
         <h2 className="text-sm font-bold text-slate-900 dark:text-white mb-3">
           ⚡ وصول سريع لأهم الأدوات

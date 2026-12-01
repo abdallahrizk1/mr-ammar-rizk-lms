@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { Flame, TrendingUp, Sparkles, BookOpen } from 'lucide-react';
+import { TrendingUp, Sparkles, BookOpen } from 'lucide-react';
 
 export interface VideoProgressRecord {
   lesson_id: string;
@@ -27,51 +27,64 @@ interface WeeklyActivityChartProps {
 
 const ARABIC_DAYS = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
+function toLocalDateKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function WeeklyActivityChart({ videoProgress = [], examAttempts = [] }: WeeklyActivityChartProps) {
   const [activeDayIdx, setActiveDayIdx] = useState<number | null>(null);
 
   const { days, currentWeekVals, prevWeekVals, totalMinutes, totalExams } = useMemo(() => {
     const today = new Date();
     const daysArr: { label: string; dateStr: string; key: string }[] = [];
+    const prevDaysArr: string[] = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date(today);
       d.setDate(today.getDate() - i);
-      const key = d.toISOString().slice(0, 10);
       daysArr.push({
         label: i === 0 ? 'اليوم' : ARABIC_DAYS[d.getDay()],
         dateStr: `${d.getDate()}/${d.getMonth() + 1}`,
-        key,
+        key: toLocalDateKey(d),
       });
+
+      const prevD = new Date(today);
+      prevD.setDate(today.getDate() - (i + 7));
+      prevDaysArr.push(toLocalDateKey(prevD));
     }
 
     const currMins: Record<string, number> = {};
     const currExams: Record<string, number> = {};
-    let sumMins = 0;
-    let sumExams = 0;
 
     videoProgress.forEach((vp) => {
       if (!vp.completed_at) return;
-      const k = vp.completed_at.slice(0, 10);
+      const dt = new Date(vp.completed_at);
+      const k = Number.isNaN(dt.getTime()) ? vp.completed_at.slice(0, 10) : toLocalDateKey(dt);
       const mins = Math.round((vp.watched_duration_seconds || 0) / 60);
       currMins[k] = (currMins[k] || 0) + mins;
-      sumMins += mins;
     });
 
     examAttempts.forEach((ea) => {
       if (!ea.submitted_at) return;
-      const k = ea.submitted_at.slice(0, 10);
+      const dt = new Date(ea.submitted_at);
+      const k = Number.isNaN(dt.getTime()) ? ea.submitted_at.slice(0, 10) : toLocalDateKey(dt);
       currExams[k] = (currExams[k] || 0) + 1;
-      sumExams += 1;
     });
 
+    let sumMins = 0;
+    let sumExams = 0;
     const currScores = daysArr.map((d) => {
       const mins = currMins[d.key] || 0;
       const ex = currExams[d.key] || 0;
+      sumMins += mins;
+      sumExams += ex;
       return { mins, exams: ex, score: Math.min(100, mins + ex * 25) };
     });
 
-    // Baseline mock curve for previous week comparison (deterministic based on day index)
-    const prevScores = [15, 30, 20, 45, 10, 35, 25];
+    const prevScores = prevDaysArr.map((prevKey) => {
+      const mins = currMins[prevKey] || 0;
+      const ex = currExams[prevKey] || 0;
+      return Math.min(100, mins + ex * 25);
+    });
 
     return {
       days: daysArr,
@@ -82,7 +95,6 @@ export function WeeklyActivityChart({ videoProgress = [], examAttempts = [] }: W
     };
   }, [videoProgress, examAttempts]);
 
-  // SVG Coordinates calculation (Width 660, Height 210)
   const points = useMemo(() => {
     return days.map((day, idx) => {
       const x = 60 + idx * 90;
@@ -94,7 +106,6 @@ export function WeeklyActivityChart({ videoProgress = [], examAttempts = [] }: W
     });
   }, [days, currentWeekVals, prevWeekVals]);
 
-  // Smooth SVG Path generator (Bezier curve)
   const buildSmoothPath = (pts: { x: number; y: number }[]) => {
     if (pts.length === 0) return '';
     let d = `M ${pts[0].x} ${pts[0].y}`;
@@ -110,7 +121,6 @@ export function WeeklyActivityChart({ videoProgress = [], examAttempts = [] }: W
   const currentPath = buildSmoothPath(points.map((p) => ({ x: p.x, y: p.currY })));
   const prevPath = buildSmoothPath(points.map((p) => ({ x: p.x, y: p.prevY })));
   const areaPath = `${currentPath} L ${points[points.length - 1].x} 175 L ${points[0].x} 175 Z`;
-
   const activePoint = activeDayIdx !== null ? points[activeDayIdx] : null;
 
   return (
@@ -145,7 +155,6 @@ export function WeeklyActivityChart({ videoProgress = [], examAttempts = [] }: W
           </div>
         </div>
 
-        {/* SVG Chart Container */}
         <div className="relative w-full overflow-x-auto no-scrollbar pt-1 pb-1">
           <div className="min-w-[460px] sm:min-w-0 h-36 sm:h-40">
             <svg viewBox="0 0 660 210" className="w-full h-full select-none">
@@ -156,7 +165,6 @@ export function WeeklyActivityChart({ videoProgress = [], examAttempts = [] }: W
                 </linearGradient>
               </defs>
 
-              {/* Horizontal Grid lines */}
               {[0, 25, 50, 75, 100].map((val, idx) => {
                 const y = 175 - (val / 100) * 135;
                 return (
@@ -167,7 +175,6 @@ export function WeeklyActivityChart({ videoProgress = [], examAttempts = [] }: W
                 );
               })}
 
-              {/* Day Labels at bottom */}
               {points.map((p, idx) => (
                 <g key={idx} className="cursor-pointer" onClick={() => setActiveDayIdx(idx)} onMouseEnter={() => setActiveDayIdx(idx)}>
                   <text x={p.x} y="196" textAnchor="middle" className={`text-[10px] font-bold transition-colors ${activeDayIdx === idx ? 'fill-emerald-600 dark:fill-emerald-400' : 'fill-slate-600 dark:fill-teal-200/70'}`}>
@@ -179,30 +186,20 @@ export function WeeklyActivityChart({ videoProgress = [], examAttempts = [] }: W
                 </g>
               ))}
 
-              {/* Previous week dashed curve */}
               <path d={prevPath} fill="none" stroke="#94A3B8" strokeWidth="1.5" strokeDasharray="4,4" className="opacity-60 dark:opacity-40" />
-
-              {/* Current week gradient fill */}
               <path d={areaPath} fill="url(#activityGrad)" />
-
-              {/* Current week smooth curve */}
               <path d={currentPath} fill="none" stroke="#10B981" strokeWidth="2.5" strokeLinecap="round" />
 
-              {/* Data points & hover triggers */}
               {points.map((p, idx) => (
                 <g key={idx} className="cursor-pointer" onMouseEnter={() => setActiveDayIdx(idx)} onClick={() => setActiveDayIdx(idx)}>
                   <circle cx={p.x} cy={p.currY} r={activeDayIdx === idx ? 6 : 4} className="fill-emerald-500 transition-all duration-150 stroke-white dark:stroke-[#091D20]" strokeWidth="2" />
-                  {activeDayIdx === idx && (
-                    <circle cx={p.x} cy={p.currY} r="9" className="fill-emerald-500/30 animate-ping" />
-                  )}
-                  {/* Invisible wide hover area for smooth UX */}
+                  {activeDayIdx === idx && <circle cx={p.x} cy={p.currY} r="9" className="fill-emerald-500/30 animate-ping" />}
                   <rect x={p.x - 30} y="30" width="60" height="150" fill="transparent" />
                 </g>
               ))}
             </svg>
           </div>
 
-          {/* Interactive Tooltip Overlay */}
           {activePoint && (
             <div className="mt-1.5 flex items-center justify-between gap-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 p-2 text-xs font-semibold text-emerald-900 dark:text-emerald-200 animate-in fade-in duration-100">
               <div className="flex items-center gap-1.5">

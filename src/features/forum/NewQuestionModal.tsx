@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { X, Send, ImagePlus, AlertCircle, FileCheck, Loader2 } from 'lucide-react';
 import { compressImageToWebp } from '@/lib/utils/image-compression';
-import { getUploadPresignedUrlAction } from '@/app/actions/upload-actions';
+import { uploadValidatedWebpAction } from '@/app/actions/upload-actions';
 
 interface NewQuestionModalProps {
   remainingQuestionsToday: number;
@@ -57,28 +57,16 @@ export function NewQuestionModal({
 
     if (imageFile) {
       try {
-        const presign = await getUploadPresignedUrlAction({
-          fileName: imageFile.name,
-          contentType: imageFile.type || 'image/webp',
-          folder: 'forum',
-        });
+        const formData = new FormData();
+        formData.append('folder', 'forum');
+        formData.append('file', imageFile);
+        const uploadRes = await uploadValidatedWebpAction(formData);
 
-        if (presign.success && presign.uploadUrl) {
-          const uploadRes = await fetch(presign.uploadUrl, {
-            method: 'PUT',
-            body: imageFile,
-            headers: { 'Content-Type': imageFile.type || 'image/webp' },
-          });
-
-          if (!uploadRes.ok) {
-            setErrorMsg('فشل رفع الصورة إلى خادم التخزين، يرجى المحاولة مرة أخرى');
-            setIsSubmitting(false);
-            return;
-          }
-          finalImageUrl = presign.publicUrl || presign.fileKey;
+        if (uploadRes.success && (uploadRes.publicUrl || uploadRes.fileKey)) {
+          finalImageUrl = uploadRes.publicUrl || uploadRes.fileKey;
         } else {
           setErrorMsg(
-            presign.error ||
+            uploadRes.error ||
               'تعذر إرفاق الصورة: خدمة التخزين السحابي غير مهيأة بالسيرفر. يمكنك إرسال السؤال بدون صورة أو تزويد مفاتيح R2.'
           );
           setIsSubmitting(false);
@@ -108,7 +96,6 @@ export function NewQuestionModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-3 sm:p-4" dir="rtl">
       <div className="flex flex-col max-h-[90vh] w-full max-w-lg rounded-2xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 shadow-2xl overflow-hidden">
-        {/* Header */}
         <div className="flex items-center justify-between p-3.5 sm:p-4 border-b border-slate-100 dark:border-teal-500/20 bg-bio-teal/5">
           <div>
             <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-emerald-300">
@@ -127,7 +114,6 @@ export function NewQuestionModal({
           </button>
         </div>
 
-        {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-4 sm:p-5 overflow-y-auto space-y-3.5">
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -177,7 +163,6 @@ export function NewQuestionModal({
             </div>
           )}
 
-          {/* Footer actions */}
           <div className="pt-2 flex items-center justify-between border-t border-slate-100 dark:border-teal-500/15">
             <button
               type="button"

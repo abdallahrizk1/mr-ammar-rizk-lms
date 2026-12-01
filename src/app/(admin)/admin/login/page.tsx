@@ -4,7 +4,7 @@ import { AdminLoginForm } from '@/features/admin/AdminLoginForm';
 
 export const metadata: Metadata = {
   title: 'تسجيل دخول الكادر التعليمي | منصة مستر عمار رزق',
-  description: 'بوابة تسجيل دخول المدرس والمساعدين لإدارة منصة الأحياء التعليمية',
+  description: 'بوابة تسجيل دخول المدرس والمساعدين لإدارة منصة العلوم والعلوم المتكاملة التعليمية',
 };
 
 export default function AdminLoginPage() {

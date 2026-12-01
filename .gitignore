@@ -36,3 +36,7 @@ tsconfig.tsbuildinfo
 next-env.d.ts
 
 *.zip
+scripts/
+.agents/
+skills-lock.json
+*.bak

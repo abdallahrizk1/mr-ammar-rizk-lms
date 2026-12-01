@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PGlite } from 'file:///C:/Users/pc/.gemini/antigravity/brain/80458963-0965-4bcb-8263-bcb1badb7ed8/scratch/pgtest/node_modules/@electric-sql/pglite/dist/index.js';
+import { PGlite } from './pglite-safe.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

@@ -2,6 +2,7 @@ import type { CourseItem, CourseModule } from '@/lib/data/courses-types';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { mapTreeDataToModules } from '@/features/courses/course-tree-mapper';
+import { formatGradeLevel } from '@/lib/utils/grades';
 import {
   buildActiveEnrollmentMap,
   buildCourseModuleMap,
@@ -17,6 +18,7 @@ export interface CourseDetailPayload {
   isAuthenticated: boolean;
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function loadGuestCourseDetail(supabase: any, courseId: string, c: any): Promise<CourseDetailPayload> {
   const { data: mapRows } = await supabase
     .from('course_modules_map')
@@ -25,6 +27,7 @@ async function loadGuestCourseDetail(supabase: any, courseId: string, c: any): P
     .order('sort_order', { ascending: true });
 
   const moduleIds = (mapRows || []).map((r: { module_id: string }) => r.module_id);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let rawTree: any[] = [];
   if (moduleIds.length > 0) {
     const [modsRes, lessonsRes] = await Promise.all([
@@ -64,7 +67,7 @@ async function loadGuestCourseDetail(supabase: any, courseId: string, c: any): P
       title: c.title,
       tagline: c.description || 'شرح المنهج بأعلى معايير الفهم العميق',
       description: c.description || '',
-      grade: `الصف ${c.grade_level} الثانوي`,
+      grade: formatGradeLevel(c.grade_level),
       price: c.price,
       priceFormatted: c.price === 0 ? 'مجاني' : `${c.price} ج.م`,
       isComprehensive: !!c.is_bundle,
@@ -160,7 +163,7 @@ export async function loadCourseDetailTree(courseId: string): Promise<CourseDeta
       title: c.title,
       tagline: c.description || 'شرح المنهج بأعلى معايير الفهم العميق',
       description: c.description || '',
-      grade: `الصف ${c.grade_level} الثانوي`,
+      grade: formatGradeLevel(c.grade_level),
       price: c.price,
       priceFormatted: c.price === 0 ? 'مجاني' : `${c.price} ج.م`,
       isComprehensive: !!c.is_bundle,

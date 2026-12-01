@@ -3,20 +3,20 @@
 import React, { useState, useEffect, useRef, use, useMemo } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { ChevronRight, Layers, ArrowRight, BookOpen } from 'lucide-react';
+import { ChevronRight, ArrowRight, BookOpen } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CourseHeader } from '@/features/courses/CourseHeader';
-import { LectureItem } from '@/features/courses/LectureItem';
+import { CourseModulesList } from '@/features/courses/CourseModulesList';
 import { QuizPreCardModal } from '@/features/courses/QuizPreCardModal';
 import { PdfViewerModal } from '@/features/courses/PdfViewerModal';
 import { InAppNotificationBanner, InAppNotification } from '@/components/ui/InAppNotificationBanner';
 import { LectureMaterials } from '@/lib/data/courses-types';
 import { useCourseTreeData } from '@/features/courses/useCourseTreeData';
+import { UUID_REGEX, finalizeAuthorizedMediaUrl, resolveCoursePdfUrl } from '@/features/courses/course-media-resolver';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { recordWatchHistory, getStoredExamSubmissions } from '@/lib/utils/student-storage';
-
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { openPdfExternally, downloadPdfFile } from '@/lib/utils/pdf-actions';
 
 const CrossPlatformHlsPlayer = dynamic(
   () => import('@/features/video-player/CrossPlatformHlsPlayer').then((m) => m.CrossPlatformHlsPlayer),
@@ -36,12 +36,13 @@ interface PageProps {
 }
 
 export default function CourseDetailPage({ params }: PageProps) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const resolvedParams = params && typeof (params as any)?.then === 'function' ? use(params as any) : (params as any) || {};
   const courseId = resolvedParams.courseId;
   const queryClient = useQueryClient();
 
   const [activeVideo, setActiveVideo] = useState<{ hlsUrl: string; rawSource: string; title: string; lessonId: string } | null>(null);
-  const [activePdf, setActivePdf] = useState<{ title: string; pagesCount: number } | null>(null);
+  const [activePdf, setActivePdf] = useState<{ title: string; pagesCount: number; fileUrl?: string } | null>(null);
   const [activeQuizLecture, setActiveQuizLecture] = useState<LectureMaterials | null>(null);
   const [notification, setNotification] = useState<InAppNotification | null>(null);
   const hasAutoRestoredRef = useRef<boolean>(false);
@@ -58,6 +59,7 @@ export default function CourseDetailPage({ params }: PageProps) {
   const modules = useMemo(() => {
     if (!data?.rawModules) return [];
     const submissions = getStoredExamSubmissions();
+    let prevGlobalLecture: LectureMaterials | undefined;
     return data.rawModules.map((mod) => {
       const dynamicLectures: LectureMaterials[] = [];
       for (let i = 0; i < mod.lectures.length; i++) {
@@ -66,28 +68,47 @@ export default function CourseDetailPage({ params }: PageProps) {
         const subHw = orig.homework.id ? submissions[orig.homework.id] : undefined;
         const isQuizPassed = orig.quiz.isPassed || !!subQ?.isPassed;
         const isHwSubmitted = orig.homework.isSubmitted || !!subHw;
-        const prev = dynamicLectures[i - 1];
+        const isHwPassed = Boolean(orig.homework.isPassed || subHw?.isPassed);
+        const prev = prevGlobalLecture;
         const prevQuizDone = prev ? (!prev.quiz.id || prev.quiz.isPassed) : false;
-        const prevHwDone = prev ? (!prev.homework.id || prev.homework.isSubmitted) : false;
-        const isUnlocked = data?.isAuthenticated ? (orig.isUnlocked || (hasCourseAccess && prevQuizDone && prevHwDone && !!prev?.isUnlocked)) : false;
-        dynamicLectures.push({
+        const prevHwDone = prev ? (!prev.homework.id || (prev.homework.isSubmitted && Boolean(prev.homework.isPassed))) : false;
+        const isUnlocked = data?.isAuthenticated
+          ? orig.isUnlocked || (hasCourseAccess && prevQuizDone && prevHwDone && !!prev?.isUnlocked)
+          : false;
+        const nextLecture: LectureMaterials = {
           ...orig,
           isUnlocked,
           quiz: { ...orig.quiz, isPassed: isQuizPassed },
-          homework: { ...orig.homework, isSubmitted: isHwSubmitted },
-        });
+          homework: { ...orig.homework, isSubmitted: isHwSubmitted, isPassed: isHwPassed },
+        };
+        dynamicLectures.push(nextLecture);
+        prevGlobalLecture = nextLecture;
       }
       return { ...mod, lectures: dynamicLectures };
     });
   }, [data?.isAuthenticated, data?.rawModules, hasCourseAccess]);
 
+  const handleOpenPdf = async (title: string, pagesCount: number, itemOrUrl?: string, mode: 'view' | 'external' | 'download' = 'view') => {
+    const res = await resolveCoursePdfUrl(itemOrUrl, showToast);
+    if (!res.ok) return;
+    if (mode === 'external') { openPdfExternally(title, pagesCount, res.fileUrl); showToast(`تم فتح "${title}" في نافذة خارجية مستقلة 📄`); return; }
+    if (mode === 'download') { downloadPdfFile(title, pagesCount, res.fileUrl); showToast(`تم بدء تحميل "${title}" إلى جهازك بنجاح ✅`); return; }
+    setActivePdf({ title, pagesCount, fileUrl: res.fileUrl });
+  };
+
   const resolveAuthorizedHlsUrl = async (rawUrl: string, silent = false): Promise<string | null> => {
-    if (!rawUrl) { if (!silent) showToast('لا يوجد فيديو متاح لهذا العنصر حالياً', undefined, 'info'); return null; }
+    if (!rawUrl) {
+      if (!silent) showToast('لا يوجد فيديو متاح لهذا العنصر حالياً', undefined, 'info');
+      return null;
+    }
     if (UUID_REGEX.test(rawUrl) || (!rawUrl.includes('/') && rawUrl.length > 20)) {
       try {
         const supabase = createClient();
         const { session } = await verifyClientSession({ supabase });
-        if (!session?.user) { if (!silent) showToast('انتهت جلستك، يرجى تسجيل الدخول أولاً', undefined, 'warning'); return null; }
+        if (!session?.user) {
+          if (!silent) showToast('انتهت جلستك، يرجى تسجيل الدخول أولاً', undefined, 'warning');
+          return null;
+        }
         const { data: itemData, error: itemError } = await supabase.rpc('get_authorized_lesson_item_content', { p_item_id: rawUrl });
         if (itemError || !itemData?.r2_path_or_url) {
           if (itemError) await handleProtectedRpcAuthFailure(itemError, supabase);
@@ -99,7 +120,7 @@ export default function CourseDetailPage({ params }: PageProps) {
           }
           return null;
         }
-        return itemData.r2_path_or_url;
+        return await finalizeAuthorizedMediaUrl(rawUrl, itemData.r2_path_or_url);
       } catch {
         if (!silent) showToast('تعذر الاتصال بخادم الفيديو، حاول مرة أخرى', undefined, 'warning');
         return null;
@@ -119,7 +140,7 @@ export default function CourseDetailPage({ params }: PageProps) {
       if (resolvedUrl) showToast('رابط الفيديو غير متاح حالياً', undefined, 'info');
       return;
     }
-    recordWatchHistory({ id: `watch-${lessonId}-${Date.now()}`, videoTitle: title, courseTitle: course?.title || 'كورس الأحياء', watchDuration: 'مشاهدة مستمرة', watchDate: 'اليوم' });
+    recordWatchHistory({ id: `watch-${lessonId}-${Date.now()}`, videoTitle: title, courseTitle: course?.title || 'كورس العلوم والعلوم المتكاملة', watchDuration: 'مشاهدة مستمرة', watchDate: 'اليوم' });
     setActiveVideo({ hlsUrl: resolvedUrl, rawSource: hlsUrl, title, lessonId });
     try {
       const u = new URL(window.location.href);
@@ -150,10 +171,9 @@ export default function CourseDetailPage({ params }: PageProps) {
       const { error } = await supabase.rpc('record_lesson_watch_completion', { p_lesson_id: completedLessonId, p_course_id: course.id, p_watched_seconds: Math.max(1, Math.round(watchedSeconds)) });
       if (error) await handleProtectedRpcAuthFailure(error, supabase);
       if (!error) {
-        queryClient.invalidateQueries({ queryKey: ['student-dashboard-data'] });
-        queryClient.invalidateQueries({ queryKey: ['student-account-data'] });
-        queryClient.invalidateQueries({ queryKey: ['student-courses-list'] });
-        queryClient.invalidateQueries({ queryKey: ['course-detail-tree', courseId] });
+        for (const key of [['student-dashboard-data'], ['student-account-data'], ['student-courses-list'], ['course-detail-tree', courseId]]) {
+          queryClient.invalidateQueries({ queryKey: key });
+        }
       }
     } catch {}
   };
@@ -168,7 +188,7 @@ export default function CourseDetailPage({ params }: PageProps) {
         for (const lec of mod.lectures) {
           if (lec.id === targetId && lec.isUnlocked) { handlePlayVideo(lec.video.hlsUrl, lec.video.title, lec.id); return; }
           if (hasCourseAccess && lec.isUnlocked && `${lec.id}-sol-q` === targetId && lec.quiz.isPassed) { handlePlayVideo(lec.solution.quizVideoUrl, lec.solution.quizVideoTitle, `${lec.id}-sol-q`); return; }
-          if (hasCourseAccess && lec.isUnlocked && `${lec.id}-sol-hw` === targetId && lec.homework.isSubmitted) { handlePlayVideo(lec.solution.homeworkVideoUrl, lec.solution.homeworkVideoTitle, `${lec.id}-sol-hw`); return; }
+          if (hasCourseAccess && lec.isUnlocked && `${lec.id}-sol-hw` === targetId && lec.homework.isPassed) { handlePlayVideo(lec.solution.homeworkVideoUrl, lec.solution.homeworkVideoTitle, `${lec.id}-sol-hw`); return; }
         }
       }
     } catch {}
@@ -195,36 +215,23 @@ export default function CourseDetailPage({ params }: PageProps) {
             </div>
           </div>
           <div className="mx-auto w-full max-w-5xl">
-            <CrossPlatformHlsPlayer lessonId={activeVideo.lessonId} courseId={course.id} manifestUrl={activeVideo.hlsUrl} title={activeVideo.title} showWatermark={false} onRefreshManifest={() => resolveAuthorizedHlsUrl(activeVideo.rawSource, true)} onLessonComplete={handleLessonComplete} />
+            <CrossPlatformHlsPlayer lessonId={activeVideo.lessonId} itemId={activeVideo.rawSource} courseId={course.id} manifestUrl={activeVideo.hlsUrl} title={activeVideo.title} showWatermark={false} onRefreshManifest={() => resolveAuthorizedHlsUrl(activeVideo.rawSource, true)} onLessonComplete={handleLessonComplete} />
           </div>
         </div>
       ) : (
         <CourseHeader course={course} isAuthenticated={data?.isAuthenticated} />
       )}
-      {modules.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-500 dark:border-teal-500/20 dark:bg-[#091D20]">
-          <BookOpen className="h-10 w-10 mx-auto mb-2 text-bio-teal/40 dark:text-emerald-400/40" />
-          <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">سيتم نشر الأبواب والمحاضرات قريباً 🧬</h3>
-          <p className="text-xs text-slate-400 mt-1">يقوم مستر عمار بإعداد هذا الكورس بأعلى المعايير</p>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {modules.map((mod) => (
-            <div key={mod.id} className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20] space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-teal-500/15">
-                <div className="flex items-center gap-2"><div className="flex h-8 w-8 items-center justify-center rounded-xl bg-bio-teal/10 dark:bg-emerald-500/10 text-bio-teal dark:text-emerald-400"><Layers className="h-4 w-4" /></div><h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-emerald-300">{mod.title}</h2></div>
-                <span className="text-[11px] font-bold text-slate-400">{mod.lectures.length} محاضرات</span>
-              </div>
-              <div className="space-y-3">
-                {mod.lectures.map((lecture) => (
-                  <LectureItem key={lecture.id} courseId={course.id} lecture={lecture} onPlayVideo={handlePlayVideo} onOpenPdf={(title, pagesCount) => setActivePdf({ title, pagesCount })} onOpenQuizModal={(lec) => setActiveQuizLecture(lec)} onNotify={(msg) => showToast(msg)} lockedLabel={!data?.isAuthenticated ? (course.isFree ? 'سجل الدخول للمشاهدة' : 'يتطلب تسجيل الدخول') : !lecture.isUnlocked && !hasCourseAccess ? 'مقفولة (تتطلب الاشتراك)' : undefined} />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-      {activePdf && <PdfViewerModal title={activePdf.title} pagesCount={activePdf.pagesCount} onClose={() => setActivePdf(null)} onNotify={(msg) => showToast(msg)} />}
+      <CourseModulesList
+        course={course}
+        modules={modules}
+        isAuthenticated={data?.isAuthenticated}
+        hasCourseAccess={hasCourseAccess}
+        onPlayVideo={handlePlayVideo}
+        onOpenPdf={handleOpenPdf}
+        onOpenQuizModal={(lec) => setActiveQuizLecture(lec)}
+        onNotify={(msg) => showToast(msg)}
+      />
+      {activePdf && <PdfViewerModal title={activePdf.title} pagesCount={activePdf.pagesCount} fileUrl={activePdf.fileUrl} onClose={() => setActivePdf(null)} onNotify={(msg) => showToast(msg)} />}
       {activeQuizLecture && <QuizPreCardModal courseId={course.id} lecture={activeQuizLecture} onClose={() => setActiveQuizLecture(null)} />}
       <InAppNotificationBanner notification={notification} onDismiss={() => setNotification(null)} />
     </div>

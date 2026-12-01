@@ -8,7 +8,7 @@ import { openPdfExternally, downloadPdfFile } from '@/lib/utils/pdf-actions';
 interface LectureSolutionsBlockProps {
   lecture: LectureMaterials;
   onPlayVideo: (hlsUrl: string, title: string, lessonId: string) => void;
-  onOpenPdf: (title: string, pagesCount: number) => void;
+  onOpenPdf: (title: string, pagesCount: number, itemOrUrl?: string, mode?: 'view' | 'external' | 'download') => void;
   onNotify?: (message: string) => void;
 }
 
@@ -19,14 +19,22 @@ export function LectureSolutionsBlock({
   onNotify,
 }: LectureSolutionsBlockProps) {
   const quizUnlocked = lecture.quiz.isPassed;
-  const homeworkUnlocked = lecture.homework.isSubmitted;
+  const homeworkUnlocked = Boolean(lecture.homework.isSubmitted && lecture.homework.isPassed);
 
-  const handleExternal = (title: string, pages: number) => {
+  const handleExternal = (title: string, pages: number, itemOrUrl?: string) => {
+    if (itemOrUrl) {
+      onOpenPdf(title, pages, itemOrUrl, 'external');
+      return;
+    }
     openPdfExternally(title, pages);
     if (onNotify) onNotify(`تم فتح "${title}" في نافذة خارجية مستقلة 📄`);
   };
 
-  const handleDownload = (title: string, pages: number) => {
+  const handleDownload = (title: string, pages: number, itemOrUrl?: string) => {
+    if (itemOrUrl) {
+      onOpenPdf(title, pages, itemOrUrl, 'download');
+      return;
+    }
     downloadPdfFile(title, pages);
     if (onNotify) onNotify(`جاري تحميل "${title}" إلى جهازك بنجاح ✅`);
   };
@@ -45,7 +53,7 @@ export function LectureSolutionsBlock({
           ) : (
             <Lock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
           )}
-          <span>نموذج إجابة الكويز: {quizUnlocked ? 'متاح للمراجعة والتحميل' : 'يفتح فور تسليم الكويز'}</span>
+          <span>نموذج إجابة الكويز: {quizUnlocked ? 'متاح للمراجعة والتحميل' : 'يفتح فور تسليم واجتياز الكويز'}</span>
         </span>
         {quizUnlocked ? (
           <div className="flex flex-wrap items-center gap-1.5">
@@ -59,7 +67,7 @@ export function LectureSolutionsBlock({
             </button>
             <button
               type="button"
-              onClick={() => onOpenPdf(lecture.solution.quizPdfTitle, 6)}
+              onClick={() => onOpenPdf(lecture.solution.quizPdfTitle, 6, lecture.solution.quizPdfUrl, 'view')}
               className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition"
             >
               <FileText className="h-3 w-3" />
@@ -67,7 +75,7 @@ export function LectureSolutionsBlock({
             </button>
             <button
               type="button"
-              onClick={() => handleExternal(lecture.solution.quizPdfTitle, 6)}
+              onClick={() => handleExternal(lecture.solution.quizPdfTitle, 6, lecture.solution.quizPdfUrl)}
               className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition"
             >
               <ExternalLink className="h-3 w-3" />
@@ -75,7 +83,7 @@ export function LectureSolutionsBlock({
             </button>
             <button
               type="button"
-              onClick={() => handleDownload(lecture.solution.quizPdfTitle, 6)}
+              onClick={() => handleDownload(lecture.solution.quizPdfTitle, 6, lecture.solution.quizPdfUrl)}
               className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition"
             >
               <Download className="h-3 w-3" />
@@ -95,7 +103,7 @@ export function LectureSolutionsBlock({
           ) : (
             <Lock className="h-3.5 w-3.5 text-slate-400 shrink-0" />
           )}
-          <span>نموذج إجابة الواجب: {homeworkUnlocked ? 'متاح للمراجعة والتحميل' : 'يفتح فور تسليم الواجب'}</span>
+          <span>نموذج إجابة الواجب: {homeworkUnlocked ? 'متاح للمراجعة والتحميل' : 'يفتح فور تسليم واجتياز الواجب'}</span>
         </span>
         {homeworkUnlocked ? (
           <div className="flex flex-wrap items-center gap-1.5">
@@ -109,7 +117,7 @@ export function LectureSolutionsBlock({
             </button>
             <button
               type="button"
-              onClick={() => onOpenPdf(lecture.solution.homeworkPdfTitle, 8)}
+              onClick={() => onOpenPdf(lecture.solution.homeworkPdfTitle, 8, lecture.solution.homeworkPdfUrl, 'view')}
               className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition"
             >
               <FileText className="h-3 w-3" />
@@ -117,7 +125,7 @@ export function LectureSolutionsBlock({
             </button>
             <button
               type="button"
-              onClick={() => handleExternal(lecture.solution.homeworkPdfTitle, 8)}
+              onClick={() => handleExternal(lecture.solution.homeworkPdfTitle, 8, lecture.solution.homeworkPdfUrl)}
               className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition"
             >
               <ExternalLink className="h-3 w-3" />
@@ -125,7 +133,7 @@ export function LectureSolutionsBlock({
             </button>
             <button
               type="button"
-              onClick={() => handleDownload(lecture.solution.homeworkPdfTitle, 8)}
+              onClick={() => handleDownload(lecture.solution.homeworkPdfTitle, 8, lecture.solution.homeworkPdfUrl)}
               className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition"
             >
               <Download className="h-3 w-3" />

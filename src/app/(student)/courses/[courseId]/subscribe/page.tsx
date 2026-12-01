@@ -63,6 +63,7 @@ export default function CourseSubscribePage({ params }: PageProps) {
   const [currentStep, setCurrentStep] = useState<PaymentStep>(1);
   const [method, setMethod] = useState<PaymentMethodType>('center_code');
   const [isCenterCodeActivation, setIsCenterCodeActivation] = useState(false);
+  const [isPendingReviewOnly, setIsPendingReviewOnly] = useState(false);
 
   const isFree = !!course?.isFree;
   const isAlreadyEnrolled = !!course?.isEnrolled;
@@ -76,9 +77,10 @@ export default function CourseSubscribePage({ params }: PageProps) {
     setCurrentStep(2);
   };
 
-  const handleActivationComplete = (isCode: boolean) => {
+  const handleActivationComplete = (isCode: boolean, grantInstantAccess = true) => {
     setJustActivated(true);
     setIsCenterCodeActivation(isCode);
+    setIsPendingReviewOnly(!isCode && !grantInstantAccess);
     queryClient.invalidateQueries({ queryKey: ['student-courses-list'] });
     queryClient.invalidateQueries({ queryKey: ['student-dashboard-data'] });
     queryClient.invalidateQueries({ queryKey: ['student-account-data'] });
@@ -184,16 +186,16 @@ export default function CourseSubscribePage({ params }: PageProps) {
               </div>
 
               <div className={method === 'center_code' ? 'block' : 'hidden'}>
-                <CenterCodeMethod onSuccess={() => handleActivationComplete(true)} />
+                <CenterCodeMethod courseId={course.id} onSuccess={() => handleActivationComplete(true, true)} />
               </div>
               <div className={method === 'vodafone_instapay' ? 'block' : 'hidden'}>
-                <VodafoneInstapayMethod courseId={course.id} coursePrice={course.price} onSuccess={() => handleActivationComplete(false)} />
+                <VodafoneInstapayMethod courseId={course.id} coursePrice={course.price} onSuccess={(res) => handleActivationComplete(false, res.grantInstantAccess)} />
               </div>
             </div>
           )}
 
           {((isFree && currentStep === 2) || (!isFree && currentStep === 3)) && (
-            <InstantActivationCelebration course={course} isCenterCode={isCenterCodeActivation} isFree={isFree} />
+            <InstantActivationCelebration course={course} isCenterCode={isCenterCodeActivation} isFree={isFree} isPendingReviewOnly={isPendingReviewOnly} />
           )}
         </>
       )}

@@ -11,8 +11,11 @@ import { NotificationsMenu, ProfileMenu, type NotificationItem } from './NavDrop
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, resetClientSessionCache, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { clearStudentClientCaches } from '@/lib/utils/student-storage';
+import { recordClientLogoutSession } from '@/lib/utils/device-session';
 
 interface TopNavbarProps { isLoggedIn?: boolean; }
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const EMPTY_AUTH = { user: null as any, role: null as string | null, fullName: 'طالب منصة عمار', notifications: [] as NotificationItem[], lastReadTimestamp: null as string | null };
 
 export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
   const router = useRouter();
@@ -23,7 +26,7 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isProfileOpen, setIsProfileOpen] = useState(false);
-  const [unreadOverride, setUnreadOverride] = useState<boolean | null>(null);
+  const [dismissedAtMs, setDismissedAtMs] = useState<number>(0);
   const navRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -31,13 +34,8 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
     const supabase = createClient();
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event: string) => {
       if (event !== 'INITIAL_SESSION') resetClientSessionCache();
-      if (event === 'SIGNED_OUT') {
-        clearStudentClientCaches();
-        queryClient.clear();
-      }
-      if (event !== 'INITIAL_SESSION') {
-        queryClient.invalidateQueries({ queryKey: ['navbar-auth-session'] });
-      }
+      if (event === 'SIGNED_OUT') { setDismissedAtMs(0); clearStudentClientCaches(); queryClient.clear(); }
+      if (event !== 'INITIAL_SESSION') queryClient.invalidateQueries({ queryKey: ['navbar-auth-session'] });
     });
     return () => subscription.unsubscribe();
   }, [queryClient]);
@@ -50,32 +48,33 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
         const { session } = await verifyClientSession({ supabase });
         const user = session?.user || null;
         let notifs: NotificationItem[] = [];
+        let lastReadTimestamp: string | null = null;
         if (user) {
-          const { data, error: notifErr } = await supabase
-            .from('notifications')
-            .select('id, title, body, created_at')
-            .order('created_at', { ascending: false })
-            .limit(5);
+          const [{ data: notifData, error: notifErr }, { data: pRead }] = await Promise.all([
+            supabase.from('notifications').select('id, title, body, created_at').order('created_at', { ascending: false }).limit(5),
+            supabase.from('profiles').select('last_notifications_read_at, created_at').eq('id', user.id).maybeSingle(),
+          ]);
           if (notifErr) await handleProtectedRpcAuthFailure(notifErr, supabase);
-          if (data && data.length > 0) notifs = data as NotificationItem[];
-        }
-        let role = user?.app_metadata?.role || user?.user_metadata?.role || (user ? 'student' : null);
-        let fullName = user?.user_metadata?.full_name || 'طالب منصة عمار';
-        if (typeof window !== 'undefined' && user && role === 'student') {
-          try {
-            const adminCached = localStorage.getItem('lms_admin_auth_user');
-            if (adminCached) {
-              const p = JSON.parse(adminCached);
-              if (p?.role && ['super_admin', 'admin', 'assistant'].includes(p.role)) {
-                role = p.role;
-                if (p.fullName || p.name) fullName = p.fullName || p.name;
-              }
+          if (notifData && notifData.length > 0) {
+            notifs = notifData as NotificationItem[];
+            if (typeof window !== 'undefined' && notifs[0]?.id) {
+              try { localStorage.setItem('last_notified_id', String(notifs[0].id)); } catch {}
             }
+          }
+          if (pRead) lastReadTimestamp = pRead.last_notifications_read_at || pRead.created_at || null;
+        }
+        const role = user?.app_metadata?.role || (user ? 'student' : null);
+        let fullName = user?.user_metadata?.full_name || 'طالب منصة عمار';
+        const isStaffRole = role === 'super_admin' || role === 'admin' || role === 'assistant';
+        if (typeof window !== 'undefined' && user && isStaffRole) {
+          try {
+            const p = JSON.parse(localStorage.getItem('lms_admin_auth_user') || 'null');
+            if (p?.id === user.id && (p.fullName || p.name)) fullName = p.fullName || p.name;
           } catch {}
         }
-        return { user, role, fullName, notifications: notifs };
+        return { user, role, fullName, notifications: notifs, lastReadTimestamp };
       } catch {
-        return { user: null, role: null, fullName: 'طالب منصة عمار', notifications: [] };
+        return EMPTY_AUTH;
       }
     },
     staleTime: 5 * 60 * 1000,
@@ -87,7 +86,11 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
   const userRole = authData?.role || null;
   const studentName = authData?.fullName || 'طالب منصة عمار';
   const notifications = authData?.notifications || [];
-  const hasUnread = unreadOverride !== null ? unreadOverride : notifications.length > 0;
+  const lastReadMs = authData?.lastReadTimestamp ? new Date(authData.lastReadTimestamp).getTime() : 0;
+  const effectiveLastReadMs = Math.max(lastReadMs, dismissedAtMs);
+  const hasUnread = effectiveLastReadMs > 0
+    ? notifications.some((n) => !!n.created_at && new Date(n.created_at).getTime() > effectiveLastReadMs)
+    : notifications.length > 0;
 
   useEffect(() => {
     const handleClickOutside = (e: PointerEvent) => {
@@ -104,17 +107,21 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
 
   const handleMarkAllRead = async () => {
     if (!authData?.user) return;
-    setUnreadOverride(false);
+    setDismissedAtMs(Date.now());
     try {
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       if (session?.user) await supabase.rpc('mark_all_notifications_read').then((r: any) => (r?.error ? handleProtectedRpcAuthFailure(r.error, supabase) : null));
+      queryClient.invalidateQueries({ queryKey: ['navbar-auth-session'] });
+      queryClient.invalidateQueries({ queryKey: ['student-dashboard-data'] });
     } catch {}
   };
 
   const handleLogout = async () => {
     try {
       const supabase = createClient();
+      await recordClientLogoutSession(supabase);
       await supabase.auth.signOut();
     } catch {}
     resetClientSessionCache();
@@ -128,9 +135,7 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
   const logoHref = !userLoggedIn ? '/' : isStaff ? '/admin' : '/dashboard';
 
   const handleLogoClick = (e: React.MouseEvent) => {
-    if (userLoggedIn && pathname === logoHref) {
-      e.preventDefault();
-    }
+    if (userLoggedIn && pathname === logoHref) e.preventDefault();
   };
 
   return (
@@ -148,23 +153,16 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
                 <Menu className="h-4 w-4" />
               </button>
             )}
-
             <Link href={logoHref} prefetch={false} onClick={handleLogoClick} className="hidden md:flex items-center shrink-0">
-              <img
-                src="/images/logo-ammar.png"
-                alt="شعار المنصة"
-                className="h-7 sm:h-8 w-auto object-contain"
-              />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/images/logo-ammar.png" alt="شعار المنصة" className="h-7 sm:h-8 w-auto object-contain" />
             </Link>
           </div>
 
           <div className="flex md:hidden items-center justify-center">
             <Link href={logoHref} prefetch={false} onClick={handleLogoClick} className="flex items-center">
-              <img
-                src="/images/logo-ammar.png"
-                alt="شعار المنصة"
-                className="h-7 w-auto object-contain"
-              />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/images/logo-ammar.png" alt="شعار المنصة" className="h-7 w-auto object-contain" />
             </Link>
           </div>
 
@@ -180,42 +178,28 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
                 <Sun className={`h-3 w-3 transition-colors ${!isDark ? 'text-amber-500' : 'text-slate-400'}`} />
                 <Moon className={`h-3 w-3 transition-colors ${isDark ? 'text-emerald-400' : 'text-slate-400'}`} />
               </div>
-              <span
-                className={`absolute top-0.5 left-0.5 h-6 w-6 rounded-full bg-white shadow-sm transition-transform duration-200 ease-in-out dark:bg-emerald-500 ${
-                  isDark ? 'translate-x-[26px]' : 'translate-x-0'
-                }`}
-              />
+              <span className={`absolute top-0.5 left-0.5 h-6 w-6 rounded-full bg-white shadow-sm transition-transform duration-200 ease-in-out dark:bg-emerald-500 ${isDark ? 'translate-x-[26px]' : 'translate-x-0'}`} />
             </button>
 
             {userLoggedIn ? (
               <div className="flex items-center gap-1.5 sm:gap-2 relative">
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsNotificationsOpen((prev) => !prev);
-                    setIsProfileOpen(false);
-                  }}
+                  onClick={() => { setIsNotificationsOpen((prev) => !prev); setIsProfileOpen(false); }}
                   aria-label="الإشعارات"
                   className="relative flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition hover:bg-slate-100 dark:border-teal-500/30 dark:bg-[#040D0E] dark:text-slate-200"
                 >
                   <Bell className="h-4 w-4" />
-                  {hasUnread && (
-                    <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#091D20]" />
-                  )}
+                  {hasUnread && <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#091D20]" />}
                 </button>
-
                 <button
                   type="button"
-                  onClick={() => {
-                    setIsProfileOpen((prev) => !prev);
-                    setIsNotificationsOpen(false);
-                  }}
+                  onClick={() => { setIsProfileOpen((prev) => !prev); setIsNotificationsOpen(false); }}
                   aria-label="الملف الشخصي"
                   className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-50 border border-bio-teal/30 text-bio-teal hover:bg-teal-100 dark:bg-emerald-950/60 dark:border-emerald-500/30 dark:text-emerald-300 dark:hover:bg-emerald-900/60 transition"
                 >
                   <User className="h-4 w-4" />
                 </button>
-
                 <NotificationsMenu isOpen={isNotificationsOpen} hasUnread={hasUnread} onMarkAllRead={handleMarkAllRead} notifications={notifications} />
                 <ProfileMenu isOpen={isProfileOpen} studentName={studentName} onClose={() => setIsProfileOpen(false)} onLogout={handleLogout} isStaff={isStaff} />
               </div>

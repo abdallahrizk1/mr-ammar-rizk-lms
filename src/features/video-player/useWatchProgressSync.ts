@@ -13,9 +13,7 @@ export const ALLOWED_SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
 export function extractCleanLessonUuid(lessonId: string): string | null {
   if (!lessonId) return null;
   const cleanLessonUuid = lessonId.match(/^[0-9a-fA-F-]{36}/)?.[0] || null;
-  return cleanLessonUuid && /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(cleanLessonUuid)
-    ? cleanLessonUuid
-    : null;
+  return cleanLessonUuid && /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(cleanLessonUuid) ? cleanLessonUuid : null;
 }
 
 export function shouldSaveWatchPosition(hasRestored: boolean, currentTimeSec: number): boolean {
@@ -26,7 +24,9 @@ export function applyPitchAndSpeed(video: HTMLVideoElement, playbackRate: number
   video.defaultPlaybackRate = playbackRate;
   video.playbackRate = playbackRate;
   video.preservesPitch = true;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (video as any).mozPreservesPitch = true;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (video as any).webkitPreservesPitch = true;
 }
 
@@ -46,9 +46,7 @@ export async function syncLessonWatchCompletionRpc(
   const safeSeconds = Math.floor(Number.isFinite(watchedSeconds) ? watchedSeconds : 0);
   if (!cleanLessonUuid || safeSeconds <= 0) return false;
   try {
-    await rpcFn('record_lesson_watch_completion', {
-      p_lesson_id: cleanLessonUuid, p_course_id: courseId || null, p_watched_seconds: safeSeconds,
-    });
+    await rpcFn('record_lesson_watch_completion', { p_lesson_id: cleanLessonUuid, p_course_id: courseId || null, p_watched_seconds: safeSeconds });
     return true;
   } catch { return false; }
 }
@@ -58,9 +56,7 @@ interface UseWatchProgressSyncProps {
   isPlaying: boolean; duration: number; onLessonComplete?: (lessonId: string, watchedSeconds?: number) => void;
 }
 
-export function useWatchProgressSync({
-  lessonId, courseId, videoRef, isPlaying, onLessonComplete,
-}: UseWatchProgressSyncProps) {
+export function useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, onLessonComplete }: UseWatchProgressSyncProps) {
   const storageKey = `lms_lesson_pos_${lessonId}`;
   const initialSavedSeconds = useMemo(() => readSavedPosition(storageKey), [storageKey]);
 
@@ -69,12 +65,13 @@ export function useWatchProgressSync({
   const completionSentRef = useRef<boolean>(false);
   const ninetyPercentSyncedRef = useRef<boolean>(false);
   const lastSavedAtRef = useRef<number>(0);
+  const lastDbSyncAtRef = useRef<number>(0);
   const latestValidTimeRef = useRef<number>(0);
 
   if (prevStorageKeyRef.current !== storageKey) {
     prevStorageKeyRef.current = storageKey;
     hasRestoredPositionRef.current = false; completionSentRef.current = false;
-    ninetyPercentSyncedRef.current = false; lastSavedAtRef.current = 0; latestValidTimeRef.current = 0;
+    ninetyPercentSyncedRef.current = false; lastSavedAtRef.current = 0; lastDbSyncAtRef.current = 0; latestValidTimeRef.current = 0;
   }
 
   const [playbackRate, setPlaybackRate] = useState<number>(() => {
@@ -101,14 +98,13 @@ export function useWatchProgressSync({
     const cleanLessonUuid = extractCleanLessonUuid(lessonId);
     const safeSec = Math.floor(Number.isFinite(watchedSec) ? watchedSec : 0);
     if (!cleanLessonUuid || safeSec <= 0) return;
+    lastDbSyncAtRef.current = Date.now();
     void (async () => {
       try {
         const supabase = createClient();
         const { session } = await verifyClientSession({ supabase });
         if (!session?.user) return;
-        const { error } = await supabase.rpc('record_lesson_watch_completion', {
-          p_lesson_id: cleanLessonUuid, p_course_id: courseId || null, p_watched_seconds: safeSec,
-        });
+        const { error } = await supabase.rpc('record_lesson_watch_completion', { p_lesson_id: cleanLessonUuid, p_course_id: courseId || null, p_watched_seconds: safeSec });
         if (error) await handleProtectedRpcAuthFailure(error, supabase);
       } catch {}
     })();
@@ -116,7 +112,7 @@ export function useWatchProgressSync({
 
   useEffect(() => {
     hasRestoredPositionRef.current = false; completionSentRef.current = false;
-    ninetyPercentSyncedRef.current = false; lastSavedAtRef.current = 0; latestValidTimeRef.current = 0;
+    ninetyPercentSyncedRef.current = false; lastSavedAtRef.current = 0; lastDbSyncAtRef.current = 0; latestValidTimeRef.current = 0;
   }, [storageKey]);
 
   const restorePositionAndPrefsOnMetadata = useCallback((video: HTMLVideoElement) => {
@@ -124,9 +120,7 @@ export function useWatchProgressSync({
     video.volume = volume; video.muted = isMuted;
     if (!hasRestoredPositionRef.current) {
       const savedSeconds = readSavedPosition(storageKey);
-      if (savedSeconds > 0 && Math.abs(video.currentTime - savedSeconds) > 0.5) {
-        try { video.currentTime = savedSeconds; } catch {}
-      }
+      if (savedSeconds > 0 && Math.abs(video.currentTime - savedSeconds) > 0.5) { try { video.currentTime = savedSeconds; } catch {} }
       if (savedSeconds > 0) latestValidTimeRef.current = Math.floor(savedSeconds);
       hasRestoredPositionRef.current = true;
     }
@@ -154,7 +148,7 @@ export function useWatchProgressSync({
     if (!isPlaying) return;
     const timer = setInterval(() => {
       const v = videoRef.current;
-      if (v && !v.paused && v.currentTime > 0) syncToDatabase(v.currentTime);
+      if (v && !v.paused && v.currentTime > 0 && Date.now() - lastDbSyncAtRef.current >= 180_000) syncToDatabase(v.currentTime);
     }, HEARTBEAT_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [isPlaying, syncToDatabase, videoRef]);
@@ -170,9 +164,7 @@ export function useWatchProgressSync({
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       const finalTime = videoRef.current?.currentTime || latestValidTimeRef.current;
-      if (finalTime > 0 && hasRestoredPositionRef.current) {
-        savePositionToStorage(finalTime, true); syncToDatabase(finalTime);
-      }
+      if (finalTime > 0 && hasRestoredPositionRef.current) { savePositionToStorage(finalTime, true); syncToDatabase(finalTime); }
     };
   }, [savePositionToStorage, syncToDatabase, videoRef]);
 
@@ -205,10 +197,8 @@ export function useWatchProgressSync({
   }, [videoRef, volume]);
 
   return {
-    initialSavedSeconds, hasRestoredPositionRef, completionSentRef,
-    playbackRate, playbackRateRef, volume, isMuted,
-    restorePositionAndPrefsOnMetadata, savePositionToStorage,
-    checkCompletionMilestone, syncToDatabase,
+    initialSavedSeconds, hasRestoredPositionRef, completionSentRef, playbackRate, playbackRateRef, volume, isMuted,
+    restorePositionAndPrefsOnMetadata, savePositionToStorage, checkCompletionMilestone, syncToDatabase,
     handlePlaybackRateChange, handleVolumeChange, toggleMute,
   };
 }

@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldCheck, UserPlus, CheckSquare, Square } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { createAssistantAccountAction, updateAssistantPermissionsAction } from '@/app/actions/admin-actions';
 import type { AdminPermissions } from './admin-types';
 import { AddAssistantModal } from './AddAssistantModal';
@@ -48,14 +49,17 @@ export function StaffManager() {
     setIsLoading(true);
     try {
       const supabase = createClient();
-      const { data } = await supabase
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) { setIsLoading(false); return; }
+      const { data, error } = await supabase
         .from('profiles')
         .select('*')
         .eq('role', 'assistant')
         .is('deleted_at', null)
         .order('created_at', { ascending: false });
 
-      if (data) setAssistants(data);
+      if (error) await handleProtectedRpcAuthFailure(error, supabase);
+      else if (data) setAssistants(data);
     } catch {}
     setIsLoading(false);
   };
@@ -112,8 +116,13 @@ export function StaffManager() {
     const assistant = assistants.find((a) => a.id === assistantId);
     if (!assistant) return;
 
+    setErrorMsg('');
     const updated = { ...assistant.permissions, [permKey]: !currentVal };
-    await updateAssistantPermissionsAction(assistantId, updated);
+    const res = await updateAssistantPermissionsAction(assistantId, updated);
+    if (!res.success) {
+      setErrorMsg(res.error || 'تعذر تحديث الصلاحيات');
+      return;
+    }
     setAssistants((prev) =>
       prev.map((a) => (a.id === assistantId ? { ...a, permissions: updated } : a))
     );
@@ -142,6 +151,12 @@ export function StaffManager() {
         </button>
       </div>
 
+      {errorMsg && !isModalOpen && (
+        <div className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">
+          {errorMsg}
+        </div>
+      )}
+
       {isLoading ? (
         <div className="p-8 text-center text-xs text-slate-400">جارٍ جلب المساعدين...</div>
       ) : assistants.length === 0 ? (
@@ -155,14 +170,13 @@ export function StaffManager() {
               <div className="flex items-center justify-between">
                 <div>
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white">{a.full_name}</h4>
-                  <span className="text-xs text-slate-400 font-mono">{a.phone}</span>
+                  <span className="text-xs text-slate-400 font-mono" dir="ltr">{a.phone}</span>
                 </div>
                 <span className="text-[10px] font-black px-2 py-0.5 rounded bg-bio-teal/15 text-bio-teal dark:bg-emerald-500/20 dark:text-emerald-300">
                   مساعد معتمد 🛡️
                 </span>
               </div>
 
-              {/* Permission Checkboxes */}
               <div>
                 <span className="text-[11px] font-bold text-slate-500 block mb-1.5">صلاحيات المساعد:</span>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">

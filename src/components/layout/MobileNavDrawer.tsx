@@ -8,6 +8,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { resetClientSessionCache } from '@/lib/supabase/client-session';
 import { clearStudentClientCaches } from '@/lib/utils/student-storage';
+import { recordClientLogoutSession } from '@/lib/utils/device-session';
 
 interface MobileNavDrawerProps {
   isOpen: boolean;
@@ -30,6 +31,7 @@ export function MobileNavDrawer({ isOpen, onClose, studentName }: MobileNavDrawe
   const handleLogout = async () => {
     try {
       const supabase = createClient();
+      await recordClientLogoutSession(supabase);
       await supabase.auth.signOut();
     } catch {}
     resetClientSessionCache();

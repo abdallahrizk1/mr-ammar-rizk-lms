@@ -26,7 +26,7 @@ export const INITIAL_FORUM_POSTS: ForumPostItem[] = [
   {
     id: 'fp-private-1',
     authorName: 'أحمد محمد العوضي (أنا)',
-    authorGrade: 'الصف الثالث الثانوي',
+    authorGrade: 'الصف الأول الثانوي (العلوم المتكاملة)',
     isMine: true,
     timeAgo: 'منذ ساعتين',
     createdAt: '30 أكتوبر 2026 - 12:30 م',
@@ -46,7 +46,7 @@ export const INITIAL_FORUM_POSTS: ForumPostItem[] = [
   {
     id: 'fp-private-2',
     authorName: 'أحمد محمد العوضي (أنا)',
-    authorGrade: 'الصف الثالث الثانوي',
+    authorGrade: 'الصف الأول الثانوي (العلوم المتكاملة)',
     isMine: true,
     timeAgo: 'منذ 30 دقيقة',
     createdAt: '30 أكتوبر 2026 - 02:00 م',
@@ -58,7 +58,7 @@ export const INITIAL_FORUM_POSTS: ForumPostItem[] = [
   {
     id: 'fp-public-1',
     authorName: 'سارة خالد - أسيوط',
-    authorGrade: 'الصف الثالث الثانوي',
+    authorGrade: 'الصف الأول الثانوي (العلوم المتكاملة)',
     isMine: false,
     timeAgo: 'أمس',
     createdAt: '29 أكتوبر 2026 - 04:15 م',
@@ -77,7 +77,7 @@ export const INITIAL_FORUM_POSTS: ForumPostItem[] = [
   {
     id: 'fp-public-2',
     authorName: 'محمد ياسين - الإسكندرية',
-    authorGrade: 'الصف الثالث الثانوي',
+    authorGrade: 'الصف الأول الثانوي (العلوم المتكاملة)',
     isMine: false,
     timeAgo: 'منذ يومين',
     createdAt: '28 أكتوبر 2026 - 11:00 ص',

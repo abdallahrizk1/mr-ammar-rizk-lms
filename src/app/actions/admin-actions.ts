@@ -1,18 +1,74 @@
 'use server';
 
-import { createAdminClient } from '@/lib/server/supabase-admin';
+import { requireAdminCaller } from '@/lib/server/admin-auth-guard';
 import { normalizePhoneNumber } from '@/lib/utils/input-normalizer';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ALLOWED_PERMISSION_KEYS = [
+  'manage_courses',
+  'manage_exams',
+  'manage_payments',
+  'manage_students',
+  'manage_forum',
+  'manage_settings',
+] as const;
+
+function sanitizePermissions(raw: Record<string, boolean> | undefined): Record<string, boolean> {
+  const clean: Record<string, boolean> = {};
+  for (const key of ALLOWED_PERMISSION_KEYS) {
+    clean[key] = raw?.[key] === true;
+  }
+  return clean;
+}
 
 export async function resetStudentPasswordAction(userId: string, newPassword: string) {
   try {
-    if (!newPassword || newPassword.length < 6) {
+    const { user: callerUser, profile: callerProfile, adminClient } = await requireAdminCaller({
+      requiredPermission: 'manage_students',
+    });
+
+    if (!userId || !UUID_RE.test(userId)) {
+      return { success: false, error: 'معرف الطالب غير صالح' };
+    }
+    if (!newPassword || newPassword.length < 6 || newPassword.length > 128) {
       return { success: false, error: 'كلمة السر الجديدة يجب ألا تقل عن 6 خانات' };
     }
-    const admin = createAdminClient();
-    const { error } = await admin.auth.admin.updateUserById(userId, {
+
+    const { data: targetProfile, error: targetErr } = await adminClient
+      .from('profiles')
+      .select('id, role, full_name, deleted_at')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (targetErr || !targetProfile || targetProfile.deleted_at) {
+      return { success: false, error: 'لم يتم العثور على حساب الطالب' };
+    }
+
+    if (callerProfile.role === 'assistant' && targetProfile.role !== 'student') {
+      return {
+        success: false,
+        error: 'غير مصرح للمساعد بتغيير كلمة سر حسابات الكادر الإداري',
+      };
+    }
+    if (targetProfile.role === 'super_admin' && callerProfile.role !== 'super_admin') {
+      return {
+        success: false,
+        error: 'غير مصرح بتغيير كلمة سر المشرف العام',
+      };
+    }
+
+    const { error } = await adminClient.auth.admin.updateUserById(userId, {
       password: newPassword,
     });
     if (error) return { success: false, error: error.message };
+
+    await adminClient.from('audit_logs').insert({
+      actor_id: callerUser.id,
+      action_type: 'STAFF_PASSWORD_RESET',
+      target_id: userId,
+      details: { target_role: targetProfile.role, student_name: targetProfile.full_name },
+    });
+
     return { success: true };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'فشل تغيير كلمة السر';
@@ -27,34 +83,53 @@ export async function createAssistantAccountAction(data: {
   permissions: Record<string, boolean>;
 }) {
   try {
+    const { user: callerUser, adminClient } = await requireAdminCaller({
+      superAdminOnly: true,
+    });
+
+    const trimmedName = (data.fullName || '').trim();
+    if (trimmedName.length < 3) {
+      return { success: false, error: 'اسم المساعد يجب ألا يقل عن 3 أحرف' };
+    }
+
     const cleanPhone = normalizePhoneNumber(data.phone);
     if (!/^01[0125]\d{8}$/.test(cleanPhone)) {
       return { success: false, error: 'رقم هاتف المساعد غير صحيح' };
     }
-    if (data.password.length < 6) {
+    if (!data.password || data.password.length < 6 || data.password.length > 128) {
       return { success: false, error: 'كلمة السر لا تقل عن 6 خانات' };
     }
 
-    const admin = createAdminClient();
+    const cleanPermissions = sanitizePermissions(data.permissions);
     const virtualEmail = `${cleanPhone}@staff.platform.local`;
 
-    const { data: newUser, error } = await admin.auth.admin.createUser({
+    const { data: newUser, error } = await adminClient.auth.admin.createUser({
       email: virtualEmail,
       password: data.password,
       email_confirm: true,
       app_metadata: {
         role: 'assistant',
         phone: cleanPhone,
-        permissions: data.permissions,
+        permissions: cleanPermissions,
       },
       user_metadata: {
-        full_name: data.fullName.trim(),
+        full_name: trimmedName,
         phone: cleanPhone,
         parent_phone: '01500000000',
       },
     });
 
-    if (error) return { success: false, error: error.message };
+    if (error || !newUser?.user) {
+      return { success: false, error: error?.message || 'فشل إنشاء حساب المساعد' };
+    }
+
+    await adminClient.from('audit_logs').insert({
+      actor_id: callerUser.id,
+      action_type: 'ASSISTANT_ACCOUNT_CREATED',
+      target_id: newUser.user.id,
+      details: { full_name: trimmedName, phone: cleanPhone, permissions: cleanPermissions },
+    });
+
     return { success: true, userId: newUser.user.id };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'فشل إنشاء حساب المساعد';
@@ -67,16 +142,52 @@ export async function updateAssistantPermissionsAction(
   permissions: Record<string, boolean>
 ) {
   try {
-    const admin = createAdminClient();
-    const { error: profileError } = await admin
+    const { user: callerUser, adminClient } = await requireAdminCaller({
+      superAdminOnly: true,
+    });
+
+    if (!assistantId || !UUID_RE.test(assistantId)) {
+      return { success: false, error: 'معرف المساعد غير صالح' };
+    }
+
+    const { data: target, error: targetErr } = await adminClient
       .from('profiles')
-      .update({ permissions })
+      .select('id, role, phone, permissions, deleted_at')
+      .eq('id', assistantId)
+      .maybeSingle();
+
+    if (targetErr || !target || target.deleted_at || target.role !== 'assistant') {
+      return { success: false, error: 'يمكن تعديل صلاحيات حسابات المساعدين فقط' };
+    }
+
+    const cleanPermissions = sanitizePermissions(permissions);
+
+    const { data: existingAuth, error: getUserErr } = await adminClient.auth.admin.getUserById(assistantId);
+    if (getUserErr) return { success: false, error: getUserErr.message };
+    const existingAppMeta = (existingAuth?.user?.app_metadata || {}) as Record<string, unknown>;
+
+    const { error: authErr } = await adminClient.auth.admin.updateUserById(assistantId, {
+      app_metadata: {
+        ...existingAppMeta,
+        role: 'assistant',
+        phone: target.phone,
+        permissions: cleanPermissions,
+      },
+    });
+    if (authErr) return { success: false, error: authErr.message };
+
+    const { error: profileError } = await adminClient
+      .from('profiles')
+      .update({ permissions: cleanPermissions })
       .eq('id', assistantId);
 
     if (profileError) return { success: false, error: profileError.message };
 
-    await admin.auth.admin.updateUserById(assistantId, {
-      app_metadata: { permissions },
+    await adminClient.from('audit_logs').insert({
+      actor_id: callerUser.id,
+      action_type: 'ASSISTANT_PERMISSIONS_UPDATED',
+      target_id: assistantId,
+      details: { old_permissions: target.permissions, new_permissions: cleanPermissions },
     });
 
     return { success: true };

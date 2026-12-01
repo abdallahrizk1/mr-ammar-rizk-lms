@@ -4,8 +4,8 @@ import { MultiStepRegisterForm } from '@/features/auth/MultiStepRegisterForm';
 import { Footer } from '@/components/landing/Footer';
 
 export const metadata = {
-  title: 'حساب جديد | منصة مستر عمار رزق',
-  description: 'انضم الآن لدفعة التفوق في العلوم والعلوم المتكاملة مع مستر عمار رزق',
+  title: 'حساب جديد | منصة الأستاذ عمار رزق',
+  description: 'انضم الآن لمنصة التفوق في العلوم (تالتة إعدادي) والعلوم المتكاملة (أولى ثانوي) مع الأستاذ عمار رزق',
 };
 
 export default function RegisterPage() {

@@ -19,14 +19,18 @@ import { recordExamSubmission, removeMistakeByQuestionId } from '@/lib/utils/stu
 import { AnswerReviewModal } from '@/features/account/AnswerReviewModal';
 
 interface PageProps {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   params: any;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   searchParams?: any;
 }
 
 export default function InteractiveExamPage({ params, searchParams }: PageProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const resolvedParams: any = params && typeof (params as any)?.then === 'function' ? use(params as any) : params || {};
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const resolvedSearchParams: any = searchParams && typeof (searchParams as any)?.then === 'function' ? use(searchParams as any) : searchParams || {};
   const { courseId, examId } = resolvedParams;
   const isHomework = resolvedSearchParams?.type === 'homework';
@@ -36,6 +40,7 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
   const [attemptId, setAttemptId] = useState<string | null>(null);
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
   const [remainingSeconds, setRemainingSeconds] = useState(20 * 60);
+  const [passingScorePercent, setPassingScorePercent] = useState<number>(50);
   const [serverTitle, setServerTitle] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
@@ -69,17 +74,24 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
           setIsLoading(false);
           return;
         }
-        const { data, error } = await supabase.rpc('start_or_resume_exam', { p_exam_id: examId });
+        const [{ data, error }, examMetaRes] = await Promise.all([
+          supabase.rpc('start_or_resume_exam', { p_exam_id: examId }),
+          supabase.from('exams').select('pass_percentage').eq('id', examId).maybeSingle(),
+        ]);
         if (error || !data) {
           if (error && (await handleProtectedRpcAuthFailure(error, supabase))) router.replace(loginRedirectUrl);
           setErrorMessage(error?.message || 'تعذر بدء الامتحان، يرجى التأكد من فتح المحاضرة');
           setIsLoading(false);
           return;
         }
+        if (typeof examMetaRes.data?.pass_percentage === 'number') {
+          setPassingScorePercent(examMetaRes.data.pass_percentage);
+        }
         setAttemptId(data.attempt_id);
-        if (data.remaining_seconds) setRemainingSeconds(data.remaining_seconds);
+        if (typeof data.remaining_seconds === 'number') setRemainingSeconds(data.remaining_seconds);
         if (data.exam_title) setServerTitle(data.exam_title);
         if (Array.isArray(data.questions) && data.questions.length > 0) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           setQuestions(data.questions.map((q: any, idx: number) => ({
             id: q.id, questionNumber: idx + 1, questionText: q.question_text || 'انظر السؤال وحدد الإجابة الصحيحة:',
             imageUrl: q.image_url, points: q.points || 1,
@@ -146,6 +158,7 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
         const letterMap: Record<string, number> = { a: 0, b: 1, c: 2, d: 3 };
         const rqList = res.reviewQuestions;
         setQuestions((prev) => prev.map((q) => {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const rq = rqList.find((item: any) => item.question_id === q.id);
           if (!rq) return q;
           if (rq.is_correct === true) removeMistakeByQuestionId(rq.question_id, isHomework ? 'homework' : 'quiz');
@@ -162,7 +175,7 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
         ]);
       } catch {}
       const resolvedTitle = serverTitle || examTitle;
-      const result: ExamSubmissionResult = { attemptId, totalQuestions: questions.length, solvedCount: solved, correctCount: correct, score, percentage: pct, isPassed: passed };
+      const result: ExamSubmissionResult = { attemptId, totalQuestions: questions.length, solvedCount: solved, correctCount: correct, score, percentage: pct, isPassed: passed, passingScorePercent };
       recordExamSubmission({ examId, courseId, isHomework, score, total: questions.length, percentage: pct, isPassed: passed, examTitle: resolvedTitle, submittedAt: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) });
       setWrongCount(questions.length - correct);
       setSubmissionResult(result);

@@ -2,9 +2,10 @@
 
 import React, { useState, useRef } from 'react';
 import Link from 'next/link';
-import { ChevronRight, ChevronLeft, Calendar, BookOpen, Clock } from 'lucide-react';
+import { ChevronRight, ChevronLeft, Calendar } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
+import { LANDING_COURSE_FILTERS, formatGradeLevel } from '@/lib/utils/grades';
 
 interface DynamicCourse {
   id: string;
@@ -16,40 +17,26 @@ interface DynamicCourse {
   description: string | null;
 }
 
-const FILTERS = [
-  { id: 'all', label: 'الكل' },
-  { id: '1', label: 'الصف الأول' },
-  { id: '2', label: 'الصف الثاني' },
-  { id: '3', label: 'الصف الثالث' },
-  { id: 'free', label: 'مجاني' },
-];
-
-const FALLBACK_COURSES: DynamicCourse[] = [
-  { id: 'c-chapter-1', title: 'كورس الباب الأول: الدعامة والحركة في الكائنات الحية', grade_level: '3', price: 350, thumbnail_url: '/images/teacher-circle.png', created_at: '', description: 'الدعامة في النبات، الهيكل العظمي، والحركة في الإنسان.' },
-  { id: 'c-comprehensive', title: 'الكورس الشامل في الأحياء للثانوية العامة 2027', grade_level: '3', price: 1200, thumbnail_url: '/images/teacher-circle.png', created_at: '', description: 'المنهج كاملاً من التأسيس حتى ليلة الامتحان مع مستر عمار رزق.' },
-  { id: 'c-free-foundation', title: 'كورس الامتحان التأسيسي في الأحياء (مجاني)', grade_level: '3', price: 0, thumbnail_url: '/images/teacher-circle.png', created_at: '', description: 'مراجعة الأساسيات والأفكار التراكمية في مادة الأحياء.' },
-];
-
 export function AvailableCoursesSection() {
   const [activeFilter, setActiveFilter] = useState('all');
   const scrollContainerRef = useRef<HTMLDivElement>(null);
 
-  const { data: courses = FALLBACK_COURSES, isLoading } = useQuery<DynamicCourse[]>({
+  const { data: courses = [], isLoading } = useQuery<DynamicCourse[]>({
     queryKey: ['available-courses-landing'],
     queryFn: async () => {
       try {
         const supabase = createClient();
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('courses')
           .select('id, title, grade_level, price, thumbnail_url, created_at, description')
           .eq('is_published', true)
           .is('deleted_at', null)
           .order('created_at', { ascending: false });
 
-        if (data && data.length > 0) return data;
-        return FALLBACK_COURSES;
+        if (!error && Array.isArray(data)) return data;
+        return [];
       } catch {
-        return FALLBACK_COURSES;
+        return [];
       }
     },
     staleTime: 5 * 60 * 1000,
@@ -61,7 +48,7 @@ export function AvailableCoursesSection() {
   const filteredCourses = courses.filter((c) => {
     if (activeFilter === 'all') return true;
     if (activeFilter === 'free') return c.price === 0;
-    return c.grade_level === activeFilter;
+    return c.grade_level === activeFilter || c.grade_level === 'all';
   });
 
   const scroll = (direction: 'next' | 'prev') => {
@@ -75,18 +62,16 @@ export function AvailableCoursesSection() {
   return (
     <section className="py-4 sm:py-5 lg:py-6 bg-slate-50 dark:bg-[#071719] transition-colors" dir="rtl">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        {/* Section Header */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 mb-3 sm:mb-4">
           <div>
             <h2 className="text-base sm:text-lg lg:text-xl font-extrabold text-slate-900 dark:text-emerald-300">
-              كورساتنا المتاحة للعام 2026/2027 🧬
+              كورساتنا المتاحة للعلوم والعلوم المتكاملة 🔬
             </h2>
             <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">
               اختر صفك الدراسي وابدأ التعلم بأعلى معايير الفهم والتطبيق
             </p>
           </div>
 
-          {/* Navigation Arrows */}
           <div className="flex items-center gap-1.5 self-end md:self-auto">
             <button
               type="button"
@@ -107,9 +92,8 @@ export function AvailableCoursesSection() {
           </div>
         </div>
 
-        {/* Grade Filters Tabs */}
         <div className="flex flex-wrap items-center gap-1.5 mb-3">
-          {FILTERS.map((f) => {
+          {LANDING_COURSE_FILTERS.map((f) => {
             const isActive = activeFilter === f.id;
             return (
               <button
@@ -128,7 +112,6 @@ export function AvailableCoursesSection() {
           })}
         </div>
 
-        {/* Courses Horizontal Scroll Track */}
         <div
           ref={scrollContainerRef}
           className="flex gap-2.5 sm:gap-3.5 overflow-x-auto scroll-smooth snap-x pb-2.5 pt-0.5 no-scrollbar"
@@ -170,7 +153,7 @@ export function AvailableCoursesSection() {
                   <div className="mt-2 space-y-1 border-t border-slate-100 dark:border-teal-500/15 pt-1.5 text-[10px] sm:text-[11px] text-slate-500 dark:text-teal-200/60">
                     <div className="flex items-center gap-1.5">
                       <Calendar className="h-3 w-3 text-slate-400 dark:text-teal-300/60" />
-                      <span>الصف {course.grade_level} الثانوي</span>
+                      <span>{formatGradeLevel(course.grade_level)}</span>
                     </div>
                     {course.description && (
                       <p className="line-clamp-1 text-[10px] text-slate-400">{course.description}</p>
@@ -191,7 +174,7 @@ export function AvailableCoursesSection() {
             ))
           ) : (
             <div className="w-full py-10 text-center text-xs sm:text-sm font-bold text-slate-500 dark:text-teal-200/70 border border-dashed rounded-2xl p-6">
-              سيتم نشر الكورسات قريباً 🧬
+              سيتم نشر الكورسات قريباً 🔬
             </div>
           )}
         </div>

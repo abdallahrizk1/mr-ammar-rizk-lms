@@ -150,7 +150,7 @@ export function VideoPlayerControls({
           </div>
 
           <div className="relative flex items-center gap-0.5 sm:gap-1.5 shrink-0">
-            <div className={`relative ${isFullscreen ? 'block' : 'max-sm:hidden'}`}>
+            <div className="relative block">
               <button
                 type="button" onClick={(e) => { e.stopPropagation(); onUserInteraction?.(); setOpenMenu(openMenu === 'speed' ? null : 'speed'); }}
                 className="inline-flex items-center gap-0.5 rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-1 sm:px-2 py-1 text-[9px] sm:text-xs font-bold transition active:scale-95 shrink-0"
@@ -170,7 +170,7 @@ export function VideoPlayerControls({
               )}
             </div>
 
-            <div className={`relative ${isFullscreen ? 'block' : 'max-sm:hidden'}`}>
+            <div className="relative block">
               <button
                 type="button" onClick={(e) => { e.stopPropagation(); onUserInteraction?.(); setOpenMenu(openMenu === 'quality' ? null : 'quality'); }}
                 className="inline-flex items-center gap-0.5 rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-1 sm:px-2 py-1 text-[9px] sm:text-xs font-bold transition active:scale-95 shrink-0"
