@@ -59,11 +59,11 @@ export const registerStep1Schema = z.object({
 export const registerStep2Schema = z.object({
   gradeId: z.string().min(1, 'الرجاء اختيار الصف الدراسي'),
   educationType: z.enum(['general', 'azhar', 'languages'], {
-    errorMap: () => ({ message: 'الرجاء اختيار نوع التعليم' }),
+    message: 'الرجاء اختيار نوع التعليم',
   }),
   governorate: z.string().min(1, 'الرجاء اختيار المحافظة'),
   gender: z.enum(['male', 'female'], {
-    errorMap: () => ({ message: 'الرجاء تحديد النوع' }),
+    message: 'الرجاء تحديد النوع',
   }),
   parentPhone: z
     .string()

@@ -8,8 +8,9 @@ export function useCourseTreeData(courseId?: string) {
     queryKey: ['course-detail-tree', courseId],
     queryFn: () => loadCourseDetailTree(courseId || ''),
     enabled: !!courseId,
-    staleTime: (query) => (query.state.data?.isAuthenticated ? 5 * 60 * 1000 : 0),
+    staleTime: (query) => (query.state.data?.isAuthenticated ? 5 * 60 * 1000 : 60 * 1000),
     gcTime: 10 * 60 * 1000,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }

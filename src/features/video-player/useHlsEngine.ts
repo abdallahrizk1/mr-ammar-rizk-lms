@@ -26,7 +26,7 @@ export function getBackoffDelayMs(attempt: number): number {
 }
 
 export function parseNativeM3u8Levels(manifestText: string, baseManifestUrl: string): Record<string, string> {
-  if (!manifestText || !manifestText.includes('#EXT-X-STREAM-INF')) return {};
+  if (!manifestText || !manifestText.includes('#EXT-X-STREAM-INF') || manifestText.includes('#EXT-X-MEDIA:TYPE=AUDIO')) return {};
   const lines = manifestText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const map: Record<string, string> = {};
   let resolvedBase = baseManifestUrl;
@@ -47,6 +47,18 @@ export function parseNativeM3u8Levels(manifestText: string, baseManifestUrl: str
   return map;
 }
 
+const seekNativeWhenReady = (v: HTMLVideoElement, targetSec: number, rate: number, autoPlay: boolean) => {
+  const apply = () => {
+    if (targetSec > 0 && v.seekable && v.seekable.length > 0) {
+      try { v.currentTime = targetSec; } catch {}
+    }
+    applyPitchAndSpeed(v, rate);
+    if (autoPlay) v.play().catch(() => {});
+  };
+  if (v.readyState >= 2) apply();
+  else v.addEventListener('canplay', apply, { once: true });
+};
+
 interface UseHlsEngineProps {
   videoRef: React.RefObject<HTMLVideoElement | null>; manifestUrl: string; lessonId: string;
   initialSavedSeconds: number; playbackRateRef: React.MutableRefObject<number>;
@@ -56,27 +68,19 @@ interface UseHlsEngineProps {
 export function useHlsEngine({
   videoRef, manifestUrl, lessonId, initialSavedSeconds, playbackRateRef, onDurationResolved, onRefreshManifest,
 }: UseHlsEngineProps) {
-  const hlsRef = useRef<Hls | null>(null);
-  const isNativeHlsRef = useRef<boolean>(false);
-  const activeManifestUrlRef = useRef<string>(manifestUrl);
-  const nativeLevelsRef = useRef<Record<string, string>>({});
-  const retryCountRef = useRef<number>(0);
-  const refresh403CountRef = useRef<number>(0);
-  const mediaRetryCountRef = useRef<number>(0);
-  const retryTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const isRefreshing403Ref = useRef<boolean>(false);
-  const initialStartPosRef = useRef<number>(initialSavedSeconds);
+  const hlsRef = useRef<Hls | null>(null); const isNativeHlsRef = useRef<boolean>(false);
+  const activeManifestUrlRef = useRef<string>(manifestUrl); const nativeLevelsRef = useRef<Record<string, string>>({});
+  const retryCountRef = useRef<number>(0); const refresh403CountRef = useRef<number>(0);
+  const mediaRetryCountRef = useRef<number>(0); const retryTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const isRefreshing403Ref = useRef<boolean>(false); const initialStartPosRef = useRef<number>(initialSavedSeconds);
   const lessonIdRef = useRef<string>(lessonId);
-  const onDurationResolvedRef = useRef(onDurationResolved);
-  const onRefreshManifestRef = useRef(onRefreshManifest);
-  initialStartPosRef.current = initialSavedSeconds;
-  lessonIdRef.current = lessonId;
-  onDurationResolvedRef.current = onDurationResolved;
-  onRefreshManifestRef.current = onRefreshManifest;
+  const onDurationResolvedRef = useRef(onDurationResolved); const onRefreshManifestRef = useRef(onRefreshManifest);
+  initialStartPosRef.current = initialSavedSeconds; lessonIdRef.current = lessonId;
+  onDurationResolvedRef.current = onDurationResolved; onRefreshManifestRef.current = onRefreshManifest;
 
   const [quality, setQuality] = useState<string>('تلقائي');
   const [autoQualityHeight, setAutoQualityHeight] = useState<number | null>(null);
-  const [qualityOptions, setQualityOptions] = useState<string[]>(DEFAULT_QUALITY_OPTIONS);
+  const [qualityOptions, setQualityOptions] = useState<string[]>(['تلقائي']);
 
   const resetNetworkRetries = useCallback(() => {
     retryCountRef.current = 0; refresh403CountRef.current = 0; mediaRetryCountRef.current = 0;
@@ -85,15 +89,14 @@ export function useHlsEngine({
 
   const refreshManifestAndResume = useCallback(async () => {
     if (isRefreshing403Ref.current || refresh403CountRef.current >= 3) return;
-    isRefreshing403Ref.current = true;
-    refresh403CountRef.current += 1;
+    isRefreshing403Ref.current = true; refresh403CountRef.current += 1;
     try {
       let nextUrl = (await onRefreshManifestRef.current?.()) || null;
-      if (!nextUrl && lessonIdRef.current) {
-        const cleanId = lessonIdRef.current.match(/^[0-9a-fA-F-]{36}/)?.[0];
+      if (!nextUrl && !onRefreshManifestRef.current && lessonIdRef.current && !/-(?:sol-q|sol-hw)$/i.test(lessonIdRef.current)) {
+        const cleanId = lessonIdRef.current.match(/^[0-9a-fA-F-]{36}$/)?.[0];
         if (cleanId) {
           const supabase = createClient();
-          const { session } = await verifyClientSession({ supabase });
+          const { session } = await verifyClientSession({ supabase, skipGetUser: true });
           if (session?.user) {
             const { data, error } = await supabase.rpc('get_authorized_lesson_item_content', { p_item_id: cleanId });
             if (error) await handleProtectedRpcAuthFailure(error, supabase);
@@ -108,12 +111,13 @@ export function useHlsEngine({
           hlsRef.current.loadSource(nextUrl); hlsRef.current.startLoad(resumeAt > 0 ? resumeAt : -1);
           videoRef.current?.play().catch(() => {});
         } else if (isNativeHlsRef.current && videoRef.current) {
-          videoRef.current.src = nextUrl; videoRef.current.currentTime = resumeAt;
-          videoRef.current.play().catch(() => {});
+          const v = videoRef.current; const rate = playbackRateRef.current;
+          v.src = nextUrl; try { v.load(); } catch {}
+          seekNativeWhenReady(v, resumeAt, rate, true);
         }
       }
     } catch {} finally { isRefreshing403Ref.current = false; }
-  }, [videoRef]);
+  }, [playbackRateRef, videoRef]);
 
   const scheduleRecovery = useCallback((action: () => void) => {
     if (retryTimerRef.current || retryCountRef.current >= BACKOFF_DELAYS_MS.length) return;
@@ -124,32 +128,30 @@ export function useHlsEngine({
 
   const handleNativeVideoErrorOrStall = useCallback(() => {
     if (!isNativeHlsRef.current || !videoRef.current) return;
-    const savedTime = videoRef.current.currentTime; const savedRate = playbackRateRef.current;
+    const v = videoRef.current; const savedTime = v.currentTime; const savedRate = playbackRateRef.current;
+    if ((v.error?.code === 2 || v.error?.code === 4) && refresh403CountRef.current < 3) {
+      void refreshManifestAndResume(); return;
+    }
     scheduleRecovery(() => {
-      const v = videoRef.current; if (!v) return;
-      try {
-        v.load();
-        v.addEventListener('loadedmetadata', () => {
-          if (savedTime > 0) v.currentTime = savedTime;
-          applyPitchAndSpeed(v, savedRate); v.play().catch(() => {});
-        }, { once: true });
-      } catch {}
+      const el = videoRef.current; if (!el) return;
+      try { el.load(); seekNativeWhenReady(el, savedTime, savedRate, true); } catch {}
     });
-  }, [playbackRateRef, scheduleRecovery, videoRef]);
+  }, [playbackRateRef, refreshManifestAndResume, scheduleRecovery, videoRef]);
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video || !manifestUrl) return;
     activeManifestUrlRef.current = manifestUrl; nativeLevelsRef.current = {}; isNativeHlsRef.current = false;
-    resetNetworkRetries(); setQuality('تلقائي'); setAutoQualityHeight(null); setQualityOptions(DEFAULT_QUALITY_OPTIONS);
+    resetNetworkRetries(); setQuality('تلقائي'); setAutoQualityHeight(null); setQualityOptions(['تلقائي']);
 
     let hls: Hls | null = null;
     if (Hls.isSupported()) {
+      (video as HTMLVideoElement & { disableRemotePlayback?: boolean }).disableRemotePlayback = true;
       hls = new Hls(buildHlsConfig(initialStartPosRef.current));
       hlsRef.current = hls; hls.loadSource(manifestUrl); hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
         const heights = Array.from(new Set((data.levels || []).map((l) => l.height).filter((h): h is number => Number.isFinite(h) && h > 0))).sort((a, b) => b - a);
-        setQualityOptions(heights.length > 1 ? ['تلقائي', ...heights.map((h) => `${h}p`)] : DEFAULT_QUALITY_OPTIONS);
+        setQualityOptions(heights.length > 1 ? ['تلقائي', ...heights.map((h) => `${h}p`)] : ['تلقائي']);
         const initialLvl = hls?.levels?.[hls.currentLevel >= 0 ? hls.currentLevel : 0];
         if (initialLvl?.height) setAutoQualityHeight(initialLvl.height);
       });
@@ -173,12 +175,13 @@ export function useHlsEngine({
         else { hls?.destroy(); hlsRef.current = null; }
       });
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      (video as HTMLVideoElement & { disableRemotePlayback?: boolean }).disableRemotePlayback = false;
       isNativeHlsRef.current = true; video.src = manifestUrl; try { video.load(); } catch {}
       fetch(manifestUrl).then((r) => (r.ok ? r.text() : '')).then((txt) => {
         const parsed = parseNativeM3u8Levels(txt, manifestUrl);
         nativeLevelsRef.current = parsed;
         const labels = Object.keys(parsed).sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
-        if (labels.length > 1) setQualityOptions(['تلقائي', ...labels]);
+        setQualityOptions(labels.length > 1 ? ['تلقائي', ...labels] : ['تلقائي']);
       }).catch(() => {});
     }
 
@@ -203,15 +206,7 @@ export function useHlsEngine({
       const targetUrl = newQuality === 'تلقائي' ? activeManifestUrlRef.current : nativeLevelsRef.current[newQuality];
       if (!targetUrl) return;
       const v = videoRef.current; const savedTime = v.currentTime; const savedRate = playbackRateRef.current; const wasPlaying = !v.paused;
-      v.src = targetUrl;
-      try {
-        v.load();
-        v.addEventListener('loadedmetadata', () => {
-          if (savedTime > 0) v.currentTime = savedTime;
-          applyPitchAndSpeed(v, savedRate);
-          if (wasPlaying) v.play().catch(() => {});
-        }, { once: true });
-      } catch {}
+      v.src = targetUrl; try { v.load(); seekNativeWhenReady(v, savedTime, savedRate, wasPlaying); } catch {}
     }
   }, [playbackRateRef, videoRef]);
 

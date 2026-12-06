@@ -45,11 +45,10 @@
    - حجم الخط لجميع حقول الإدخال (`input`, `textarea`, `select`) لا يقل عن `16px` على شاشات الموبايل.
 2. **إجبارية `dir="ltr"` للمكونات الرقمية ومشغلات الميديا**:
    - مشغل الفيديو HLS والتايمر وشريط التقدم وخانات الأرقام تعمل دائماً باتجاه `dir="ltr"`.
-3. **مشغل الفيديو الهجين (Cross-Platform HLS)**:
-   - iOS Safari: استخدام Native HLS مع `playsInline` و `webkitEnterFullscreen()`.
-   - Android & Desktop: استخدام `hls.js` مع `backBufferLength: 60` و `maxBufferHole: 0.5`.
-   - `showWatermark=false` افتراضياً، مع إمكانية التفعيل.
-   - حفظ موقع التشغيل في `localStorage` كل 3 ثوانٍ بعملية Overwrite بدون إرسال طلبات للسيرفر.
+3. **مشغلات الفيديو المزدوجة (Cloudflare R2 Unencrypted HLS + YouTube Unlisted)**:
+   - **Cloudflare R2 (HLS)**: استخدام `hls.js` (`^1.7.4`) مع `ManagedMediaSource` على `iOS 17.1+` (`disableRemotePlayback = true`)، و`Native HLS` كمسار احتياطي لأنظمة `iOS <= 17.0` مع قراءة الجودات من `.m3u8`، وعرض ملء الشاشة المرن (`100dvh` + `safe-area-inset-*`) على الآيفون لبقاء قوائم السرعة والجودة متاحة.
+   - **YouTube Unlisted (`Route B`)**: واجهة `Facade` خفيفة قبل التشغيل، شريط يوتيوب الأصلي (`controls=1`) داخل الإطار، وشريط إجراءات تعليمي خارج الإطار يتضمن زر `مشاهدة على يوتيوب`، وتقديم/تأخير محمي بـ `Debounce`، وسرعات `[1x..2x]`.
+   - `showWatermark=false` افتراضياً، وحفظ موقع التشغيل في `localStorage` كل 3 ثوانٍ بعملية Overwrite بدون استنزاف السيرفر.
 4. **تطبيع الأرقام ودعم الـ Copy & Paste**:
    - تحويل الأرقام العربية/الهندية (٠١٢٣٤٥٦٧٨٩) إلى إنجليزية تلقائياً مع السماح باللصق في كل الخانات.
 5. **تنبيه المتصفح الداخلي (In-App Browser Banner)**:

@@ -10,6 +10,24 @@ const WATCH_HISTORY_KEY = 'lms_student_watch_history_v4';
 const FORUM_POSTS_KEY = 'lms_student_forum_posts';
 const STUDENT_OWNER_KEY = 'lms_active_student_id';
 
+const LOCAL_STUDENT_PREFIXES = ['lms_lesson_pos_', 'lms_yt_pos_', 'lms_exam_draft_', 'lms_exam_answers_'];
+const SESSION_STUDENT_PREFIXES = ['active_lesson_'];
+
+function removeMatchingStorageKeys(storage: Storage | undefined, prefixes: string[]): void {
+  if (!storage) return;
+  const keys = new Set<string>();
+  if (typeof storage.length === 'number' && typeof storage.key === 'function') {
+    for (let i = 0; i < storage.length; i++) {
+      const k = storage.key(i);
+      if (k) keys.add(k);
+    }
+  }
+  for (const k of Object.keys(storage)) keys.add(k);
+  keys.forEach((k) => {
+    if (prefixes.some((p) => k.startsWith(p))) storage.removeItem(k);
+  });
+}
+
 export function clearStudentClientCaches(): void {
   if (typeof window === 'undefined') return;
   try {
@@ -22,6 +40,12 @@ export function clearStudentClientCaches(): void {
       FORUM_POSTS_KEY,
       STUDENT_OWNER_KEY,
     ].forEach((k) => localStorage.removeItem(k));
+    removeMatchingStorageKeys(localStorage, LOCAL_STUDENT_PREFIXES);
+  } catch {}
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      removeMatchingStorageKeys(sessionStorage, SESSION_STUDENT_PREFIXES);
+    }
   } catch {}
 }
 
@@ -52,13 +76,8 @@ export function getStoredMistakes(): StudentMistakeItem[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return parsed.filter((m: any) => m && m.id && !String(m.id).startsWith('sm-'));
-    }
-    return [];
-  } catch {
-    return [];
-  }
+    return Array.isArray(parsed) ? parsed.filter((m: any) => m && m.id && !String(m.id).startsWith('sm-')) : [];
+  } catch { return []; }
 }
 
 export function saveStoredMistakes(mistakes: StudentMistakeItem[]): void {
@@ -67,38 +86,28 @@ export function saveStoredMistakes(mistakes: StudentMistakeItem[]): void {
 }
 
 export function removeMistakeById(mistakeId: string): StudentMistakeItem[] {
-  const current = getStoredMistakes();
-  const updated = current.filter((m) => m.id !== mistakeId);
+  const updated = getStoredMistakes().filter((m) => m.id !== mistakeId);
   saveStoredMistakes(updated);
   return updated;
 }
 
 export function removeMistakesByIds(mistakeIds: string[]): StudentMistakeItem[] {
   const idSet = new Set(mistakeIds);
-  const current = getStoredMistakes();
-  const updated = current.filter((m) => !idSet.has(m.id));
+  const updated = getStoredMistakes().filter((m) => !idSet.has(m.id));
   saveStoredMistakes(updated);
   return updated;
 }
 
 export function removeMistakeByQuestionId(questionId: string, category?: string): StudentMistakeItem[] {
-  const current = getStoredMistakes();
-  const updated = current.filter((m) => {
-    if (category) {
-      return !(m.questionId === questionId && m.category === category);
-    }
-    return m.questionId !== questionId;
-  });
+  const updated = getStoredMistakes().filter((m) => (category ? !(m.questionId === questionId && m.category === category) : m.questionId !== questionId));
   saveStoredMistakes(updated);
   return updated;
 }
 
 export function addMistakeItem(item: StudentMistakeItem): void {
   const current = getStoredMistakes();
-  const exists = current.some((m) => m.questionId === item.questionId && m.category === item.category);
-  if (!exists) {
-    const updated = [item, ...current];
-    saveStoredMistakes(updated);
+  if (!current.some((m) => m.questionId === item.questionId && m.category === item.category)) {
+    saveStoredMistakes([item, ...current]);
   }
 }
 
@@ -106,11 +115,7 @@ export function getStoredExamSubmissions(): Record<string, ExamSubmissionRecord>
   if (typeof window === 'undefined') return {};
   const raw = localStorage.getItem(EXAM_SUBMISSIONS_KEY);
   if (!raw) return {};
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return {};
-  }
+  try { return JSON.parse(raw); } catch { return {}; }
 }
 
 export function recordExamSubmission(sub: ExamSubmissionRecord): void {
@@ -126,46 +131,24 @@ export function getStoredEnrolledCourses(): EnrolledCourseItem[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      // Filter out legacy hardcoded sample courses (e.g. c-comprehensive, c-chapter-2)
-      return parsed.filter((c: any) => c && c.id && !String(c.id).startsWith('c-'));
-    }
-    return [];
-  } catch {
-    return [];
-  }
+    return Array.isArray(parsed) ? parsed.filter((c: any) => c && c.id && !String(c.id).startsWith('c-')) : [];
+  } catch { return []; }
 }
 
-export function addTemporaryEnrolledCourse(course: {
-  id: string;
-  title: string;
-  grade: string;
-}): void {
+export function addTemporaryEnrolledCourse(course: { id: string; title: string; grade: string }): void {
   if (typeof window === 'undefined') return;
   const courses = getStoredEnrolledCourses();
-  const exists = courses.some((c) => c.id === course.id);
-  if (!exists) {
+  if (!courses.some((c) => c.id === course.id)) {
     const newCourse: EnrolledCourseItem = {
-      id: course.id,
-      title: course.title,
-      grade: course.grade,
-      status: 'temporary',
-      statusLabel: 'تفعيل مؤقت قيد المراجعة',
-      expiresAt: 'بعد 14 يوماً (مؤقت)',
-      progress: 0,
+      id: course.id, title: course.title, grade: course.grade,
+      status: 'temporary', statusLabel: 'تفعيل مؤقت قيد المراجعة', expiresAt: 'بعد 14 يوماً (مؤقت)', progress: 0,
     };
-    const updated = [newCourse, ...courses];
-    localStorage.setItem(ENROLLED_COURSES_KEY, JSON.stringify(updated));
+    localStorage.setItem(ENROLLED_COURSES_KEY, JSON.stringify([newCourse, ...courses]));
   }
 }
 
 export function recordCourseEnrollment(course: {
-  id: string;
-  title: string;
-  grade?: string;
-  status?: 'active' | 'temporary';
-  statusLabel?: string;
-  expiresAt?: string;
+  id: string; title: string; grade?: string; status?: 'active' | 'temporary'; statusLabel?: string; expiresAt?: string;
 }): void {
   if (typeof window === 'undefined') return;
   const courses = getStoredEnrolledCourses();
@@ -179,8 +162,7 @@ export function recordCourseEnrollment(course: {
     expiresAt: course.expiresAt || (course.status === 'temporary' ? 'بعد 14 يوماً (مؤقت)' : 'مفعل بالكامل'),
     progress: existing ? existing.progress : 0,
   };
-  const filtered = courses.filter((c) => c.id !== course.id);
-  localStorage.setItem(ENROLLED_COURSES_KEY, JSON.stringify([newCourse, ...filtered]));
+  localStorage.setItem(ENROLLED_COURSES_KEY, JSON.stringify([newCourse, ...courses.filter((c) => c.id !== course.id)]));
 }
 
 export function getStoredWatchHistory(): WatchHistoryItem[] {
@@ -189,21 +171,14 @@ export function getStoredWatchHistory(): WatchHistoryItem[] {
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return parsed.filter((w: any) => w && w.id && !String(w.id).startsWith('wh-'));
-    }
-    return [];
-  } catch {
-    return [];
-  }
+    return Array.isArray(parsed) ? parsed.filter((w: any) => w && w.id && !String(w.id).startsWith('wh-')) : [];
+  } catch { return []; }
 }
 
 export function recordWatchHistory(item: WatchHistoryItem): void {
   if (typeof window === 'undefined') return;
-  const current = getStoredWatchHistory();
-  const filtered = current.filter((w) => w.id !== item.id);
-  const updated = [item, ...filtered];
-  localStorage.setItem(WATCH_HISTORY_KEY, JSON.stringify(updated));
+  const current = getStoredWatchHistory().filter((w) => w.id !== item.id);
+  localStorage.setItem(WATCH_HISTORY_KEY, JSON.stringify([item, ...current]));
 }
 
 export function getStoredForumPosts(): ForumPostItem[] {
@@ -213,16 +188,12 @@ export function getStoredForumPosts(): ForumPostItem[] {
   try {
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+  } catch { return []; }
 }
 
 export function addStoredForumPost(post: ForumPostItem): void {
   if (typeof window === 'undefined') return;
-  const current = getStoredForumPosts();
-  const updated = [post, ...current];
-  localStorage.setItem(FORUM_POSTS_KEY, JSON.stringify(updated));
+  localStorage.setItem(FORUM_POSTS_KEY, JSON.stringify([post, ...getStoredForumPosts()]));
 }
 
 export function getLogoutStats(): { today: number; thisWeek: number } {
@@ -233,17 +204,12 @@ export function getLogoutStats(): { today: number; thisWeek: number } {
     localStorage.setItem(LOGOUT_STATS_KEY, JSON.stringify(defaults));
     return defaults;
   }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return { today: 1, thisWeek: 3 };
-  }
+  try { return JSON.parse(raw); } catch { return { today: 1, thisWeek: 3 }; }
 }
 
 export function incrementLogoutCount(): void {
   if (typeof window === 'undefined') return;
   const stats = getLogoutStats();
-  stats.today += 1;
-  stats.thisWeek += 1;
+  stats.today += 1; stats.thisWeek += 1;
   localStorage.setItem(LOGOUT_STATS_KEY, JSON.stringify(stats));
 }

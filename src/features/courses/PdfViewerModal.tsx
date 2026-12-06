@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   Download,
@@ -12,11 +12,12 @@ import {
   Minimize2,
   CheckCircle2,
 } from 'lucide-react';
-import { openPdfExternally, downloadPdfFile } from '@/lib/utils/pdf-actions';
+import { openPdfExternally, downloadPdfFile, resolveAuthorizedPdfUrl } from '@/lib/utils/pdf-actions';
 
 interface PdfViewerModalProps {
   title: string;
   pagesCount: number;
+  fileUrl?: string;
   onClose: () => void;
   onNotify?: (message: string) => void;
 }
@@ -24,12 +25,15 @@ interface PdfViewerModalProps {
 export function PdfViewerModal({
   title,
   pagesCount,
+  fileUrl,
   onClose,
   onNotify,
 }: PdfViewerModalProps) {
   const [currentPage, setCurrentPage] = useState(1);
   const [isFullWindow, setIsFullWindow] = useState(false);
   const [localBanner, setLocalBanner] = useState<string | null>(null);
+  const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
+  const [isResolving, setIsResolving] = useState<boolean>(Boolean(fileUrl && fileUrl !== '#'));
 
   const triggerNotice = (msg: string) => {
     setLocalBanner(msg);
@@ -37,14 +41,29 @@ export function PdfViewerModal({
     setTimeout(() => setLocalBanner(null), 3500);
   };
 
-  const handleOpenExternal = () => {
-    openPdfExternally(title, pagesCount);
-    triggerNotice('تم فتح الملف في نافذة خارجية مستقلة بنجاح 📄');
+  useEffect(() => {
+    let cancelled = false;
+    if (!fileUrl || fileUrl === '#') {
+      setResolvedUrl(null); setIsResolving(false); return;
+    }
+    setIsResolving(true);
+    resolveAuthorizedPdfUrl(fileUrl).then((res) => {
+      if (cancelled) return;
+      setIsResolving(false);
+      if (res.url) setResolvedUrl(res.url);
+      else if (res.error) { if (onNotify) onNotify(res.error); onClose(); }
+    });
+    return () => { cancelled = true; };
+  }, [fileUrl, onClose, onNotify]);
+
+  const handleOpenExternal = async () => {
+    const res = await openPdfExternally(title, pagesCount, resolvedUrl || fileUrl);
+    triggerNotice(res.ok ? 'تم فتح الملف في نافذة خارجية مستقلة بنجاح 📄' : (res.error || 'تعذر فتح الملف'));
   };
 
-  const handleDownload = () => {
-    downloadPdfFile(title, pagesCount);
-    triggerNotice('جاري تحميل الملف إلى جهازك مباشرة ✅');
+  const handleDownload = async () => {
+    const res = await downloadPdfFile(title, pagesCount, resolvedUrl || fileUrl);
+    triggerNotice(res.ok ? 'جاري تحميل الملف إلى جهازك مباشرة ✅' : (res.error || 'تعذر تحميل الملف'));
   };
 
   return (
@@ -126,6 +145,16 @@ export function PdfViewerModal({
         )}
 
         {/* PDF Reader Page View */}
+        {isResolving ? (
+          <div className="flex-1 bg-slate-100 dark:bg-[#040D0E] p-6 flex items-center justify-center text-xs font-bold text-slate-500">
+            جارٍ التحقق وتجهيز الملف...
+          </div>
+        ) : resolvedUrl ? (
+          <div className="flex-1 bg-slate-100 dark:bg-[#040D0E] p-1 sm:p-2">
+            <iframe src={resolvedUrl} title={title} className="h-full w-full rounded-xl border-0 bg-white" />
+          </div>
+        ) : (
+        <>
         <div className="flex-1 bg-slate-100 dark:bg-[#040D0E] p-3 sm:p-6 overflow-y-auto flex items-center justify-center">
           <div
             className={`w-full ${
@@ -185,6 +214,8 @@ export function PdfViewerModal({
             <ChevronLeft className="h-4 w-4" />
           </button>
         </div>
+        </>
+        )}
       </div>
     </div>
   );

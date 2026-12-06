@@ -5,11 +5,12 @@ import { ExternalLink, X, Smartphone, Copy, Check } from 'lucide-react';
 
 /**
  * InAppBrowserBanner
- * Detects internal WebViews (Facebook, Instagram, WhatsApp, Telegram)
- * and warns Egyptian students to open the LMS in Safari / Chrome for full HLS video support.
+ * Detects internal WebViews (Facebook, Instagram, WhatsApp, Telegram, TikTok, Android wv)
+ * and guides students to open the platform in Safari / Chrome with Android intent & copy fallback.
  */
 export function InAppBrowserBanner() {
   const [isInAppBrowser, setIsInAppBrowser] = useState(false);
+  const [isAndroidDevice, setIsAndroidDevice] = useState(false);
   const [isDismissed, setIsDismissed] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -20,33 +21,71 @@ export function InAppBrowserBanner() {
     const inAppPatterns = [
       /FBAN/i,
       /FBAV/i,
+      /FB_IAB/i,
+      /Messenger/i,
       /Instagram/i,
       /WhatsApp/i,
       /Telegram/i,
-      /Line/i,
+      /TikTok/i,
+      /BytedanceWebview/i,
+      /musical_ly/i,
+      /Line\//i,
       /Twitter/i,
       /Snapchat/i,
+      /; wv\)/i,
     ];
 
+    setIsAndroidDevice(/Android/i.test(ua));
     const detected = inAppPatterns.some((pattern) => pattern.test(ua));
-    if (detected && !sessionStorage.getItem('dismissed_inapp_banner')) {
+    let wasDismissed = false;
+    try { wasDismissed = sessionStorage.getItem('dismissed_inapp_banner') === 'true'; } catch {}
+    if (detected && !wasDismissed) {
       setIsInAppBrowser(true);
     }
   }, []);
 
   const handleDismiss = () => {
     setIsDismissed(true);
-    sessionStorage.setItem('dismissed_inapp_banner', 'true');
+    try { sessionStorage.setItem('dismissed_inapp_banner', 'true'); } catch {}
   };
 
   const handleCopyLink = async () => {
+    const url = window.location.href;
+    let ok = false;
     try {
-      await navigator.clipboard.writeText(window.location.href);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        ok = true;
+      }
+    } catch {}
+
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = url;
+        ta.setAttribute('readonly', 'true');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {}
+    }
+
+    if (ok) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
-    } catch {
-      // Fallback
     }
+  };
+
+  const handleOpenInAndroidChrome = () => {
+    try {
+      const current = new URL(window.location.href);
+      const scheme = current.protocol.replace(':', '') || 'https';
+      const clean = `${current.host}${current.pathname}${current.search}${current.hash}`;
+      window.location.href = `intent://${clean}#Intent;scheme=${scheme};package=com.android.chrome;end`;
+    } catch {}
   };
 
   if (!isInAppBrowser || isDismissed) {
@@ -60,21 +99,32 @@ export function InAppBrowserBanner() {
     >
       <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
         <div className="flex items-center gap-3">
-          <div className="rounded-xl bg-gold/20 p-2 text-gold">
+          <div className="rounded-xl bg-gold/20 p-2 text-gold shrink-0">
             <Smartphone className="h-5 w-5 animate-pulse" />
           </div>
           <div>
-            <p className="text-sm font-bold text-gold">
-              ⚠️ أنت تتصفح من داخل تطبيق (فيسبوك أو واتساب أو تليجرام)
+            <p className="text-xs sm:text-sm font-bold text-gold">
+              ⚠️ أنت تتصفح من داخل تطبيق داخلي (واتساب / فيسبوك / تليجرام / تيك توك)
             </p>
-            <p className="text-xs text-slate-300">
-              للحصول على أفضل تجربة لمشاهدة الفيديوهات وتكبير الشاشة، اضغط على الثلاث نقاط (⋮) واختر{' '}
-              <span className="font-semibold text-white">"فتح في المتصفح" (Chrome أو Safari)</span>.
+            <p className="text-[11px] sm:text-xs text-slate-300">
+              لأعلى سلاسة في تشغيل الفيديوهات بدون تقطيع وتكبير الشاشة، افتح الصفحة في{' '}
+              <span className="font-semibold text-white">متصفح Chrome أو Safari</span>.
             </p>
           </div>
         </div>
 
-        <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+        <div className="flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto shrink-0">
+          {isAndroidDevice && (
+            <button
+              type="button"
+              onClick={handleOpenInAndroidChrome}
+              className="flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 transition hover:bg-emerald-400 active:scale-95"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+              <span>فتح في Chrome</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleCopyLink}

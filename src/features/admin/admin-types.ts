@@ -55,6 +55,9 @@ export interface AdminLessonItem {
   lesson_id: string;
   title: string;
   item_type: 'video' | 'pdf' | 'quiz' | 'homework' | 'solution_video' | 'solution_pdf';
+  video_provider?: 'cloudflare_r2' | 'youtube_unlisted';
+  solution_kind?: 'quiz' | 'homework' | null;
+  media_meta?: Record<string, any>;
   sort_order: number;
   r2_path_or_url?: string | null;
   exam_id?: string | null;

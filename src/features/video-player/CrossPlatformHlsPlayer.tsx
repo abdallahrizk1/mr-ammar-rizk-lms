@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useCallback, useState } from 'react';
+import React, { useEffect, useRef, useCallback, useState, memo } from 'react';
 import { Play, RotateCcw } from 'lucide-react';
 import { VideoPlayerControls } from './VideoPlayerControls';
 import { DoubleTapRippleOverlay } from './DoubleTapRippleOverlay';
@@ -23,7 +23,7 @@ const enablePitch = (v: HTMLVideoElement | null) => {
   el.preservesPitch = true; el.webkitPreservesPitch = true; el.mozPreservesPitch = true;
 };
 
-export function CrossPlatformHlsPlayer({
+function CrossPlatformHlsPlayerInner({
   lessonId, courseId, manifestUrl, studentName = 'طالب الثانوية العامة',
   studentPhone = '010XXXXXXXX', showWatermark = false, onLessonComplete, onRefreshManifest,
 }: CrossPlatformHlsPlayerProps) {
@@ -38,19 +38,15 @@ export function CrossPlatformHlsPlayer({
   const [areControlsVisible, setAreControlsVisible] = useState<boolean>(true);
   controlsVisibleRef.current = areControlsVisible;
 
-  const {
-    initialSavedSeconds, hasRestoredPositionRef, completionSentRef, playbackRate, playbackRateRef, volume, isMuted,
-    restorePositionAndPrefsOnMetadata, savePositionToStorage, checkCompletionMilestone, syncToDatabase,
-    handlePlaybackRateChange, handleVolumeChange, toggleMute,
-  } = useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, duration, onLessonComplete });
+  const { initialSavedSeconds, hasRestoredPositionRef, completionSentRef, playbackRate, playbackRateRef, volume, isMuted, restorePositionAndPrefsOnMetadata, savePositionToStorage, checkCompletionMilestone, syncToDatabase, handlePlaybackRateChange, handleVolumeChange, toggleMute } = useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, duration, onLessonComplete });
+  const { quality, autoQualityHeight, qualityOptions, handleQualityChange, handleNativeVideoErrorOrStall, resetNetworkRetries } = useHlsEngine({ videoRef, manifestUrl, lessonId, initialSavedSeconds, playbackRateRef, onDurationResolved: setDuration, onRefreshManifest });
 
-  const {
-    quality, autoQualityHeight, qualityOptions, handleQualityChange, handleNativeVideoErrorOrStall, resetNetworkRetries,
-  } = useHlsEngine({ videoRef, manifestUrl, lessonId, initialSavedSeconds, playbackRateRef, onDurationResolved: setDuration, onRefreshManifest });
-
+  useEffect(() => { setDuration(0); setIsPlaying(false); setBufferedEnd(0); setCurrentTime(initialSavedSeconds > 0 ? initialSavedSeconds : 0); }, [lessonId, manifestUrl, initialSavedSeconds]);
   useEffect(() => {
-    setDuration(0); setIsPlaying(false); setBufferedEnd(0); setCurrentTime(initialSavedSeconds > 0 ? initialSavedSeconds : 0);
-  }, [lessonId, manifestUrl, initialSavedSeconds]);
+    if (!isFullscreen || typeof document === 'undefined') return;
+    const prevOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prevOverflow; };
+  }, [isFullscreen]);
 
   const resetHideTimer = useCallback(() => {
     setAreControlsVisible(true);
@@ -65,8 +61,7 @@ export function CrossPlatformHlsPlayer({
 
   const handleScrubbingChange = useCallback((scrubbing: boolean) => {
     isScrubbingRef.current = scrubbing;
-    if (scrubbing) { if (hideTimerRef.current) clearTimeout(hideTimerRef.current); setAreControlsVisible(true); }
-    else resetHideTimer();
+    if (scrubbing) { if (hideTimerRef.current) clearTimeout(hideTimerRef.current); setAreControlsVisible(true); } else resetHideTimer();
   }, [resetHideTimer]);
 
   const clearBuffering = useCallback(() => {
@@ -76,40 +71,31 @@ export function CrossPlatformHlsPlayer({
 
   const handleWaiting = useCallback(() => {
     if (bufferingTimeoutRef.current) clearTimeout(bufferingTimeoutRef.current);
-    bufferingTimeoutRef.current = setTimeout(() => {
-      const v = videoRef.current; if (v && v.readyState < 3 && !v.paused) setIsBuffering(true);
-    }, 500);
+    bufferingTimeoutRef.current = setTimeout(() => { const v = videoRef.current; if (v && v.readyState < 3 && !v.paused) setIsBuffering(true); }, 500);
   }, []);
 
   const updateBufferedEnd = useCallback(() => {
     const v = videoRef.current; if (!v || !v.buffered || v.buffered.length === 0) return;
     const t = v.currentTime || 0; let end = 0;
-    for (let i = 0; i < v.buffered.length; i++) {
-      if (v.buffered.start(i) <= t + 1 && v.buffered.end(i) >= t) end = Math.max(end, v.buffered.end(i));
-    }
+    for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= t + 1 && v.buffered.end(i) >= t) end = Math.max(end, v.buffered.end(i));
     setBufferedEnd(end);
   }, []);
 
   useEffect(() => {
-    if (!isPlaying) { setAreControlsVisible(true); if (hideTimerRef.current) clearTimeout(hideTimerRef.current); }
-    else resetHideTimer();
+    if (!isPlaying) { setAreControlsVisible(true); if (hideTimerRef.current) clearTimeout(hideTimerRef.current); } else resetHideTimer();
     return () => { if (hideTimerRef.current) clearTimeout(hideTimerRef.current); if (bufferingTimeoutRef.current) clearTimeout(bufferingTimeoutRef.current); };
   }, [isPlaying, resetHideTimer]);
 
   useEffect(() => {
-    const onFs = () => {
-      const isFs = !!(document.fullscreenElement || (document as any).webkitFullscreenElement);
-      if (!isFs && isFullscreen) { setIsFullscreen(false); (screen.orientation as any)?.unlock?.(); }
-    };
-    const v = videoRef.current;
-    const onIOSIn = () => setIsFullscreen(true); const onIOSOut = () => { setIsFullscreen(false); (screen.orientation as any)?.unlock?.(); };
+    const onFs = () => { const isFs = !!(document.fullscreenElement || (document as any).webkitFullscreenElement); setIsFullscreen(isFs); if (!isFs) (screen.orientation as any)?.unlock?.(); };
+    const v = videoRef.current; const onIOSIn = () => setIsFullscreen(true); const onIOSOut = () => { setIsFullscreen(false); (screen.orientation as any)?.unlock?.(); };
     document.addEventListener('fullscreenchange', onFs); document.addEventListener('webkitfullscreenchange', onFs);
     if (v) { v.addEventListener('webkitbeginfullscreen', onIOSIn); v.addEventListener('webkitendfullscreen', onIOSOut); }
     return () => {
       document.removeEventListener('fullscreenchange', onFs); document.removeEventListener('webkitfullscreenchange', onFs);
       if (v) { v.removeEventListener('webkitbeginfullscreen', onIOSIn); v.removeEventListener('webkitendfullscreen', onIOSOut); }
     };
-  }, [isFullscreen]);
+  }, []);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current; if (!video) return;
@@ -134,41 +120,44 @@ export function CrossPlatformHlsPlayer({
     handleSeek(base + deltaSec);
   }, [currentTime, handleSeek]);
 
-  const { ripple, handleVideoPointerDown, handleVideoAreaClick } = useVideoGestures({
-    controlsVisibleRef, resetHideTimer, toggleControlsVisibility, togglePlay, handleSkip,
-  });
+  const { ripple, handleVideoPointerDown, handleVideoAreaClick } = useVideoGestures({ controlsVisibleRef, resetHideTimer, toggleControlsVisibility, togglePlay, handleSkip });
 
   const handleFullscreenToggle = useCallback(async () => {
     const container = containerRef.current; const video = videoRef.current; if (!container) return;
+    const wantExit = Boolean(document.fullscreenElement || (document as any).webkitFullscreenElement || isFullscreen);
     try {
-      if (document.fullscreenElement || (document as any).webkitFullscreenElement || isFullscreen) {
+      if (wantExit) {
         if (document.fullscreenElement && document.exitFullscreen) await document.exitFullscreen();
         else if ((document as any).webkitFullscreenElement && (document as any).webkitExitFullscreen) await (document as any).webkitExitFullscreen();
+        else if (video?.webkitExitFullscreen) try { video.webkitExitFullscreen(); } catch {}
         (screen.orientation as any)?.unlock?.(); setIsFullscreen(false);
+      } else if (container.requestFullscreen) {
+        await container.requestFullscreen(); setIsFullscreen(true); await (screen.orientation as any)?.lock?.('landscape')?.catch(() => {});
+      } else if ((container as any).webkitRequestFullscreen) {
+        await (container as any).webkitRequestFullscreen(); setIsFullscreen(true);
       } else {
-        if (container.requestFullscreen) await container.requestFullscreen();
-        else if ((container as any).webkitRequestFullscreen) await (container as any).webkitRequestFullscreen();
-        else if (video?.webkitEnterFullscreen) video.webkitEnterFullscreen();
         setIsFullscreen(true); await (screen.orientation as any)?.lock?.('landscape')?.catch(() => {});
       }
     } catch {
-      if (!isFullscreen && video?.webkitEnterFullscreen) { try { video.webkitEnterFullscreen(); } catch {} }
-      setIsFullscreen((p) => { const next = !p; if (next) (screen.orientation as any)?.lock?.('landscape')?.catch(() => {}); else (screen.orientation as any)?.unlock?.(); return next; });
+      if (wantExit) { (screen.orientation as any)?.unlock?.(); setIsFullscreen(false); }
+      else { if (video?.webkitEnterFullscreen && !qualityOptions?.length) try { video.webkitEnterFullscreen(); } catch {} setIsFullscreen(true); }
     }
-  }, [isFullscreen]);
+  }, [isFullscreen, qualityOptions?.length]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement as HTMLElement | null;
-      if ((activeEl?.tagName === 'INPUT' && (activeEl as HTMLInputElement).type !== 'range') || activeEl?.tagName === 'TEXTAREA' || activeEl?.isContentEditable) return;
+      if ((activeEl?.tagName === 'INPUT' && (activeEl as HTMLInputElement).type !== 'range') || activeEl?.tagName === 'TEXTAREA' || activeEl?.tagName === 'SELECT' || activeEl?.isContentEditable) return;
+      if ((activeEl?.tagName === 'BUTTON' || activeEl?.tagName === 'A') && !containerRef.current?.contains(activeEl)) return;
       const key = e.key?.toLowerCase() || ''; const code = e.code || '';
-      if (e.key === ' ' || key === 'k' || code === 'Space' || code === 'KeyK') { e.preventDefault(); togglePlay(); }
+      if (e.key === ' ' || key === 'k' || code === 'Space' || code === 'KeyK') { if (activeEl?.tagName === 'BUTTON') return; e.preventDefault(); togglePlay(); }
       else if (e.key === 'ArrowLeft' || code === 'ArrowLeft') { e.preventDefault(); handleSkip(-10); }
       else if (e.key === 'ArrowRight' || code === 'ArrowRight') { e.preventDefault(); handleSkip(10); }
       else if (key === 'm' || code === 'KeyM') { e.preventDefault(); toggleMute(); }
       else if (key === 'f' || code === 'KeyF') { e.preventDefault(); handleFullscreenToggle(); }
       else if ((e.key === 'Escape' || code === 'Escape') && isFullscreen) {
         e.preventDefault(); if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+        else if ((document as any).webkitFullscreenElement && (document as any).webkitExitFullscreen) (document as any).webkitExitFullscreen();
         (screen.orientation as any)?.unlock?.(); setIsFullscreen(false);
       }
     };
@@ -176,16 +165,15 @@ export function CrossPlatformHlsPlayer({
   }, [togglePlay, handleSkip, toggleMute, handleFullscreenToggle, isFullscreen]);
 
   const isEnded = duration > 0 && currentTime >= duration;
-
   return (
-    <div ref={containerRef} dir="ltr" tabIndex={0} onPointerMove={(e) => { if (e.pointerType === 'mouse') resetHideTimer(); }} className={`group relative w-full select-none bg-black focus:outline-none touch-manipulation overflow-hidden ${isFullscreen ? 'fixed inset-0 z-50 h-[100dvh] w-screen flex items-center justify-center' : 'aspect-video rounded-xl sm:rounded-2xl shadow-2xl border border-teal-500/25'}`}>
+    <div ref={containerRef} dir="ltr" tabIndex={0} onPointerMove={(e) => { if (e.pointerType === 'mouse') resetHideTimer(); }} className={`group relative w-full select-none bg-black focus:outline-none touch-manipulation overflow-hidden ${isFullscreen ? 'fixed inset-0 z-[65] h-[100dvh] w-screen flex items-center justify-center' : 'aspect-video rounded-xl sm:rounded-2xl shadow-2xl border border-teal-500/25'}`}>
       <div onPointerDown={handleVideoPointerDown} onClick={handleVideoAreaClick} className="relative h-full w-full cursor-pointer flex items-center justify-center overflow-hidden bg-black">
         <video
-          ref={videoRef} preload="auto" playsInline webkit-playsinline="true" muted={isMuted} controlsList="nodownload" onContextMenu={(e) => e.preventDefault()}
+          ref={videoRef} preload="auto" playsInline webkit-playsinline="true" x5-playsinline="true" x5-video-player-type="h5-page" muted={isMuted} controlsList="nodownload" onContextMenu={(e) => e.preventDefault()}
           onLoadedMetadata={(e) => { const v = e.currentTarget; enablePitch(v); if (Number.isFinite(v.duration) && v.duration > 0) setDuration(v.duration); restorePositionAndPrefsOnMetadata(v); updateBufferedEnd(); }}
           onRateChange={(e) => enablePitch(e.currentTarget)}
           onDurationChange={(e) => { const d = e.currentTarget.duration; if (Number.isFinite(d) && d > 0) setDuration(d); }}
-          onProgress={updateBufferedEnd} onWaiting={handleWaiting} onError={handleNativeVideoErrorOrStall} onStalled={handleNativeVideoErrorOrStall}
+          onProgress={updateBufferedEnd} onWaiting={handleWaiting} onError={handleNativeVideoErrorOrStall}
           onSeeked={() => { clearBuffering(); const v = videoRef.current; if (v && Number.isFinite(v.currentTime) && Date.now() - lastSeekTimestampRef.current >= 300) setCurrentTime(v.currentTime); }}
           onCanPlay={clearBuffering} onPlaying={() => { clearBuffering(); resetNetworkRetries(); setIsPlaying(true); }}
           onPlay={(e) => { applyPitchAndSpeed(e.currentTarget, playbackRateRef.current); setIsPlaying(true); }} onPause={() => setIsPlaying(false)}
@@ -197,8 +185,12 @@ export function CrossPlatformHlsPlayer({
             if (!v.seeking) { savePositionToStorage(v.currentTime); checkCompletionMilestone(v.currentTime, effDur); } updateBufferedEnd();
           }}
           onEnded={() => {
-            setIsPlaying(false); const v = videoRef.current; if (v && Number.isFinite(v.duration)) { setCurrentTime(v.duration); syncToDatabase(v.duration); }
-            if (!completionSentRef.current && onLessonComplete) { completionSentRef.current = true; onLessonComplete(lessonId, v?.duration || duration); }
+            setIsPlaying(false); const v = videoRef.current; const endDur = (v && Number.isFinite(v.duration) && v.duration > 0) ? v.duration : duration;
+            if (endDur > 0) { setCurrentTime(endDur); savePositionToStorage(endDur, true); }
+            if (!/-(?:sol-q|sol-hw)$/i.test(lessonId)) {
+              if (!completionSentRef.current && onLessonComplete) { completionSentRef.current = true; onLessonComplete(lessonId, endDur); }
+              else syncToDatabase(endDur, !completionSentRef.current);
+            }
           }}
           className="h-full w-full object-contain pointer-events-none"
         />
@@ -217,3 +209,5 @@ export function CrossPlatformHlsPlayer({
     </div>
   );
 }
+
+export const CrossPlatformHlsPlayer = memo(CrossPlatformHlsPlayerInner);

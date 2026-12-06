@@ -101,35 +101,95 @@ export function buildPrintableDocumentHtml(title: string, pagesCount: number): s
 </html>`;
 }
 
-export function openPdfExternally(title: string, pagesCount: number = 10): void {
-  if (typeof window === 'undefined') return;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PDF_CACHE_TTL_MS = 30 * 60 * 1000;
+const pdfUrlCache = new Map<string, { url: string; expiresAt: number }>();
+
+export async function resolveAuthorizedPdfUrl(
+  rawUrlOrId?: string | null,
+  supabaseOverride?: any
+): Promise<{ url: string | null; isFallback: boolean; error?: string }> {
+  const trimmed = (rawUrlOrId || '').trim();
+  if (!trimmed || trimmed === '#') return { url: null, isFallback: true };
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('/')) {
+    return { url: trimmed, isFallback: false };
+  }
+  const cached = pdfUrlCache.get(trimmed);
+  if (cached && cached.expiresAt > Date.now()) return { url: cached.url, isFallback: false };
+
+  if (UUID_RE.test(trimmed) || (!trimmed.includes('/') && trimmed.length > 20)) {
+    try {
+      const supabase = supabaseOverride ?? (await import('@/lib/supabase/client')).createClient();
+      const { verifyClientSession, handleProtectedRpcAuthFailure } = await import('@/lib/supabase/client-session');
+      const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
+      if (!session?.user) return { url: null, isFallback: false, error: 'انتهت جلستك، يرجى تسجيل الدخول أولاً' };
+      const { data, error } = await supabase.rpc('get_authorized_lesson_item_content', { p_item_id: trimmed });
+      if (error || !data?.r2_path_or_url) {
+        if (error) await handleProtectedRpcAuthFailure(error, supabase);
+        const msg = error?.message || '';
+        if (msg.includes('SOLUTION_LOCKED')) return { url: null, isFallback: false, error: 'ملف الحل مقفول 🔒 — يفتح بعد تسليم واجتياز الامتحان المرتبط به' };
+        if (msg.includes('LESSON_LOCKED')) return { url: null, isFallback: false, error: 'هذه المحاضرة مقفولة 🔒 — يجب الاشتراك واجتياز المحاضرة السابقة أولاً' };
+        return { url: null, isFallback: false, error: 'تعذر تحميل رابط الملف حالياً' };
+      }
+      pdfUrlCache.set(trimmed, { url: data.r2_path_or_url, expiresAt: Date.now() + PDF_CACHE_TTL_MS });
+      return { url: data.r2_path_or_url, isFallback: false };
+    } catch {
+      return { url: null, isFallback: false, error: 'تعذر الاتصال بالخادم لتحميل الملف' };
+    }
+  }
+  return { url: null, isFallback: true };
+}
+
+function openTargetUrlInNewTab(url: string): void {
+  const win = window.open(url, '_blank', 'noopener,noreferrer');
+  if (!win) {
+    const a = document.createElement('a');
+    a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  }
+}
+
+export async function openPdfExternally(
+  title: string,
+  pagesCount: number = 10,
+  fileUrlOrId?: string | null
+): Promise<{ ok: boolean; error?: string }> {
+  if (typeof window === 'undefined') return { ok: false };
+  const resolved = await resolveAuthorizedPdfUrl(fileUrlOrId);
+  if (!resolved.isFallback) {
+    if (!resolved.url) return { ok: false, error: resolved.error };
+    openTargetUrlInNewTab(resolved.url);
+    return { ok: true };
+  }
   const html = buildPrintableDocumentHtml(title, pagesCount);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
-  const win = window.open(url, '_blank');
-  if (!win) {
-    const a = document.createElement('a');
-    a.href = url;
-    a.target = '_blank';
-    a.rel = 'noopener';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-  }
+  openTargetUrlInNewTab(url);
   setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return { ok: true };
 }
 
-export function downloadPdfFile(title: string, pagesCount: number = 10): void {
-  if (typeof window === 'undefined') return;
+export async function downloadPdfFile(
+  title: string,
+  pagesCount: number = 10,
+  fileUrlOrId?: string | null
+): Promise<{ ok: boolean; error?: string }> {
+  if (typeof window === 'undefined') return { ok: false };
+  const cleanName = title.replace(/[\\/:*?"<>|]/g, '-').trim() || 'document';
+  const resolved = await resolveAuthorizedPdfUrl(fileUrlOrId);
+  if (!resolved.isFallback) {
+    if (!resolved.url) return { ok: false, error: resolved.error };
+    const a = document.createElement('a');
+    a.href = resolved.url; a.download = `${cleanName}.pdf`; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    return { ok: true };
+  }
   const html = buildPrintableDocumentHtml(title, pagesCount);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  const cleanName = title.replace(/[\\/:*?"<>|]/g, '-').trim() || 'document';
-  a.href = url;
-  a.download = `${cleanName}.html`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+  a.href = url; a.download = `${cleanName}.html`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+  return { ok: true };
 }

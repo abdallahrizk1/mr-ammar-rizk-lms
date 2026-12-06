@@ -1,26 +1,68 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Plus, Video, FileText, CheckSquare, Lock, Trash2 } from 'lucide-react';
+import { Plus, Video, FileText, CheckSquare, Lock, Trash2, Youtube, Pencil } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { extractYouTubeVideoId } from '@/lib/utils/youtube-url';
+import { inspectYouTubeUnlistedAction } from '@/app/actions/hls-upload-actions';
+import { AddLessonItemModal } from './AddLessonItemModal';
 import type { AdminLesson, AdminLessonItem } from './admin-types';
 
-interface LessonItemManagerProps { lesson: AdminLesson; }
+interface LessonItemManagerProps { lesson: AdminLesson; courseId?: string; }
 
-export function LessonItemManager({ lesson }: LessonItemManagerProps) {
+export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) {
   const [items, setItems] = useState<AdminLessonItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<AdminLessonItem | null>(null);
   const [itemType, setItemType] = useState<AdminLessonItem['item_type']>('video');
+  const [videoProvider, setVideoProvider] = useState<'cloudflare_r2' | 'youtube_unlisted'>('cloudflare_r2');
+  const [solutionKind, setSolutionKind] = useState<'quiz' | 'homework'>('quiz');
   const [title, setTitle] = useState('');
   const [r2Path, setR2Path] = useState('');
-  const [durationSec, setDurationSec] = useState('1800');
+  const [durationMinutes, setDurationMinutes] = useState('30');
+  const [exactDurationSec, setExactDurationSec] = useState<number | null>(null);
+  const [mediaMeta, setMediaMeta] = useState<Record<string, any>>({});
+  const [ytCheckMsg, setYtCheckMsg] = useState<string | null>(null);
+  const [verifiedYtId, setVerifiedYtId] = useState<string | null>(null);
+  const [isCheckingYt, setIsCheckingYt] = useState(false);
   const [unlockAfterExam, setUnlockAfterExam] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [exams, setExams] = useState<{ id: string; title: string; exam_type?: string }[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<string>('');
+
+  const isVideoLike = itemType === 'video' || itemType === 'solution_video';
+  const isSolutionLike = itemType === 'solution_video' || itemType === 'solution_pdf';
+
+  const resetModalForAdd = () => {
+    setEditingItem(null); setItemType('video'); setVideoProvider('cloudflare_r2'); setSolutionKind('quiz');
+    setTitle(''); setR2Path(''); setDurationMinutes('30'); setExactDurationSec(null); setMediaMeta({});
+    setYtCheckMsg(null); setVerifiedYtId(null); setUnlockAfterExam(false); setSelectedExamId(''); setErrorMsg(null);
+  };
+
+  const openModalForEdit = (item: AdminLessonItem) => {
+    setEditingItem(item);
+    setItemType(item.item_type);
+    const prov = item.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2';
+    setVideoProvider(prov);
+    const solK = item.solution_kind === 'homework' ? 'homework' : 'quiz';
+    setSolutionKind(solK);
+    setTitle(item.title || '');
+    const pathVal = item.r2_path_or_url || '';
+    setR2Path(pathVal);
+    const durSec = Number(item.duration_seconds || 0);
+    setExactDurationSec(durSec > 0 ? durSec : null);
+    setDurationMinutes(durSec > 0 ? String(Math.max(1, Math.round(durSec / 60))) : '30');
+    setMediaMeta(item.media_meta || {});
+    setYtCheckMsg(null);
+    setVerifiedYtId(prov === 'youtube_unlisted' ? extractYouTubeVideoId(pathVal) : null);
+    setUnlockAfterExam(Boolean(item.unlock_after_exam_id));
+    setSelectedExamId(item.exam_id || item.unlock_after_exam_id || '');
+    setErrorMsg(null);
+    setIsModalOpen(true);
+  };
 
   const fetchItems = async () => {
     setIsLoading(true); setErrorMsg(null);
@@ -29,22 +71,35 @@ export function LessonItemManager({ lesson }: LessonItemManagerProps) {
       const { session } = await verifyClientSession({ supabase });
       if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsLoading(false); return; }
       const [itemsRes, examsRes] = await Promise.all([
-        supabase.from('lesson_items').select('*').eq('lesson_id', lesson.id).is('deleted_at', null).order('sort_order', { ascending: true }),
+        supabase.rpc('admin_get_lesson_items_with_paths', { p_lesson_id: lesson.id }),
         supabase.from('exams').select('id, title, exam_type').eq('lesson_id', lesson.id).is('deleted_at', null),
       ]);
       const err = itemsRes.error || examsRes.error;
       if (err) { await handleProtectedRpcAuthFailure(err, supabase); setErrorMsg(err.message || 'تعذر تحميل عناصر المحاضرة'); }
       else {
-        if (itemsRes.data) setItems(itemsRes.data);
-        if (examsRes.data) { setExams(examsRes.data); if (examsRes.data.length > 0) setSelectedExamId(examsRes.data[0].id); }
+        if (Array.isArray(itemsRes.data)) setItems(itemsRes.data);
+        if (examsRes.data) setExams(examsRes.data);
       }
     } catch { setErrorMsg('حدث خطأ في الاتصال بالسيرفر'); }
     setIsLoading(false);
   };
 
-  useEffect(() => { fetchItems(); }, [lesson.id]);
+  useEffect(() => { void fetchItems(); }, [lesson.id]);
 
-  const handleAddItem = async (e: React.FormEvent) => {
+  const handleVerifyYouTube = async () => {
+    if (!r2Path.trim()) return;
+    setIsCheckingYt(true); setYtCheckMsg(null); setErrorMsg(null);
+    const res = await inspectYouTubeUnlistedAction(r2Path.trim());
+    setIsCheckingYt(false);
+    if (!res.success || !res.videoId) { setVerifiedYtId(null); setErrorMsg(res.error || 'رابط يوتيوب غير صالح'); return; }
+    setR2Path(res.videoId);
+    setVerifiedYtId(res.videoId);
+    if (!title.trim() && res.title) setTitle(res.title);
+    setMediaMeta((prev) => ({ ...prev, thumbnailUrl: res.thumbnailUrl, authorName: res.authorName }));
+    setYtCheckMsg(`تم التحقق: ${res.title || res.videoId} (جاهز للتضمين ✅)`);
+  };
+
+  const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
     setIsSaving(true); setErrorMsg(null);
@@ -52,16 +107,58 @@ export function LessonItemManager({ lesson }: LessonItemManagerProps) {
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase });
       if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsSaving(false); return; }
+
       const isExamItem = itemType === 'quiz' || itemType === 'homework';
-      const { data, error } = await supabase.from('lesson_items').insert({
-        lesson_id: lesson.id, title: title.trim(), item_type: itemType, sort_order: items.length + 1,
-        exam_id: isExamItem ? (selectedExamId || null) : null, r2_path_or_url: isExamItem ? null : (r2Path.trim() || null),
-        duration_seconds: itemType === 'video' ? Number(durationSec) || 0 : 0,
-        unlock_after_exam_id: !isExamItem && unlockAfterExam && selectedExamId ? selectedExamId : null,
-      }).select().single();
-      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setErrorMsg(error.message || 'تعذر إضافة العنصر'); }
-      else if (data) { setItems((prev) => [...prev, data]); setTitle(''); setR2Path(''); setIsModalOpen(false); }
-    } catch { setErrorMsg('حدث خطأ أثناء الإضافة'); }
+      if (isExamItem && !selectedExamId) {
+        setErrorMsg('يرجى اختيار الامتحان المطابق لنوع العنصر أولاً.');
+        setIsSaving(false); return;
+      }
+
+      let finalPath = isExamItem ? null : (r2Path.trim() || null);
+      let finalMeta = { ...mediaMeta };
+
+      if (isVideoLike && videoProvider === 'youtube_unlisted') {
+        const extracted = extractYouTubeVideoId(finalPath || '');
+        if (extracted && verifiedYtId === extracted) {
+          finalPath = extracted;
+        } else {
+          const ytCheck = await inspectYouTubeUnlistedAction(finalPath || '');
+          if (!ytCheck.success || !ytCheck.videoId) {
+            setErrorMsg(ytCheck.error || 'يرجى إدخال رابط يوتيوب غير مدرج صالح ومسموح بتضمينه.');
+            setIsSaving(false); return;
+          }
+          finalPath = ytCheck.videoId;
+          setVerifiedYtId(ytCheck.videoId);
+          finalMeta = { ...finalMeta, thumbnailUrl: ytCheck.thumbnailUrl, authorName: ytCheck.authorName };
+        }
+      }
+
+      const computedDur = isVideoLike ? (exactDurationSec ?? Math.max(60, Math.round((Number(durationMinutes) || 30) * 60))) : 0;
+      const matchingUnlockExam = isSolutionLike
+        ? (selectedExamId || exams.find((x) => x.exam_type === solutionKind)?.id || null)
+        : (selectedExamId || null);
+      const targetUnlockExam = !isExamItem && unlockAfterExam ? matchingUnlockExam : null;
+      if (!isExamItem && unlockAfterExam && !targetUnlockExam) {
+        setErrorMsg('يرجى اختيار الامتحان المطلوب لقفل العنصر أو إنشاء امتحان للمحاضرة أولاً.');
+        setIsSaving(false); return;
+      }
+
+      const { data, error } = await supabase.rpc('admin_upsert_lesson_item', {
+        p_item_id: editingItem?.id ?? null, p_lesson_id: lesson.id, p_title: title.trim(), p_item_type: itemType,
+        p_video_provider: isVideoLike ? videoProvider : 'cloudflare_r2',
+        p_r2_path_or_url: finalPath, p_exam_id: isExamItem ? selectedExamId : null,
+        p_unlock_after_exam_id: targetUnlockExam, p_duration_seconds: computedDur,
+        p_sort_order: editingItem ? editingItem.sort_order : items.length + 1,
+        p_solution_kind: isSolutionLike ? solutionKind : null, p_media_meta: finalMeta,
+      });
+
+      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setErrorMsg(error.message || 'تعذر حفظ العنصر'); }
+      else if (data) {
+        const saved = data as AdminLessonItem;
+        setItems((prev) => (editingItem ? prev.map((it) => (it.id === editingItem.id ? saved : it)) : [...prev, saved]));
+        resetModalForAdd(); setIsModalOpen(false);
+      }
+    } catch { setErrorMsg('حدث خطأ أثناء الحفظ'); }
     setIsSaving(false);
   };
 
@@ -83,138 +180,56 @@ export function LessonItemManager({ lesson }: LessonItemManagerProps) {
       <div className="flex items-center justify-between border-b border-slate-100 dark:border-teal-500/10 pb-3">
         <div>
           <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <span>عناصر ومحتويات المحاضرة:</span>
-            <span className="text-bio-teal dark:text-emerald-400">{lesson.title}</span>
+            <span>عناصر ومحتويات المحاضرة:</span><span className="text-bio-teal dark:text-emerald-400">{lesson.title}</span>
           </h4>
-          <p className="text-[11px] text-slate-500 dark:text-teal-200/60 mt-0.5">
-            فيديو HLS، مذكرة PDF، كويز، واجب، وفيديوهات الحل المقفولة
-          </p>
+          <p className="text-[11px] text-slate-500 dark:text-teal-200/60 mt-0.5">فيديو Cloudflare HLS أو يوتيوب غير مدرج، مذكرة PDF، كويز، واجب، وفيديوهات الحل</p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setIsModalOpen(true)}
-          className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs font-bold hover:bg-bio-deep"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          <span>إضافة عنصر للمحاضرة</span>
+        <button type="button" onClick={() => { resetModalForAdd(); setIsModalOpen(true); }} className="flex items-center gap-1 px-3 py-1.5 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs font-bold hover:bg-bio-deep">
+          <Plus className="h-3.5 w-3.5" /><span>إضافة عنصر للمحاضرة</span>
         </button>
       </div>
 
       {isLoading ? (
         <div className="p-4 text-center text-xs text-slate-400">جارٍ تحميل العناصر...</div>
       ) : items.length === 0 ? (
-        <div className="p-6 text-center text-xs text-slate-400">
-          لم يتم إضافة أي عناصر لهذه المحاضرة بعد. انقر على &quot;إضافة عنصر&quot; لرفع فيديو أو مذكرة.
-        </div>
+        <div className="p-6 text-center text-xs text-slate-400">لم يتم إضافة أي عناصر لهذه المحاضرة بعد. انقر على &quot;إضافة عنصر&quot; لرفع فولدر HLS أو رابط يوتيوب.</div>
       ) : (
         <div className="space-y-2">
           {items.map((item, idx) => (
-            <div
-              key={item.id}
-              className="flex items-center justify-between p-3 rounded-xl border border-slate-100 dark:border-teal-500/10 bg-slate-50 dark:bg-[#071719]"
-            >
+            <div key={item.id} className="flex items-center justify-between p-3 rounded-xl border border-slate-100 dark:border-teal-500/10 bg-slate-50 dark:bg-[#071719]">
               <div className="flex items-center gap-2.5">
                 <span className="text-[10px] font-bold text-slate-400">#{idx + 1}</span>
-                {item.item_type.includes('video') ? (
-                  <Video className="h-4 w-4 text-emerald-500" />
-                ) : item.item_type.includes('pdf') ? (
-                  <FileText className="h-4 w-4 text-blue-500" />
-                ) : (
-                  <CheckSquare className="h-4 w-4 text-amber-500" />
-                )}
+                {item.item_type.includes('video') ? (item.video_provider === 'youtube_unlisted' ? <Youtube className="h-4 w-4 text-rose-500" /> : <Video className="h-4 w-4 text-emerald-500" />) : item.item_type.includes('pdf') ? <FileText className="h-4 w-4 text-blue-500" /> : <CheckSquare className="h-4 w-4 text-amber-500" />}
                 <div>
-                  <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <div className="text-xs font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
                     <span>{item.title}</span>
-                    {item.unlock_after_exam_id && (
-                      <span className="flex items-center gap-0.5 text-[10px] text-amber-600 bg-amber-500/10 px-1.5 py-0.5 rounded">
-                        <Lock className="h-2.5 w-2.5" />
-                        <span>يفتح بعد الامتحان</span>
-                      </span>
-                    )}
+                    {item.video_provider === 'youtube_unlisted' && <span className="text-[10px] text-rose-500 bg-rose-500/10 px-1.5 py-0.5 rounded">YouTube غير مدرج</span>}
+                    {item.solution_kind && <span className="text-[10px] text-teal-600 dark:text-teal-300 bg-teal-500/10 px-1.5 py-0.5 rounded">{item.solution_kind === 'homework' ? 'حل الواجب' : 'حل الكويز'}</span>}
+                    {item.unlock_after_exam_id && <span className="flex items-center gap-0.5 text-[10px] text-amber-600 bg-amber-500/10 px-1.5 py-0.5 rounded"><Lock className="h-2.5 w-2.5" /><span>يفتح بعد الامتحان</span></span>}
                   </div>
-                  <span className="text-[10px] text-slate-400 capitalize">
-                    {item.item_type.replace('_', ' ')}
-                  </span>
+                  <span className="text-[10px] text-slate-400">{item.item_type.replace('_', ' ')}{item.duration_seconds ? ` • ${Math.max(1, Math.round(item.duration_seconds / 60))} دقيقة` : ''}</span>
                 </div>
               </div>
-
-              <button
-                type="button"
-                onClick={() => handleDeleteItem(item.id)}
-                className="p-1 rounded-lg text-slate-400 hover:text-rose-500 transition"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button type="button" onClick={() => openModalForEdit(item)} title="تعديل العنصر" className="p-1 rounded-lg text-slate-400 hover:text-bio-teal dark:hover:text-emerald-400 transition"><Pencil className="h-3.5 w-3.5" /></button>
+                <button type="button" onClick={() => handleDeleteItem(item.id)} title="حذف العنصر" className="p-1 rounded-lg text-slate-400 hover:text-rose-500 transition"><Trash2 className="h-3.5 w-3.5" /></button>
+              </div>
             </div>
           ))}
         </div>
       )}
 
-      {/* Add Item Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <form onSubmit={handleAddItem} className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0D2628] p-5 space-y-3">
-            <h4 className="text-sm font-bold text-slate-900 dark:text-white">إضافة عنصر جديد للمحاضرة</h4>
-
-            <div>
-              <label className="text-[11px] font-bold block mb-1">نوع العنصر</label>
-              <select
-                value={itemType}
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                onChange={(e) => { const v = e.target.value as any; setItemType(v); const m = exams.find((x) => x.exam_type === v); setSelectedExamId(m ? m.id : ''); }}
-                className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]"
-              >
-                <option value="video">فيديو شرح HLS</option>
-                <option value="pdf">مذكرة شرح PDF</option>
-                <option value="quiz">كويز المحاضرة</option>
-                <option value="homework">واجب المحاضرة</option>
-                <option value="solution_video">فيديو حل الكويز / الواجب</option>
-                <option value="solution_pdf">ملف إجابات ونموذج حل PDF</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="text-[11px] font-bold block mb-1">عنوان العنصر *</label>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="مثال: فيديو شرح الجزء الأول من الدعامة"
-                className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]"
-                required
-              />
-            </div>
-
-            {(itemType === 'quiz' || itemType === 'homework') ? (
-              <div>
-                <label className="text-[11px] font-bold block mb-1">ربط بالامتحان المنشأ *</label>
-                <select value={selectedExamId} onChange={(e) => setSelectedExamId(e.target.value)} className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]" required>
-                  <option value="">{exams.length ? '-- اختر الامتحان --' : 'أنشئ امتحاناً لهذه المحاضرة من بنك الامتحانات أولاً'}</option>
-                  {exams.map((ex) => <option key={ex.id} value={ex.id}>{ex.title}</option>)}
-                </select>
-              </div>
-            ) : (
-              <>
-                <div>
-                  <label className="text-[11px] font-bold block mb-1">مسار الملف في Cloudflare R2 / URL</label>
-                  <input type="text" value={r2Path} onChange={(e) => setR2Path(e.target.value)} placeholder="r2://courses/chapter-1/lecture-1/master.m3u8" className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719] text-left" dir="ltr" />
-                </div>
-                <div className="flex items-center gap-2 p-2 rounded-xl bg-slate-50 dark:bg-[#071719] border text-xs">
-                  <input type="checkbox" id="unlockCheck" checked={unlockAfterExam} onChange={(e) => setUnlockAfterExam(e.target.checked)} className="h-4 w-4 rounded accent-bio-teal" />
-                  <label htmlFor="unlockCheck" className="cursor-pointer font-bold">🔒 قفل هذا العنصر حتى يقوم الطالب بتسليم الامتحان</label>
-                </div>
-              </>
-            )}
-
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setIsModalOpen(false)} className="px-3 py-1.5 rounded-lg border text-xs">إلغاء</button>
-              <button type="submit" disabled={isSaving} className="px-4 py-1.5 rounded-lg bg-bio-teal text-white text-xs font-bold">
-                {isSaving ? 'جارٍ الإضافة...' : 'إضافة العنصر'}
-              </button>
-            </div>
-          </form>
-        </div>
+        <AddLessonItemModal
+          lessonId={lesson.id} courseId={courseId} editingItemId={editingItem?.id ?? null} itemType={itemType} setItemType={setItemType}
+          solutionKind={solutionKind} setSolutionKind={setSolutionKind} videoProvider={videoProvider} setVideoProvider={setVideoProvider}
+          title={title} setTitle={setTitle} r2Path={r2Path} setR2Path={setR2Path} durationMinutes={durationMinutes}
+          setDurationMinutes={setDurationMinutes} setExactDurationSec={setExactDurationSec} setMediaMeta={setMediaMeta}
+          ytCheckMsg={ytCheckMsg} onClearYtVerification={() => { setYtCheckMsg(null); setVerifiedYtId(null); }} isCheckingYt={isCheckingYt} onVerifyYouTube={handleVerifyYouTube}
+          unlockAfterExam={unlockAfterExam} setUnlockAfterExam={setUnlockAfterExam} exams={exams}
+          selectedExamId={selectedExamId} setSelectedExamId={setSelectedExamId} isSaving={isSaving}
+          onClose={() => { setIsModalOpen(false); setEditingItem(null); }} onSubmit={handleSaveItem}
+        />
       )}
     </div>
   );

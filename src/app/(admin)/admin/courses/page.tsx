@@ -44,7 +44,7 @@ export default function AdminCoursesPage() {
       {/* 3. Lesson Items for Selected Lesson */}
       {selectedLesson && (
         <div className="pt-4 border-t border-slate-200 dark:border-teal-500/20">
-          <LessonItemManager lesson={selectedLesson} />
+          <LessonItemManager lesson={selectedLesson} courseId={selectedCourse?.id} />
         </div>
       )}
     </div>

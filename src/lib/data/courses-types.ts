@@ -4,11 +4,15 @@ export interface LectureMaterials {
   title: string;
   description: string;
   isUnlocked: boolean;
+  publishAt?: string | null;
+  requiredPassPercentage?: number;
   video: {
     title: string;
     duration: string;
     durationSec: number;
     hlsUrl: string;
+    videoProvider?: 'cloudflare_r2' | 'youtube_unlisted';
+    thumbnailUrl?: string;
   };
   pdf: {
     title: string;
@@ -30,6 +34,7 @@ export interface LectureMaterials {
     passingScorePercent: number;
     isPassed: boolean;
     studentScore?: number;
+    bestPercentage?: number;
   };
   homework: {
     id: string;
@@ -37,18 +42,25 @@ export interface LectureMaterials {
     description: string;
     questionsCount: number;
     totalGrade: number;
+    passingScorePercent?: number;
     isSubmitted: boolean;
+    isPassed?: boolean;
     studentScore?: number;
+    bestPercentage?: number;
   };
   solution: {
     quizVideoTitle: string;
     quizVideoUrl: string;
+    quizVideoProvider?: 'cloudflare_r2' | 'youtube_unlisted';
     quizPdfTitle: string;
     quizPdfUrl: string;
+    quizSolutionUnlocked?: boolean;
     homeworkVideoTitle: string;
     homeworkVideoUrl: string;
+    homeworkVideoProvider?: 'cloudflare_r2' | 'youtube_unlisted';
     homeworkPdfTitle: string;
     homeworkPdfUrl: string;
+    homeworkSolutionUnlocked?: boolean;
   };
 }
 
@@ -69,6 +81,7 @@ export interface CourseItem {
   isComprehensive?: boolean;
   isEnrolled: boolean;
   isFree?: boolean;
+  hasContentAccess?: boolean;
   hiddenInMyCourses?: boolean;
   isTemporary?: boolean;
   isSuggested?: boolean;

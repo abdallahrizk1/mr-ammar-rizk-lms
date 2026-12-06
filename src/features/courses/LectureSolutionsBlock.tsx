@@ -8,7 +8,7 @@ import { openPdfExternally, downloadPdfFile } from '@/lib/utils/pdf-actions';
 interface LectureSolutionsBlockProps {
   lecture: LectureMaterials;
   onPlayVideo: (hlsUrl: string, title: string, lessonId: string) => void;
-  onOpenPdf: (title: string, pagesCount: number) => void;
+  onOpenPdf: (title: string, pagesCount: number, fileUrl?: string) => void;
   onNotify?: (message: string) => void;
 }
 
@@ -18,17 +18,17 @@ export function LectureSolutionsBlock({
   onOpenPdf,
   onNotify,
 }: LectureSolutionsBlockProps) {
-  const quizUnlocked = lecture.quiz.isPassed;
-  const homeworkUnlocked = lecture.homework.isSubmitted;
+  const quizUnlocked = Boolean(lecture.quiz.isPassed || lecture.solution.quizSolutionUnlocked);
+  const homeworkUnlocked = Boolean(lecture.homework.isSubmitted || lecture.solution.homeworkSolutionUnlocked);
 
-  const handleExternal = (title: string, pages: number) => {
-    openPdfExternally(title, pages);
-    if (onNotify) onNotify(`تم فتح "${title}" في نافذة خارجية مستقلة 📄`);
+  const handleExternal = async (title: string, pages: number, fileUrl?: string) => {
+    const res = await openPdfExternally(title, pages, fileUrl);
+    if (onNotify) onNotify(res.ok ? `تم فتح "${title}" في نافذة خارجية مستقلة 📄` : (res.error || 'تعذر فتح الملف'));
   };
 
-  const handleDownload = (title: string, pages: number) => {
-    downloadPdfFile(title, pages);
-    if (onNotify) onNotify(`جاري تحميل "${title}" إلى جهازك بنجاح ✅`);
+  const handleDownload = async (title: string, pages: number, fileUrl?: string) => {
+    const res = await downloadPdfFile(title, pages, fileUrl);
+    if (onNotify) onNotify(res.ok ? `جاري تحميل "${title}" إلى جهازك بنجاح ✅` : (res.error || 'تعذر تحميل الملف'));
   };
 
   return (
@@ -59,7 +59,7 @@ export function LectureSolutionsBlock({
             </button>
             <button
               type="button"
-              onClick={() => onOpenPdf(lecture.solution.quizPdfTitle, 6)}
+              onClick={() => onOpenPdf(lecture.solution.quizPdfTitle, 6, lecture.solution.quizPdfUrl)}
               className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition"
             >
               <FileText className="h-3 w-3" />
@@ -67,7 +67,7 @@ export function LectureSolutionsBlock({
             </button>
             <button
               type="button"
-              onClick={() => handleExternal(lecture.solution.quizPdfTitle, 6)}
+              onClick={() => handleExternal(lecture.solution.quizPdfTitle, 6, lecture.solution.quizPdfUrl)}
               className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition"
             >
               <ExternalLink className="h-3 w-3" />
@@ -75,7 +75,7 @@ export function LectureSolutionsBlock({
             </button>
             <button
               type="button"
-              onClick={() => handleDownload(lecture.solution.quizPdfTitle, 6)}
+              onClick={() => handleDownload(lecture.solution.quizPdfTitle, 6, lecture.solution.quizPdfUrl)}
               className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition"
             >
               <Download className="h-3 w-3" />
@@ -109,7 +109,7 @@ export function LectureSolutionsBlock({
             </button>
             <button
               type="button"
-              onClick={() => onOpenPdf(lecture.solution.homeworkPdfTitle, 8)}
+              onClick={() => onOpenPdf(lecture.solution.homeworkPdfTitle, 8, lecture.solution.homeworkPdfUrl)}
               className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition"
             >
               <FileText className="h-3 w-3" />
@@ -117,7 +117,7 @@ export function LectureSolutionsBlock({
             </button>
             <button
               type="button"
-              onClick={() => handleExternal(lecture.solution.homeworkPdfTitle, 8)}
+              onClick={() => handleExternal(lecture.solution.homeworkPdfTitle, 8, lecture.solution.homeworkPdfUrl)}
               className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition"
             >
               <ExternalLink className="h-3 w-3" />
@@ -125,7 +125,7 @@ export function LectureSolutionsBlock({
             </button>
             <button
               type="button"
-              onClick={() => handleDownload(lecture.solution.homeworkPdfTitle, 8)}
+              onClick={() => handleDownload(lecture.solution.homeworkPdfTitle, 8, lecture.solution.homeworkPdfUrl)}
               className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition"
             >
               <Download className="h-3 w-3" />

@@ -29,12 +29,14 @@ export interface PresignUploadParams {
   objectKey: string;
   contentType: string;
   expiresInSeconds?: number;
+  cacheControl?: string;
 }
 
 export async function createR2UploadPresignedUrl({
   objectKey,
   contentType,
   expiresInSeconds = FOUR_HOURS_IN_SECONDS,
+  cacheControl,
 }: PresignUploadParams): Promise<string> {
   const accountId = process.env.R2_ACCOUNT_ID;
   const bucketName = process.env.R2_BUCKET_NAME;
@@ -44,18 +46,22 @@ export async function createR2UploadPresignedUrl({
   }
 
   const client = getR2Client();
+  const cleanKey = objectKey.replace(/^\/+/, '');
   const endpointUrl = new URL(
-    `https://${accountId}.r2.cloudflarestorage.com/${bucketName}/${objectKey}`
+    `https://${accountId}.r2.cloudflarestorage.com/${bucketName}/${cleanKey}`
   );
 
   endpointUrl.searchParams.set('X-Amz-Expires', String(expiresInSeconds));
 
+  const headers: Record<string, string> = { 'Content-Type': contentType };
+  if (cacheControl) {
+    headers['Cache-Control'] = cacheControl;
+  }
+
   const signedRequest = await client.sign(
     new Request(endpointUrl.toString(), {
       method: 'PUT',
-      headers: {
-        'Content-Type': contentType,
-      },
+      headers,
     }),
     {
       aws: { signQuery: true },
@@ -63,4 +69,10 @@ export async function createR2UploadPresignedUrl({
   );
 
   return signedRequest.url;
+}
+
+export function buildR2PublicObjectUrl(objectKey: string): string {
+  const cleanKey = objectKey.replace(/^\/+/, '');
+  const rawDomain = (process.env.NEXT_PUBLIC_R2_PUBLIC_DOMAIN || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  return rawDomain ? `https://${rawDomain}/${cleanKey}` : `/${cleanKey}`;
 }

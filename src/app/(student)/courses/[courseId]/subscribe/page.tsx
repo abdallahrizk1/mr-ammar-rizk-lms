@@ -17,11 +17,11 @@ type PaymentStep = 1 | 2 | 3;
 type PaymentMethodType = 'center_code' | 'vodafone_instapay';
 
 interface PageProps {
-  params: { courseId: string } | Promise<{ courseId: string }>;
+  params: Promise<{ courseId: string }>;
 }
 
 export default function CourseSubscribePage({ params }: PageProps) {
-  const resolvedParams = params && typeof (params as any)?.then === 'function' ? use(params as any) : (params as any) || {};
+  const resolvedParams = params && typeof (params as any)?.then === 'function' ? use(params) : ((params as any) || {});
   const { courseId } = resolvedParams;
   const router = useRouter();
   const queryClient = useQueryClient();

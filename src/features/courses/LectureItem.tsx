@@ -11,7 +11,7 @@ interface LectureItemProps {
   courseId: string;
   lecture: LectureMaterials;
   onPlayVideo: (hlsUrl: string, title: string, lessonId: string) => void;
-  onOpenPdf: (title: string, pagesCount: number) => void;
+  onOpenPdf: (title: string, pagesCount: number, fileUrl?: string) => void;
   onOpenQuizModal: (lecture: LectureMaterials) => void;
   onNotify?: (message: string) => void;
   lockedLabel?: string;
@@ -20,14 +20,14 @@ interface LectureItemProps {
 export function LectureItem({ courseId, lecture, onPlayVideo, onOpenPdf, onOpenQuizModal, onNotify, lockedLabel }: LectureItemProps) {
   const [isOpen, setIsOpen] = useState(lecture.isUnlocked && lecture.order === 1);
 
-  const handleOpenExternalPdf = () => {
-    openPdfExternally(lecture.pdf.title, lecture.pdf.pagesCount);
-    if (onNotify) onNotify(`تم فتح "${lecture.pdf.title}" في نافذة خارجية مستقلة 📄`);
+  const handleOpenExternalPdf = async () => {
+    const res = await openPdfExternally(lecture.pdf.title, lecture.pdf.pagesCount, lecture.pdf.fileUrl);
+    if (onNotify) onNotify(res.ok ? `تم فتح "${lecture.pdf.title}" في نافذة خارجية مستقلة 📄` : (res.error || 'تعذر فتح الملف'));
   };
 
-  const handleDownloadPdf = () => {
-    downloadPdfFile(lecture.pdf.title, lecture.pdf.pagesCount);
-    if (onNotify) onNotify(`تم بدء تحميل "${lecture.pdf.title}" إلى جهازك بنجاح ✅`);
+  const handleDownloadPdf = async () => {
+    const res = await downloadPdfFile(lecture.pdf.title, lecture.pdf.pagesCount, lecture.pdf.downloadUrl || lecture.pdf.fileUrl);
+    if (onNotify) onNotify(res.ok ? `تم بدء تحميل "${lecture.pdf.title}" إلى جهازك بنجاح ✅` : (res.error || 'تعذر تحميل الملف'));
   };
 
   return (
@@ -111,7 +111,7 @@ export function LectureItem({ courseId, lecture, onPlayVideo, onOpenPdf, onOpenQ
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
-              <button type="button" onClick={() => onOpenPdf(lecture.pdf.title, lecture.pdf.pagesCount)} className="inline-flex items-center gap-1 rounded-xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 text-xs font-bold hover:bg-slate-100 transition active:scale-95">
+              <button type="button" onClick={() => onOpenPdf(lecture.pdf.title, lecture.pdf.pagesCount, lecture.pdf.fileUrl)} className="inline-flex items-center gap-1 rounded-xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 text-xs font-bold hover:bg-slate-100 transition active:scale-95">
                 <Eye className="h-3.5 w-3.5" /><span>عرض بالمنصة</span>
               </button>
               <button type="button" onClick={handleOpenExternalPdf} className="inline-flex items-center gap-1 rounded-xl border border-bio-teal/30 dark:border-emerald-500/30 bg-bio-teal/5 hover:bg-bio-teal hover:text-white text-bio-teal dark:text-emerald-300 px-2.5 py-1.5 text-xs font-bold transition active:scale-95">

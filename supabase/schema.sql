@@ -158,6 +158,9 @@ CREATE TABLE IF NOT EXISTS public.lesson_items (
   lesson_id UUID NOT NULL REFERENCES public.lessons(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   item_type public.lecture_item_type NOT NULL,
+  video_provider TEXT NOT NULL DEFAULT 'cloudflare_r2' CHECK (video_provider IN ('cloudflare_r2', 'youtube_unlisted')),
+  solution_kind TEXT DEFAULT NULL CHECK (solution_kind IS NULL OR solution_kind IN ('quiz', 'homework')),
+  media_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
   r2_path_or_url TEXT,
   exam_id UUID REFERENCES public.exams(id) ON DELETE SET NULL,
   unlock_after_exam_id UUID REFERENCES public.exams(id) ON DELETE SET NULL,
@@ -377,6 +380,16 @@ ALTER TABLE public.exam_attempts ADD COLUMN IF NOT EXISTS passed BOOLEAN NOT NUL
 ALTER TABLE public.exam_attempts ADD COLUMN IF NOT EXISTS total_questions INT NOT NULL DEFAULT 0;
 ALTER TABLE public.exam_attempts ADD COLUMN IF NOT EXISTS solved_questions INT NOT NULL DEFAULT 0;
 ALTER TABLE public.exam_attempts ADD COLUMN IF NOT EXISTS correct_answers_count INT NOT NULL DEFAULT 0;
+ALTER TABLE public.lesson_items ADD COLUMN IF NOT EXISTS video_provider TEXT NOT NULL DEFAULT 'cloudflare_r2';
+ALTER TABLE public.lesson_items ADD COLUMN IF NOT EXISTS solution_kind TEXT DEFAULT NULL;
+ALTER TABLE public.lesson_items ADD COLUMN IF NOT EXISTS media_meta JSONB NOT NULL DEFAULT '{}'::jsonb;
+
+DO $$ BEGIN
+  ALTER TABLE public.lesson_items DROP CONSTRAINT IF EXISTS lesson_items_video_provider_check;
+  ALTER TABLE public.lesson_items ADD CONSTRAINT lesson_items_video_provider_check CHECK (video_provider IN ('cloudflare_r2', 'youtube_unlisted'));
+  ALTER TABLE public.lesson_items DROP CONSTRAINT IF EXISTS lesson_items_solution_kind_check;
+  ALTER TABLE public.lesson_items ADD CONSTRAINT lesson_items_solution_kind_check CHECK (solution_kind IS NULL OR solution_kind IN ('quiz', 'homework'));
+EXCEPTION WHEN OTHERS THEN NULL; END $$;
 
 DO $$ BEGIN
   ALTER TABLE public.exam_attempts DROP CONSTRAINT IF EXISTS exam_attempts_status_check;
@@ -1095,7 +1108,7 @@ BEGIN
     SELECT DISTINCT cmm.course_id
     FROM public.lessons l
     JOIN public.course_modules_map cmm ON cmm.module_id = l.module_id
-    JOIN public.courses c ON c.id = cmm.course_id AND c.deleted_at IS NULL
+    JOIN public.courses c ON c.id = cmm.course_id AND c.is_published = true AND c.deleted_at IS NULL
     WHERE l.id = p_lesson_id AND l.deleted_at IS NULL
       AND (
         c.is_free = true
@@ -1108,7 +1121,7 @@ BEGIN
             AND (
               ce.course_id = c.id
               OR (
-                EXISTS (SELECT 1 FROM public.courses cb WHERE cb.id = ce.course_id AND cb.is_bundle = true AND cb.deleted_at IS NULL)
+                EXISTS (SELECT 1 FROM public.courses cb WHERE cb.id = ce.course_id AND cb.is_bundle = true AND cb.is_published = true AND cb.deleted_at IS NULL)
                 AND NOT EXISTS (
                   SELECT 1 FROM public.course_modules_map cmm_s
                   WHERE cmm_s.course_id = c.id
@@ -1195,13 +1208,14 @@ BEGIN
           AND ce.status IN ('active', 'temp_active')
           AND (ce.expires_at IS NULL OR ce.expires_at > NOW())
           AND (ce.payment_receipt_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.payment_receipts pr WHERE pr.id = ce.payment_receipt_id AND pr.status = 'rejected'))
+          AND c.is_published = true
           AND c.deleted_at IS NULL
           AND NOT (
             c.is_bundle = false
             AND EXISTS (SELECT 1 FROM public.course_modules_map cmm_has WHERE cmm_has.course_id = c.id)
             AND EXISTS (
               SELECT 1 FROM public.course_enrollments ce_b
-              JOIN public.courses cb ON cb.id = ce_b.course_id AND cb.is_bundle = true AND cb.deleted_at IS NULL
+              JOIN public.courses cb ON cb.id = ce_b.course_id AND cb.is_bundle = true AND cb.is_published = true AND cb.deleted_at IS NULL
               WHERE ce_b.student_id = v_student_id AND ce_b.status IN ('active', 'temp_active')
                 AND (ce_b.expires_at IS NULL OR ce_b.expires_at > NOW())
                 AND NOT EXISTS (
@@ -1282,32 +1296,41 @@ DECLARE
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
 
-  SELECT EXISTS (
-    SELECT 1 FROM public.course_enrollments ce
-    WHERE ce.student_id = v_student_id
-      AND ce.status IN ('active', 'temp_active')
-      AND (ce.expires_at IS NULL OR ce.expires_at > NOW())
-      AND (ce.payment_receipt_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.payment_receipts pr WHERE pr.id = ce.payment_receipt_id AND pr.status = 'rejected'))
-      AND (
-        ce.course_id = p_course_id
-        OR (
-          EXISTS (SELECT 1 FROM public.courses cb WHERE cb.id = ce.course_id AND cb.is_bundle = true AND cb.deleted_at IS NULL)
-          AND EXISTS (SELECT 1 FROM public.course_modules_map cmm_has WHERE cmm_has.course_id = p_course_id)
-          AND NOT EXISTS (
-            SELECT 1 FROM public.course_modules_map cmm_s
-            WHERE cmm_s.course_id = p_course_id
-              AND NOT EXISTS (SELECT 1 FROM public.course_modules_map cmm_b WHERE cmm_b.course_id = ce.course_id AND cmm_b.module_id = cmm_s.module_id)
+  SELECT (
+    EXISTS (
+      SELECT 1 FROM public.courses c_pub
+      WHERE c_pub.id = p_course_id AND c_pub.is_published = true AND c_pub.deleted_at IS NULL
+    )
+    AND (
+      EXISTS (
+        SELECT 1 FROM public.course_enrollments ce
+        WHERE ce.student_id = v_student_id
+          AND ce.status IN ('active', 'temp_active')
+          AND (ce.expires_at IS NULL OR ce.expires_at > NOW())
+          AND (ce.payment_receipt_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.payment_receipts pr WHERE pr.id = ce.payment_receipt_id AND pr.status = 'rejected'))
+          AND (
+            ce.course_id = p_course_id
+            OR (
+              EXISTS (SELECT 1 FROM public.courses cb WHERE cb.id = ce.course_id AND cb.is_bundle = true AND cb.is_published = true AND cb.deleted_at IS NULL)
+              AND EXISTS (SELECT 1 FROM public.course_modules_map cmm_has WHERE cmm_has.course_id = p_course_id)
+              AND NOT EXISTS (
+                SELECT 1 FROM public.course_modules_map cmm_s
+                WHERE cmm_s.course_id = p_course_id
+                  AND NOT EXISTS (SELECT 1 FROM public.course_modules_map cmm_b WHERE cmm_b.course_id = ce.course_id AND cmm_b.module_id = cmm_s.module_id)
+              )
+            )
           )
-        )
       )
-  ) OR EXISTS (SELECT 1 FROM public.courses c WHERE c.id = p_course_id AND c.is_free = true)
-    OR public.has_admin_permission('manage_courses')
+      OR EXISTS (SELECT 1 FROM public.courses c WHERE c.id = p_course_id AND c.is_free = true AND c.is_published = true AND c.deleted_at IS NULL)
+    )
+  ) OR public.has_admin_permission('manage_courses')
   INTO v_is_enrolled;
 
   WITH ordered_lessons AS (
     SELECT
       cmm.module_id, m.title AS module_title, cmm.sort_order AS module_order,
       l.id AS lesson_id, l.title AS lesson_title, l.sort_order AS lesson_order, l.publish_at,
+      COALESCE(l.required_pass_percentage, 50) AS required_pass_percentage,
       ROW_NUMBER() OVER (ORDER BY cmm.sort_order ASC, l.sort_order ASC) AS global_seq,
       LAG(l.id) OVER (ORDER BY cmm.sort_order ASC, l.sort_order ASC) AS prev_lesson_id,
       LAG(COALESCE(l.required_pass_percentage, 50)) OVER (ORDER BY cmm.sort_order ASC, l.sort_order ASC) AS prev_required_pass_pct
@@ -1344,15 +1367,23 @@ BEGIN
       jsonb_agg(
         jsonb_build_object(
           'lesson_id', el.lesson_id, 'title', el.lesson_title, 'is_unlocked', el.is_lesson_unlocked,
+          'publish_at', el.publish_at, 'required_pass_percentage', el.required_pass_percentage,
           'items', (
             SELECT COALESCE(jsonb_agg(
               jsonb_build_object(
-                'item_id', item_row.item_id, 'item_type', item_row.item_type, 'title', item_row.title, 'exam_id', item_row.resolved_exam_id, 'duration_seconds', item_row.duration_seconds,
+                'item_id', item_row.item_id, 'item_type', item_row.item_type, 'title', item_row.title,
+                'video_provider', item_row.video_provider, 'solution_kind', item_row.solution_kind, 'media_meta', item_row.media_meta,
+                'exam_id', item_row.resolved_exam_id, 'duration_seconds', item_row.duration_seconds,
                 'is_item_unlocked', (
                   (public.has_admin_permission('manage_courses') OR el.is_lesson_unlocked) AND (
                     item_row.unlock_after_exam_id IS NULL OR public.has_admin_permission('manage_courses') OR EXISTS (
                       SELECT 1 FROM public.exam_attempts ea
-                      WHERE ea.exam_id = item_row.unlock_after_exam_id AND ea.student_id = v_student_id AND ea.status = 'submitted' AND ea.passed = true
+                      LEFT JOIN public.exams req_ex ON req_ex.id = item_row.unlock_after_exam_id
+                      WHERE ea.exam_id = item_row.unlock_after_exam_id AND ea.student_id = v_student_id
+                        AND (
+                          (req_ex.exam_type = 'homework' AND ea.status IN ('submitted', 'expired_submitted'))
+                          OR (COALESCE(req_ex.exam_type::text, 'quiz') <> 'homework' AND ea.status = 'submitted' AND ea.passed = true)
+                        )
                     )
                   )
                 ),
@@ -1379,6 +1410,10 @@ BEGIN
                       SELECT ea.score FROM public.exam_attempts ea
                       WHERE ea.exam_id = e.id AND ea.student_id = v_student_id AND ea.status IN ('submitted', 'expired_submitted')
                       ORDER BY ea.passed DESC, ea.score DESC NULLS LAST, ea.submitted_at DESC LIMIT 1
+                    ),
+                    'best_percentage', (
+                      SELECT MAX(ea.score_percentage) FROM public.exam_attempts ea
+                      WHERE ea.exam_id = e.id AND ea.student_id = v_student_id AND ea.status = 'submitted' AND ea.passed = true
                     )
                   )
                   FROM public.exams e
@@ -1401,6 +1436,9 @@ BEGIN
                 ) AS resolved_exam_id,
                 li.duration_seconds,
                 li.unlock_after_exam_id,
+                COALESCE(li.video_provider, 'cloudflare_r2') AS video_provider,
+                li.solution_kind,
+                COALESCE(li.media_meta, '{}'::jsonb) AS media_meta,
                 li.sort_order,
                 li.created_at
               FROM public.lesson_items li
@@ -1413,6 +1451,9 @@ BEGIN
                 e.id AS resolved_exam_id,
                 NULL::INT AS duration_seconds,
                 NULL::UUID AS unlock_after_exam_id,
+                'cloudflare_r2'::TEXT AS video_provider,
+                NULL::TEXT AS solution_kind,
+                '{}'::JSONB AS media_meta,
                 900 AS sort_order,
                 e.created_at
               FROM public.exams e
@@ -1448,7 +1489,7 @@ DECLARE
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
 
-  SELECT id, lesson_id, title, item_type, r2_path_or_url, unlock_after_exam_id, duration_seconds
+  SELECT id, lesson_id, title, item_type, video_provider, solution_kind, media_meta, r2_path_or_url, unlock_after_exam_id, duration_seconds
   INTO v_item
   FROM public.lesson_items
   WHERE id = p_item_id AND deleted_at IS NULL;
@@ -1462,10 +1503,13 @@ BEGIN
   IF v_item.unlock_after_exam_id IS NOT NULL AND NOT public.has_admin_permission('manage_courses') THEN
     IF NOT EXISTS (
       SELECT 1 FROM public.exam_attempts ea
+      LEFT JOIN public.exams req_ex ON req_ex.id = v_item.unlock_after_exam_id
       WHERE ea.exam_id = v_item.unlock_after_exam_id
         AND ea.student_id = v_student_id
-        AND ea.status = 'submitted'
-        AND ea.passed = true
+        AND (
+          (req_ex.exam_type = 'homework' AND ea.status IN ('submitted', 'expired_submitted'))
+          OR (COALESCE(req_ex.exam_type::text, 'quiz') <> 'homework' AND ea.status = 'submitted' AND ea.passed = true)
+        )
     ) THEN
       RAISE EXCEPTION 'SOLUTION_LOCKED: فيديو/ملف الحل يفتح فقط بعد تسليم واجتياز الكويز أو الواجب المرتبط به';
     END IF;
@@ -1475,8 +1519,191 @@ BEGIN
     'item_id', v_item.id,
     'title', v_item.title,
     'item_type', v_item.item_type,
+    'video_provider', COALESCE(v_item.video_provider, 'cloudflare_r2'),
+    'solution_kind', v_item.solution_kind,
+    'media_meta', COALESCE(v_item.media_meta, '{}'::jsonb),
     'r2_path_or_url', v_item.r2_path_or_url,
     'duration_seconds', v_item.duration_seconds
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_upsert_lesson_item(
+  p_item_id UUID,
+  p_lesson_id UUID,
+  p_title TEXT,
+  p_item_type public.lecture_item_type,
+  p_video_provider TEXT DEFAULT 'cloudflare_r2',
+  p_r2_path_or_url TEXT DEFAULT NULL,
+  p_exam_id UUID DEFAULT NULL,
+  p_unlock_after_exam_id UUID DEFAULT NULL,
+  p_duration_seconds INT DEFAULT 0,
+  p_sort_order INT DEFAULT 1,
+  p_solution_kind TEXT DEFAULT NULL,
+  p_media_meta JSONB DEFAULT '{}'::jsonb
+)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_provider TEXT := COALESCE(NULLIF(BTRIM(p_video_provider), ''), 'cloudflare_r2');
+  v_sol_kind TEXT := NULLIF(BTRIM(COALESCE(p_solution_kind, '')), '');
+  v_row public.lesson_items;
+BEGIN
+  IF NOT public.has_admin_permission('manage_courses') THEN
+    RAISE EXCEPTION 'FORBIDDEN_ADMIN_ONLY';
+  END IF;
+
+  IF v_provider NOT IN ('cloudflare_r2', 'youtube_unlisted') THEN
+    RAISE EXCEPTION 'INVALID_VIDEO_PROVIDER';
+  END IF;
+
+  IF v_sol_kind IS NOT NULL AND v_sol_kind NOT IN ('quiz', 'homework') THEN
+    RAISE EXCEPTION 'INVALID_SOLUTION_KIND';
+  END IF;
+
+  IF p_item_id IS NULL THEN
+    INSERT INTO public.lesson_items (
+      lesson_id, title, item_type, video_provider, solution_kind, media_meta,
+      r2_path_or_url, exam_id, unlock_after_exam_id, duration_seconds, sort_order
+    )
+    VALUES (
+      p_lesson_id, BTRIM(p_title), p_item_type, v_provider, v_sol_kind, COALESCE(p_media_meta, '{}'::jsonb),
+      NULLIF(BTRIM(COALESCE(p_r2_path_or_url, '')), ''), p_exam_id, p_unlock_after_exam_id,
+      GREATEST(COALESCE(p_duration_seconds, 0), 0), GREATEST(COALESCE(p_sort_order, 1), 1)
+    )
+    RETURNING * INTO v_row;
+  ELSE
+    UPDATE public.lesson_items
+    SET title = BTRIM(p_title),
+        item_type = p_item_type,
+        video_provider = v_provider,
+        solution_kind = v_sol_kind,
+        media_meta = COALESCE(p_media_meta, '{}'::jsonb),
+        r2_path_or_url = NULLIF(BTRIM(COALESCE(p_r2_path_or_url, '')), ''),
+        exam_id = p_exam_id,
+        unlock_after_exam_id = p_unlock_after_exam_id,
+        duration_seconds = GREATEST(COALESCE(p_duration_seconds, 0), 0),
+        sort_order = GREATEST(COALESCE(p_sort_order, 1), 1)
+    WHERE id = p_item_id AND deleted_at IS NULL
+    RETURNING * INTO v_row;
+
+    IF NOT FOUND THEN RAISE EXCEPTION 'ITEM_NOT_FOUND'; END IF;
+  END IF;
+
+  RETURN row_to_json(v_row)::jsonb;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_course_detail_bundle(p_course_id UUID)
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_student_id UUID := auth.uid();
+  v_course RECORD;
+  v_direct_active BOOLEAN := false;
+  v_direct_perm BOOLEAN := false;
+  v_bundle_active BOOLEAN := false;
+  v_bundle_perm BOOLEAN := false;
+  v_is_enrolled BOOLEAN := false;
+  v_is_temp BOOLEAN := false;
+  v_tree JSONB := '[]'::jsonb;
+  v_completed JSONB := '[]'::jsonb;
+BEGIN
+  SELECT c.*
+  INTO v_course
+  FROM public.courses c
+  WHERE c.id = p_course_id
+    AND c.deleted_at IS NULL
+    AND (c.is_published = true OR public.has_admin_permission('manage_courses'));
+
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('kind', 'bundle_v2', 'course', NULL, 'is_authenticated', (v_student_id IS NOT NULL));
+  END IF;
+
+  IF v_student_id IS NULL THEN
+    SELECT COALESCE(jsonb_agg(
+      jsonb_build_object(
+        'module_id', m.id,
+        'module_title', m.title,
+        'lessons', COALESCE((
+          SELECT jsonb_agg(
+            jsonb_build_object('lesson_id', l.id, 'title', l.title, 'is_unlocked', false, 'items', '[]'::jsonb)
+            ORDER BY l.sort_order ASC
+          )
+          FROM public.lessons l WHERE l.module_id = m.id AND l.deleted_at IS NULL
+        ), '[]'::jsonb)
+      ) ORDER BY cmm.sort_order ASC
+    ), '[]'::jsonb)
+    INTO v_tree
+    FROM public.course_modules_map cmm
+    JOIN public.modules m ON m.id = cmm.module_id AND m.deleted_at IS NULL
+    WHERE cmm.course_id = p_course_id;
+
+    RETURN jsonb_build_object(
+      'kind', 'bundle_v2',
+      'is_authenticated', false,
+      'course', row_to_json(v_course)::jsonb,
+      'access', jsonb_build_object(
+        'is_enrolled', false,
+        'is_free', COALESCE(v_course.is_free, false),
+        'is_temporary', false,
+        'has_content_access', false,
+        'hidden_in_my_courses', false
+      ),
+      'tree', v_tree,
+      'completed_lesson_ids', '[]'::jsonb
+    );
+  END IF;
+
+  SELECT
+    COUNT(*) > 0,
+    COUNT(*) FILTER (WHERE ce.status = 'active' AND COALESCE(ce.is_temporary_activation, false) = false) > 0
+  INTO v_direct_active, v_direct_perm
+  FROM public.course_enrollments ce
+  WHERE ce.student_id = v_student_id
+    AND ce.course_id = p_course_id
+    AND ce.status IN ('active', 'temp_active')
+    AND (ce.expires_at IS NULL OR ce.expires_at > NOW())
+    AND (ce.payment_receipt_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.payment_receipts pr WHERE pr.id = ce.payment_receipt_id AND pr.status = 'rejected'));
+
+  IF NOT COALESCE(v_course.is_bundle, false) AND EXISTS (SELECT 1 FROM public.course_modules_map cmm0 WHERE cmm0.course_id = p_course_id) THEN
+    SELECT
+      COUNT(*) > 0,
+      COUNT(*) FILTER (WHERE ce.status = 'active' AND COALESCE(ce.is_temporary_activation, false) = false) > 0
+    INTO v_bundle_active, v_bundle_perm
+    FROM public.course_enrollments ce
+    JOIN public.courses cb ON cb.id = ce.course_id AND cb.is_bundle = true AND cb.is_published = true AND cb.deleted_at IS NULL
+    WHERE ce.student_id = v_student_id
+      AND ce.status IN ('active', 'temp_active')
+      AND (ce.expires_at IS NULL OR ce.expires_at > NOW())
+      AND (ce.payment_receipt_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.payment_receipts pr WHERE pr.id = ce.payment_receipt_id AND pr.status = 'rejected'))
+      AND NOT EXISTS (
+        SELECT 1 FROM public.course_modules_map cmm_s
+        WHERE cmm_s.course_id = p_course_id
+          AND NOT EXISTS (SELECT 1 FROM public.course_modules_map cmm_b WHERE cmm_b.course_id = cb.id AND cmm_b.module_id = cmm_s.module_id)
+      );
+  END IF;
+
+  v_is_enrolled := COALESCE(v_direct_active, false) OR COALESCE(v_bundle_active, false);
+  v_is_temp := v_is_enrolled AND NOT (COALESCE(v_direct_perm, false) OR COALESCE(v_bundle_perm, false));
+  v_tree := public.get_course_tree_with_locks(p_course_id);
+
+  SELECT COALESCE(jsonb_agg(lc.lesson_id), '[]'::jsonb)
+  INTO v_completed
+  FROM public.lesson_completions lc
+  WHERE lc.student_id = v_student_id;
+
+  RETURN jsonb_build_object(
+    'kind', 'bundle_v2',
+    'is_authenticated', true,
+    'course', row_to_json(v_course)::jsonb,
+    'access', jsonb_build_object(
+      'is_enrolled', v_is_enrolled,
+      'is_free', COALESCE(v_course.is_free, false),
+      'is_temporary', v_is_temp,
+      'has_content_access', (v_is_enrolled OR COALESCE(v_course.is_free, false) OR public.has_admin_permission('manage_courses')),
+      'hidden_in_my_courses', ((NOT COALESCE(v_course.is_bundle, false)) AND COALESCE(v_bundle_active, false))
+    ),
+    'tree', v_tree,
+    'completed_lesson_ids', v_completed
   );
 END;
 $$;
@@ -1882,7 +2109,7 @@ GRANT SELECT ON public.exam_attempts, public.student_mistakes_bank, public.lesso
 GRANT SELECT, INSERT ON public.payment_receipts, public.forum_questions TO authenticated;
 GRANT SELECT ON public.course_enrollments, public.student_invoices, public.manual_lesson_unlocks, public.notifications, public.audit_logs, public.code_redemption_attempts TO authenticated;
 
-GRANT SELECT (id, lesson_id, title, item_type, exam_id, unlock_after_exam_id, duration_seconds, sort_order, created_at, deleted_at)
+GRANT SELECT (id, lesson_id, title, item_type, video_provider, solution_kind, media_meta, exam_id, unlock_after_exam_id, duration_seconds, sort_order, created_at, deleted_at)
   ON public.lesson_items TO authenticated;
 GRANT INSERT, UPDATE, DELETE ON public.lesson_items TO authenticated;
 
@@ -1976,8 +2203,10 @@ GRANT EXECUTE ON FUNCTION public.practice_resolve_mistake(UUID, CHAR(1)) TO auth
 
 GRANT EXECUTE ON FUNCTION public.get_student_dashboard_data() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_course_tree_with_locks(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_course_detail_bundle(UUID) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_authorized_lesson_item_content(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_get_lesson_items_with_paths(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_upsert_lesson_item(UUID, UUID, TEXT, public.lecture_item_type, TEXT, TEXT, UUID, UUID, INT, INT, TEXT, JSONB) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_lesson_watch_completion(UUID, UUID, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.start_or_resume_exam(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.submit_exam_attempt(UUID, JSONB) TO authenticated;

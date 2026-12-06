@@ -6,6 +6,20 @@ function toValidExamId(value?: string | null): string {
   return value && UUID_RE.test(value) ? value : '';
 }
 
+function resolveSolutionPair(items: any[], itemType: 'solution_video' | 'solution_pdf', quizExamId: string, hwExamId: string) {
+  const candidates = items.filter((i: any) => i.item_type === itemType);
+  let quizMatch = candidates.find((i: any) => i.solution_kind === 'quiz')
+    || (quizExamId ? candidates.find((i: any) => i.unlock_after_exam_id === quizExamId && i.solution_kind !== 'homework') : undefined);
+  let hwMatch = candidates.find((i: any) => i.solution_kind === 'homework')
+    || (hwExamId ? candidates.find((i: any) => i.unlock_after_exam_id === hwExamId && i.solution_kind !== 'quiz') : undefined);
+
+  for (const item of candidates) {
+    if (!quizMatch && item !== hwMatch && item.solution_kind !== 'homework') quizMatch = item;
+    else if (!hwMatch && item !== quizMatch) hwMatch = item;
+  }
+  return { quizMatch, hwMatch };
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
   if (!Array.isArray(rawTree)) return [];
@@ -14,12 +28,16 @@ export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
     id: m.module_id || `mod-${mIdx}`,
     title: m.module_title || `الباب ${mIdx + 1}`,
     lectures: (m.lessons || []).map((l: any, lIdx: number) => {
-      const vidItem = l.items?.find((i: any) => i.item_type === 'video');
-      const pdfItem = l.items?.find((i: any) => i.item_type === 'pdf');
-      const quizItem = l.items?.find((i: any) => i.item_type === 'quiz');
-      const hwItem = l.items?.find((i: any) => i.item_type === 'homework');
-      const solVid = l.items?.find((i: any) => i.item_type === 'solution_video');
-      const solPdf = l.items?.find((i: any) => i.item_type === 'solution_pdf');
+      const items = Array.isArray(l.items) ? l.items : [];
+      const vidItem = items.find((i: any) => i.item_type === 'video');
+      const pdfItem = items.find((i: any) => i.item_type === 'pdf');
+      const quizItem = items.find((i: any) => i.item_type === 'quiz');
+      const hwItem = items.find((i: any) => i.item_type === 'homework');
+
+      const quizExamId = toValidExamId(quizItem?.exam_id);
+      const hwExamId = toValidExamId(hwItem?.exam_id);
+      const solVideos = resolveSolutionPair(items, 'solution_video', quizExamId, hwExamId);
+      const solPdfs = resolveSolutionPair(items, 'solution_pdf', quizExamId, hwExamId);
 
       const qMeta = quizItem?.exam_meta;
       const hwMeta = hwItem?.exam_meta;
@@ -30,20 +48,24 @@ export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
         title: l.title,
         description: 'شرح وتدريبات الباب مع مستر عمار',
         isUnlocked: !!l.is_unlocked,
+        publishAt: l.publish_at ?? null,
+        requiredPassPercentage: l.required_pass_percentage !== undefined ? Number(l.required_pass_percentage) : 50,
         video: {
           title: vidItem?.title || `فيديو محاضرة: ${l.title}`,
-          duration: `${Math.round((vidItem?.duration_seconds || 1800) / 60)} دقيقة`,
+          duration: `${Math.max(1, Math.round((vidItem?.duration_seconds || 1800) / 60))} دقيقة`,
           durationSec: vidItem?.duration_seconds || 1800,
           hlsUrl: vidItem?.item_id || '',
+          videoProvider: vidItem?.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2',
+          thumbnailUrl: vidItem?.media_meta?.thumbnailUrl || undefined,
         },
         pdf: {
           title: pdfItem?.title || `مذكرة الشرح: ${l.title}`,
-          pagesCount: 16,
-          fileUrl: '#',
-          downloadUrl: '#',
+          pagesCount: Math.max(1, Number(pdfItem?.media_meta?.pagesCount) || 16),
+          fileUrl: pdfItem?.item_id || '#',
+          downloadUrl: pdfItem?.item_id || '#',
         },
         quiz: {
-          id: toValidExamId(quizItem?.exam_id),
+          id: quizExamId,
           title: quizItem?.title || 'كويز المحاضرة',
           description: qMeta?.description || 'كويز سريع لقياس فهم المحاضرة',
           questionsCount: qMeta?.questions_count ?? 0,
@@ -55,26 +77,34 @@ export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
           completionsCount: qMeta?.completions_count ?? 0,
           passingScorePercent: qMeta?.pass_percentage ?? 50,
           isPassed: !!qMeta?.student_passed,
-          studentScore: qMeta?.student_score !== undefined ? Number(qMeta?.student_score) : undefined,
+          studentScore: qMeta?.student_score !== undefined && qMeta?.student_score !== null ? Number(qMeta.student_score) : undefined,
+          bestPercentage: qMeta?.best_percentage !== undefined && qMeta?.best_percentage !== null ? Number(qMeta.best_percentage) : undefined,
         },
         homework: {
-          id: toValidExamId(hwItem?.exam_id),
+          id: hwExamId,
           title: hwItem?.title || 'واجب المحاضرة',
           description: hwMeta?.description || 'تطبيق عملي وأسئلة مستويات عليا',
           questionsCount: hwMeta?.questions_count ?? 0,
           totalGrade: hwMeta?.questions_count ?? 0,
+          passingScorePercent: hwMeta?.pass_percentage ?? 50,
           isSubmitted: !!hwMeta?.student_submitted,
-          studentScore: hwMeta?.student_score !== undefined ? Number(hwMeta?.student_score) : undefined,
+          isPassed: !!hwMeta?.student_passed,
+          studentScore: hwMeta?.student_score !== undefined && hwMeta?.student_score !== null ? Number(hwMeta.student_score) : undefined,
+          bestPercentage: hwMeta?.best_percentage !== undefined && hwMeta?.best_percentage !== null ? Number(hwMeta.best_percentage) : undefined,
         },
         solution: {
-          quizVideoTitle: solVid?.title || 'فيديو حل الكويز',
-          quizVideoUrl: solVid?.item_id || '',
-          quizPdfTitle: solPdf?.title || 'ملف نموذج الإجابة',
-          quizPdfUrl: solPdf?.item_id || '',
-          homeworkVideoTitle: '',
-          homeworkVideoUrl: '',
-          homeworkPdfTitle: '',
-          homeworkPdfUrl: '',
+          quizVideoTitle: solVideos.quizMatch?.title || 'فيديو حل الكويز',
+          quizVideoUrl: solVideos.quizMatch?.item_id || '',
+          quizVideoProvider: solVideos.quizMatch?.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2',
+          quizPdfTitle: solPdfs.quizMatch?.title || 'ملف نموذج الإجابة',
+          quizPdfUrl: solPdfs.quizMatch?.item_id || '',
+          quizSolutionUnlocked: Boolean(solVideos.quizMatch?.is_item_unlocked || solPdfs.quizMatch?.is_item_unlocked),
+          homeworkVideoTitle: solVideos.hwMatch?.title || 'فيديو حل الواجب',
+          homeworkVideoUrl: solVideos.hwMatch?.item_id || '',
+          homeworkVideoProvider: solVideos.hwMatch?.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2',
+          homeworkPdfTitle: solPdfs.hwMatch?.title || 'نموذج إجابة الواجب',
+          homeworkPdfUrl: solPdfs.hwMatch?.item_id || '',
+          homeworkSolutionUnlocked: Boolean(solVideos.hwMatch?.is_item_unlocked || solPdfs.hwMatch?.is_item_unlocked),
         },
       } as LectureMaterials;
     }),

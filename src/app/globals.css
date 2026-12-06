@@ -79,7 +79,7 @@ input::-ms-clear {
   -webkit-overflow-scrolling: touch;
 }
 
-/* Force strict LTR direction on video player seek inputs */
+/* Force strict LTR direction and touch isolation on video player seek inputs */
 .video-player-controls input[type="range"],
 .video-player-seek-bar,
 .video-player-seek-bar input,
@@ -88,6 +88,7 @@ input[type="range"][dir="ltr"],
   direction: ltr !important;
   writing-mode: horizontal-tb !important;
   unicode-bidi: isolate !important;
+  touch-action: none !important;
 }
 
 
