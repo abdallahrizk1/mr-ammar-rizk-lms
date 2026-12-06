@@ -31,6 +31,7 @@ interface AddLessonItemModalProps {
   unlockAfterExam: boolean;
   setUnlockAfterExam: (v: boolean) => void;
   exams: { id: string; title: string; exam_type?: string }[];
+  unlockExamSelectorNode?: React.ReactNode;
   selectedExamId: string;
   setSelectedExamId: (v: string) => void;
   isSaving: boolean;
@@ -100,7 +101,7 @@ export function AddLessonItemModal(p: AddLessonItemModalProps) {
 
         <div>
           <label className="text-[11px] font-bold block mb-1">عنوان العنصر *</label>
-          <input type="text" value={p.title} onChange={(e) => p.setTitle(e.target.value)} placeholder="مثال: محاضرة الدعامة في النبات" className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]" required />
+          <input type="text" value={p.title} onChange={(e) => p.setTitle(e.target.value)} placeholder="مثال: محاضرة الحركة في اتجاه واحد" className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]" required />
         </div>
 
         {isExamItem ? (
@@ -164,12 +165,7 @@ export function AddLessonItemModal(p: AddLessonItemModalProps) {
                 <input type="checkbox" id="unlockCheck" checked={p.unlockAfterExam} onChange={(e) => p.setUnlockAfterExam(e.target.checked)} className="h-4 w-4 rounded accent-bio-teal" />
                 <label htmlFor="unlockCheck" className="cursor-pointer font-bold">🔒 قفل هذا العنصر حتى يسلم الطالب الامتحان</label>
               </div>
-              {p.unlockAfterExam && candidateExams.length > 0 && (
-                <select value={p.selectedExamId} onChange={(e) => p.setSelectedExamId(e.target.value)} className="w-full rounded-lg border p-1.5 text-xs dark:bg-[#0D2628]">
-                  <option value="">-- اختر الامتحان المطلوب --</option>
-                  {candidateExams.map((ex) => <option key={ex.id} value={ex.id}>{ex.title}</option>)}
-                </select>
-              )}
+              {p.unlockExamSelectorNode}
             </div>
           </>
         )}

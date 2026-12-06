@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Hls from 'hls.js';
-import { createClient } from '@/lib/supabase/client';
-import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { resolveAuthorizedMediaUrlAction } from '@/app/actions/upload-actions';
 import { applyPitchAndSpeed } from './useWatchProgressSync';
 
 export const DEFAULT_QUALITY_OPTIONS = ['تلقائي', '1080p', '720p', '480p', '360p'];
@@ -49,9 +48,7 @@ export function parseNativeM3u8Levels(manifestText: string, baseManifestUrl: str
 
 const seekNativeWhenReady = (v: HTMLVideoElement, targetSec: number, rate: number, autoPlay: boolean) => {
   const apply = () => {
-    if (targetSec > 0 && v.seekable && v.seekable.length > 0) {
-      try { v.currentTime = targetSec; } catch {}
-    }
+    if (targetSec > 0 && v.seekable && v.seekable.length > 0) { try { v.currentTime = targetSec; } catch {} }
     applyPitchAndSpeed(v, rate);
     if (autoPlay) v.play().catch(() => {});
   };
@@ -60,22 +57,22 @@ const seekNativeWhenReady = (v: HTMLVideoElement, targetSec: number, rate: numbe
 };
 
 interface UseHlsEngineProps {
-  videoRef: React.RefObject<HTMLVideoElement | null>; manifestUrl: string; lessonId: string;
+  videoRef: React.RefObject<HTMLVideoElement | null>; manifestUrl: string; lessonId: string; itemId?: string;
   initialSavedSeconds: number; playbackRateRef: React.MutableRefObject<number>;
   onDurationResolved: (d: number) => void; onRefreshManifest?: () => Promise<string | null>;
 }
 
 export function useHlsEngine({
-  videoRef, manifestUrl, lessonId, initialSavedSeconds, playbackRateRef, onDurationResolved, onRefreshManifest,
+  videoRef, manifestUrl, lessonId, itemId, initialSavedSeconds, playbackRateRef, onDurationResolved, onRefreshManifest,
 }: UseHlsEngineProps) {
   const hlsRef = useRef<Hls | null>(null); const isNativeHlsRef = useRef<boolean>(false);
   const activeManifestUrlRef = useRef<string>(manifestUrl); const nativeLevelsRef = useRef<Record<string, string>>({});
   const retryCountRef = useRef<number>(0); const refresh403CountRef = useRef<number>(0);
   const mediaRetryCountRef = useRef<number>(0); const retryTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isRefreshing403Ref = useRef<boolean>(false); const initialStartPosRef = useRef<number>(initialSavedSeconds);
-  const lessonIdRef = useRef<string>(lessonId);
+  const lessonIdRef = useRef<string>(lessonId); const itemIdRef = useRef<string | undefined>(itemId);
   const onDurationResolvedRef = useRef(onDurationResolved); const onRefreshManifestRef = useRef(onRefreshManifest);
-  initialStartPosRef.current = initialSavedSeconds; lessonIdRef.current = lessonId;
+  initialStartPosRef.current = initialSavedSeconds; lessonIdRef.current = lessonId; itemIdRef.current = itemId;
   onDurationResolvedRef.current = onDurationResolved; onRefreshManifestRef.current = onRefreshManifest;
 
   const [quality, setQuality] = useState<string>('تلقائي');
@@ -92,17 +89,10 @@ export function useHlsEngine({
     isRefreshing403Ref.current = true; refresh403CountRef.current += 1;
     try {
       let nextUrl = (await onRefreshManifestRef.current?.()) || null;
-      if (!nextUrl && !onRefreshManifestRef.current && lessonIdRef.current && !/-(?:sol-q|sol-hw)$/i.test(lessonIdRef.current)) {
-        const cleanId = lessonIdRef.current.match(/^[0-9a-fA-F-]{36}$/)?.[0];
-        if (cleanId) {
-          const supabase = createClient();
-          const { session } = await verifyClientSession({ supabase, skipGetUser: true });
-          if (session?.user) {
-            const { data, error } = await supabase.rpc('get_authorized_lesson_item_content', { p_item_id: cleanId });
-            if (error) await handleProtectedRpcAuthFailure(error, supabase);
-            else if (data?.r2_path_or_url) nextUrl = data.r2_path_or_url;
-          }
-        }
+      const candidateItemId = itemIdRef.current || '';
+      if (!nextUrl && /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(candidateItemId)) {
+        const refreshed = await resolveAuthorizedMediaUrlAction(candidateItemId);
+        if (refreshed.success && refreshed.url) nextUrl = refreshed.url;
       }
       if (nextUrl) {
         activeManifestUrlRef.current = nextUrl;
@@ -129,9 +119,7 @@ export function useHlsEngine({
   const handleNativeVideoErrorOrStall = useCallback(() => {
     if (!isNativeHlsRef.current || !videoRef.current) return;
     const v = videoRef.current; const savedTime = v.currentTime; const savedRate = playbackRateRef.current;
-    if ((v.error?.code === 2 || v.error?.code === 4) && refresh403CountRef.current < 3) {
-      void refreshManifestAndResume(); return;
-    }
+    if ((v.error?.code === 2 || v.error?.code === 4) && refresh403CountRef.current < 3) { void refreshManifestAndResume(); return; }
     scheduleRecovery(() => {
       const el = videoRef.current; if (!el) return;
       try { el.load(); seekNativeWhenReady(el, savedTime, savedRate, true); } catch {}
@@ -159,6 +147,7 @@ export function useHlsEngine({
       hls.on(Hls.Events.LEVEL_LOADED, (_e, data) => { const d = data.details?.totalduration; if (d && Number.isFinite(d) && d > 0) onDurationResolvedRef.current(d); });
       hls.on(Hls.Events.FRAG_LOADED, () => resetNetworkRetries());
       hls.on(Hls.Events.ERROR, (_e, data) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const status = data.response?.code ?? (data.networkDetails as any)?.status;
         if (status === 403 && refresh403CountRef.current < 3) { refreshManifestAndResume(); return; }
         if (!data.fatal) return;

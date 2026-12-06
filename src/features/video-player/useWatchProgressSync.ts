@@ -28,6 +28,7 @@ export function shouldSaveWatchPosition(hasRestored: boolean, currentTimeSec: nu
 
 export function applyPitchAndSpeed(video: HTMLVideoElement, playbackRate: number): void {
   video.defaultPlaybackRate = playbackRate; video.playbackRate = playbackRate;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   video.preservesPitch = true; (video as any).mozPreservesPitch = true; (video as any).webkitPreservesPitch = true;
 }
 
@@ -51,9 +52,7 @@ interface UseWatchProgressSyncProps {
   isPlaying: boolean; duration: number; onLessonComplete?: (lessonId: string, watchedSeconds?: number) => void;
 }
 
-export function useWatchProgressSync({
-  lessonId, courseId, videoRef, isPlaying, onLessonComplete,
-}: UseWatchProgressSyncProps) {
+export function useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, onLessonComplete }: UseWatchProgressSyncProps) {
   const storageKey = `lms_lesson_pos_${lessonId}`;
   const isSolutionVideo = /-(?:sol-q|sol-hw)$/i.test(lessonId);
   const initialSavedSeconds = useMemo(() => readSavedPosition(storageKey), [storageKey]);
@@ -63,6 +62,7 @@ export function useWatchProgressSync({
   const completionSentRef = useRef<boolean>(false);
   const ninetyPercentSyncedRef = useRef<boolean>(false);
   const lastSavedAtRef = useRef<number>(0);
+  const lastDbSyncAtRef = useRef<number>(0);
   const latestValidTimeRef = useRef<number>(Math.floor(initialSavedSeconds));
   const maxSyncedSecRef = useRef<number>(Math.floor(initialSavedSeconds));
   const inFlightSyncRef = useRef<boolean>(false);
@@ -71,7 +71,7 @@ export function useWatchProgressSync({
     prevStorageKeyRef.current = storageKey;
     const baseSaved = Math.floor(readSavedPosition(storageKey));
     hasRestoredPositionRef.current = false; completionSentRef.current = false;
-    ninetyPercentSyncedRef.current = false; lastSavedAtRef.current = 0;
+    ninetyPercentSyncedRef.current = false; lastSavedAtRef.current = 0; lastDbSyncAtRef.current = 0;
     latestValidTimeRef.current = baseSaved; maxSyncedSecRef.current = baseSaved; inFlightSyncRef.current = false;
   }
 
@@ -95,15 +95,14 @@ export function useWatchProgressSync({
     if (!cleanLessonUuid || safeSec <= 0) return;
     if (!forceMilestone && (inFlightSyncRef.current || safeSec < maxSyncedSecRef.current + 45)) return;
     maxSyncedSecRef.current = Math.max(maxSyncedSecRef.current, safeSec);
+    lastDbSyncAtRef.current = Date.now();
     inFlightSyncRef.current = true;
     void (async () => {
       try {
         const supabase = createClient();
         const { session } = await verifyClientSession({ supabase, skipGetUser: true });
         if (!session?.user) return;
-        const { error } = await supabase.rpc('record_lesson_watch_completion', {
-          p_lesson_id: cleanLessonUuid, p_course_id: courseId || null, p_watched_seconds: safeSec,
-        });
+        const { error } = await supabase.rpc('record_lesson_watch_completion', { p_lesson_id: cleanLessonUuid, p_course_id: courseId || null, p_watched_seconds: safeSec });
         if (error) await handleProtectedRpcAuthFailure(error, supabase);
       } catch {} finally { inFlightSyncRef.current = false; }
     })();
@@ -112,7 +111,7 @@ export function useWatchProgressSync({
   useEffect(() => {
     const baseSaved = Math.floor(readSavedPosition(storageKey));
     hasRestoredPositionRef.current = false; completionSentRef.current = false;
-    ninetyPercentSyncedRef.current = false; lastSavedAtRef.current = 0;
+    ninetyPercentSyncedRef.current = false; lastSavedAtRef.current = 0; lastDbSyncAtRef.current = 0;
     latestValidTimeRef.current = baseSaved; maxSyncedSecRef.current = baseSaved; inFlightSyncRef.current = false;
   }, [storageKey]);
 
@@ -162,7 +161,7 @@ export function useWatchProgressSync({
     if (!isPlaying) return;
     const timer = setInterval(() => {
       const v = videoRef.current;
-      if (v && !v.paused && v.currentTime > 0) syncToDatabase(v.currentTime);
+      if (v && !v.paused && v.currentTime > 0 && Date.now() - lastDbSyncAtRef.current >= 180_000) syncToDatabase(v.currentTime);
     }, HEARTBEAT_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [isPlaying, syncToDatabase, videoRef]);

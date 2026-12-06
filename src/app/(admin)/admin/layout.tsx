@@ -16,7 +16,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [onlineCount, setOnlineCount] = useState<number>(1);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  // If on admin login page, don't show admin shell
   const isLoginPage = pathname === '/admin/login';
 
   useEffect(() => {
@@ -30,7 +29,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     const checkAuth = async () => {
       try {
         const supabase = createClient();
-        // 4s timeout prevents indefinite loading stall if Supabase client is slow
         const sessionPromise = verifyClientSession({ supabase });
         const timeoutPromise = new Promise<{ user: null; session: null; transientError: boolean }>((resolve) =>
           setTimeout(() => resolve({ user: null, session: null, transientError: true }), 4000)
@@ -60,7 +58,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           return;
         }
 
-        const role = session.user.app_metadata?.role || session.user.user_metadata?.role;
+        const role = session.user.app_metadata?.role;
         if (!['super_admin', 'admin', 'assistant'].includes(role)) {
           try {
             localStorage.removeItem('lms_admin_auth_user');
@@ -104,7 +102,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
   }, [router, isLoginPage]);
 
-  // Realtime Presence for Live Online Students Counter
   useEffect(() => {
     if (isLoginPage || !user?.id) return;
 
@@ -117,8 +114,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       channel
         .on('presence', { event: 'sync' }, () => {
           const state = channel.presenceState();
-          const count = Object.keys(state).length;
-          setOnlineCount(Math.max(1, count));
+          const count = Math.max(1, Object.keys(state).length);
+          setOnlineCount(count);
+          if (typeof window !== 'undefined') {
+            (window as unknown as { __lmsOnlineCount?: number }).__lmsOnlineCount = count;
+            window.dispatchEvent(new CustomEvent('lms:presence-count', { detail: count }));
+          }
         })
         .subscribe(async (status: string) => {
           if (status === 'SUBSCRIBED') {
@@ -129,9 +130,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       return () => {
         supabase.removeChannel(channel);
       };
-    } catch {
-      // Fallback
-    }
+    } catch {}
   }, [isLoginPage, user?.id, user?.role]);
 
   if (isLoginPage) {
@@ -158,13 +157,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       />
 
       <div className="flex flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 mt-3 sm:mt-4 mb-8 gap-4 sm:gap-6">
-        {/* Desktop Sidebar */}
         <AdminSidebar
           user={user}
           className="hidden md:flex rounded-2xl shadow-sm h-[calc(100vh-90px)] sticky top-20 shrink-0"
         />
 
-        {/* Mobile Drawer */}
         {isMobileMenuOpen && (
           <div className="fixed inset-0 z-50 md:hidden flex" dir="rtl">
             <div
@@ -181,7 +178,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
         )}
 
-        {/* Main Content Area */}
         <main className="flex-1 min-w-0">
           {children}
         </main>

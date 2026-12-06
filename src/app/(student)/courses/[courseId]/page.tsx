@@ -6,19 +6,20 @@ import dynamic from 'next/dynamic';
 import { ChevronRight, ArrowRight, BookOpen } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CourseHeader } from '@/features/courses/CourseHeader';
-import { CourseModulesSection } from '@/features/courses/CourseModulesSection';
+import { CourseModulesList } from '@/features/courses/CourseModulesList';
 import { QuizPreCardModal } from '@/features/courses/QuizPreCardModal';
 import { PdfViewerModal } from '@/features/courses/PdfViewerModal';
 import { InAppNotificationBanner, InAppNotification } from '@/components/ui/InAppNotificationBanner';
 import { LectureMaterials } from '@/lib/data/courses-types';
 import { CourseDetailPayload } from '@/features/courses/course-detail-loader';
 import { useCourseTreeData } from '@/features/courses/useCourseTreeData';
+import { UUID_REGEX, finalizeAuthorizedMediaUrl, resolveCoursePdfUrl } from '@/features/courses/course-media-resolver';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { recordWatchHistory, getStoredExamSubmissions } from '@/lib/utils/student-storage';
+import { openPdfExternally, downloadPdfFile } from '@/lib/utils/pdf-actions';
 import { extractYouTubeVideoId } from '@/lib/utils/youtube-url';
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AUTH_ITEM_CACHE_TTL_MS = 30 * 60 * 1000;
 
 interface ResolvedMediaSource {
@@ -32,6 +33,7 @@ const LessonVideoStage = dynamic(() => import('@/features/video-player/LessonVid
 });
 
 export default function CourseDetailPage({ params }: { params: Promise<{ courseId: string }> }) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const resolvedParams = params && typeof (params as any)?.then === 'function' ? use(params) : ((params as any) || {});
   const courseId = resolvedParams.courseId;
   const queryClient = useQueryClient();
@@ -64,7 +66,7 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
   const modules = useMemo(() => {
     if (!data?.rawModules) return [];
     const submissions = getStoredExamSubmissions();
-    let prev: LectureMaterials | undefined;
+    let prevGlobalLecture: LectureMaterials | undefined;
     let prevServerUnlocked = false;
     let prevHadLocalPass = false;
     return data.rawModules.map((mod) => {
@@ -76,11 +78,12 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
         const isQuizPassed = orig.quiz.isPassed || !!subQ?.isPassed;
         const bestQuizPct = Math.max(orig.quiz.bestPercentage ?? (orig.quiz.isPassed ? (orig.quiz.passingScorePercent || 50) : 0), subQ?.isPassed ? subQ.percentage : 0);
         const isHwSubmitted = orig.homework.isSubmitted || !!subHw;
-        const isHwPassed = !!orig.homework.isPassed || !!subHw?.isPassed;
+        const isHwPassed = Boolean(orig.homework.isPassed || subHw?.isPassed);
         const bestHwPct = Math.max(orig.homework.bestPercentage ?? (orig.homework.isPassed ? (orig.homework.passingScorePercent || 50) : 0), subHw?.isPassed ? subHw.percentage : 0);
+        const prev = prevGlobalLecture;
         const reqPct = prev?.requiredPassPercentage ?? 50;
         const prevQuizDone = prev ? (!prev.quiz.id || (prev.quiz.isPassed && (prev.quiz.bestPercentage ?? 0) >= Math.max(reqPct, prev.quiz.passingScorePercent || 50))) : false;
-        const prevHwDone = prev ? (!prev.homework.id || (prev.homework.isSubmitted && !!prev.homework.isPassed && (prev.homework.bestPercentage ?? 0) >= Math.max(reqPct, prev.homework.passingScorePercent || 50))) : false;
+        const prevHwDone = prev ? (!prev.homework.id || (prev.homework.isSubmitted && Boolean(prev.homework.isPassed) && (prev.homework.bestPercentage ?? 0) >= Math.max(reqPct, prev.homework.passingScorePercent || 50))) : false;
         const isFuture = Boolean(orig.publishAt && Date.parse(orig.publishAt) > Date.now());
         const canOptimisticallyUnlock = Boolean(prev && (prevHadLocalPass || (prev.isUnlocked && !prevServerUnlocked)));
         const isUnlocked = data?.isAuthenticated ? (orig.isUnlocked || (!isFuture && hasCourseAccess && canOptimisticallyUnlock && prevQuizDone && prevHwDone && !!prev?.isUnlocked)) : false;
@@ -90,11 +93,19 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
           homework: { ...orig.homework, isSubmitted: isHwSubmitted, isPassed: isHwPassed, bestPercentage: bestHwPct },
         };
         dynamicLectures.push(nextLec);
-        prev = nextLec; prevServerUnlocked = orig.isUnlocked; prevHadLocalPass = Boolean(subQ?.isPassed || subHw?.isPassed);
+        prevGlobalLecture = nextLec; prevServerUnlocked = orig.isUnlocked; prevHadLocalPass = Boolean(subQ?.isPassed || subHw?.isPassed);
       }
       return { ...mod, lectures: dynamicLectures };
     });
   }, [data?.isAuthenticated, data?.rawModules, hasCourseAccess]);
+
+  const handleOpenPdf = useCallback(async (title: string, pagesCount: number, itemOrUrl?: string, mode: 'view' | 'external' | 'download' = 'view') => {
+    const res = await resolveCoursePdfUrl(itemOrUrl, showToast);
+    if (!res.ok) return;
+    if (mode === 'external') { openPdfExternally(title, pagesCount, res.fileUrl); showToast(`تم فتح "${title}" في نافذة خارجية مستقلة 📄`); return; }
+    if (mode === 'download') { downloadPdfFile(title, pagesCount, res.fileUrl); showToast(`تم بدء تحميل "${title}" إلى جهازك بنجاح ✅`); return; }
+    setActivePdf({ title, pagesCount, fileUrl: res.fileUrl });
+  }, [showToast]);
 
   const resolveAuthorizedMedia = useCallback(async (rawUrl: string, silent = false, bypassCache = false): Promise<ResolvedMediaSource | null> => {
     if (!rawUrl) { if (!silent) showToast('لا يوجد فيديو متاح لهذا العنصر حالياً', undefined, 'info'); return null; }
@@ -118,10 +129,9 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
           }
           return null;
         }
-        const entry: ResolvedMediaSource = {
-          sourceUrlOrId: itemData.r2_path_or_url, videoProvider: itemData.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2',
-          thumbnailUrl: itemData.media_meta?.thumbnailUrl || null, expiresAt: Date.now() + AUTH_ITEM_CACHE_TTL_MS,
-        };
+        const provider = itemData.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2';
+        const finalSrc = provider === 'youtube_unlisted' ? String(itemData.r2_path_or_url).trim() : await finalizeAuthorizedMediaUrl(rawUrl, itemData.r2_path_or_url);
+        const entry: ResolvedMediaSource = { sourceUrlOrId: finalSrc, videoProvider: provider, thumbnailUrl: itemData.media_meta?.thumbnailUrl || null, expiresAt: Date.now() + AUTH_ITEM_CACHE_TTL_MS };
         mediaCacheRef.current.set(rawUrl, entry);
         return entry;
       } catch {
@@ -144,7 +154,7 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
     const src = resolved.sourceUrlOrId;
     const isValidSrc = resolved.videoProvider === 'youtube_unlisted' ? Boolean(extractYouTubeVideoId(src)) : (src.startsWith('http://') || src.startsWith('https://') || src.startsWith('/'));
     if (!isValidSrc) { showToast('رابط الفيديو غير متاح حالياً', undefined, 'info'); return; }
-    recordWatchHistory({ id: `watch-${lessonId}-${Date.now()}`, videoTitle: title, courseTitle: course?.title || 'كورس الأحياء', watchDuration: 'مشاهدة مستمرة', watchDate: 'اليوم' });
+    recordWatchHistory({ id: `watch-${lessonId}-${Date.now()}`, videoTitle: title, courseTitle: course?.title || 'كورس العلوم والعلوم المتكاملة', watchDuration: 'مشاهدة مستمرة', watchDate: 'اليوم' });
     setActiveVideo({ sourceUrlOrId: src, rawSource: hlsUrl, title, lessonId, videoProvider: resolved.videoProvider, thumbnailUrl: resolved.thumbnailUrl });
     try { const u = new URL(window.location.href); u.searchParams.set('lesson', lessonId); window.history.replaceState({}, '', u.toString()); sessionStorage.setItem(`active_lesson_${courseId}`, lessonId); } catch {}
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -218,13 +228,13 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
             </div>
           </div>
           <div className="mx-auto w-full max-w-5xl">
-            <LessonVideoStage lessonId={activeVideo.lessonId} courseId={course.id} sourceUrlOrId={activeVideo.sourceUrlOrId} videoProvider={activeVideo.videoProvider} title={activeVideo.title} preferredThumbnailUrl={activeVideo.thumbnailUrl} showWatermark={false} onRefreshManifest={handleRefreshManifest} onLessonComplete={handleLessonComplete} />
+            <LessonVideoStage lessonId={activeVideo.lessonId} itemId={activeVideo.rawSource} courseId={course.id} sourceUrlOrId={activeVideo.sourceUrlOrId} videoProvider={activeVideo.videoProvider} title={activeVideo.title} preferredThumbnailUrl={activeVideo.thumbnailUrl} showWatermark={false} onRefreshManifest={handleRefreshManifest} onLessonComplete={handleLessonComplete} />
           </div>
         </div>
       ) : (
         <CourseHeader course={course} isAuthenticated={data?.isAuthenticated} />
       )}
-      <CourseModulesSection courseId={course.id} isFreeCourse={course.isFree} isAuthenticated={data?.isAuthenticated} hasCourseAccess={hasCourseAccess} modules={modules} onPlayVideo={handlePlayVideo} onOpenPdf={(title, pagesCount, fileUrl) => setActivePdf({ title, pagesCount, fileUrl })} onOpenQuizModal={(lec) => setActiveQuizLecture(lec)} onNotify={(msg) => showToast(msg)} />
+      <CourseModulesList course={course} modules={modules} isAuthenticated={data?.isAuthenticated} hasCourseAccess={hasCourseAccess} onPlayVideo={handlePlayVideo} onOpenPdf={handleOpenPdf} onOpenQuizModal={(lec) => setActiveQuizLecture(lec)} onNotify={(msg) => showToast(msg)} />
       {activePdf && <PdfViewerModal title={activePdf.title} pagesCount={activePdf.pagesCount} fileUrl={activePdf.fileUrl} onClose={() => setActivePdf(null)} onNotify={(msg) => showToast(msg)} />}
       {activeQuizLecture && <QuizPreCardModal courseId={course.id} lecture={activeQuizLecture} onClose={() => setActiveQuizLecture(null)} />}
       <InAppNotificationBanner notification={notification} onDismiss={() => setNotification(null)} />

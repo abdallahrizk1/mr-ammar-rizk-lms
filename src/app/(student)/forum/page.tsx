@@ -59,7 +59,7 @@ export default function StudentForumPage() {
         student_id: user.id,
         question_text: data.text.trim() || data.title.trim(),
         question_image_url: cleanImg,
-        grade_level: '3',
+        grade_level: forumData?.studentGradeLevel || '1',
         is_public: false,
         status: 'pending',
       });
@@ -121,7 +121,6 @@ export default function StudentForumPage() {
 
   return (
     <div className="space-y-3 sm:space-y-4" dir="rtl">
-      {/* Top Banner and Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20]">
         <div>
           <h1 className="text-sm sm:text-base font-black text-slate-900 dark:text-emerald-300 flex items-center gap-2">
@@ -143,7 +142,6 @@ export default function StudentForumPage() {
         </button>
       </div>
 
-      {/* Success Notification */}
       {successToast && (
         <div className="flex items-center gap-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 p-3 text-xs font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 shadow-sm">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -151,7 +149,6 @@ export default function StudentForumPage() {
         </div>
       )}
 
-      {/* Error Notification */}
       {errorToast && (
         <div className="flex items-center gap-2 rounded-xl bg-rose-50 dark:bg-rose-950/60 p-3 text-xs font-bold text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 shadow-sm">
           <AlertCircle className="h-4 w-4 shrink-0" />
@@ -159,7 +156,6 @@ export default function StudentForumPage() {
         </div>
       )}
 
-      {/* 3 Tabs Bar */}
       <div className="rounded-2xl border border-slate-200 bg-white p-1.5 sm:p-2 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20] overflow-x-auto no-scrollbar">
         <div className="flex items-center gap-1.5">
           {tabsConfig.map((tab) => {
@@ -192,7 +188,6 @@ export default function StudentForumPage() {
         </div>
       </div>
 
-      {/* Posts List */}
       <div className="space-y-3">
         {paginatedPosts.length === 0 ? (
           <div className="py-12 text-center text-xs font-bold text-slate-400 rounded-2xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/20 p-8">
@@ -214,7 +209,6 @@ export default function StudentForumPage() {
         )}
       </div>
 
-      {/* New Question Modal */}
       {isModalOpen && (
         <NewQuestionModal
           remainingQuestionsToday={remainingToday}

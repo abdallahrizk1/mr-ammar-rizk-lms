@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { Edit2, Trash2 } from 'lucide-react';
+import { formatEducationType, formatGradeShort } from '@/lib/utils/grades';
 import type { AdminCourse } from './admin-types';
 
 interface CourseCardProps {
@@ -29,15 +30,22 @@ export function CourseCard({
       }`}
     >
       <div>
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#071719] text-slate-600 dark:text-teal-300">
-            الصف {c.grade_level} {c.education_type === 'general' ? 'عام' : c.education_type === 'azhar' ? 'أزهري' : 'لغات'}
+            {formatGradeShort(c.grade_level)} • {formatEducationType(c.education_type)}
           </span>
-          {c.is_bundle && (
-            <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300">
-              كورس شامل (Bundle)
-            </span>
-          )}
+          <div className="flex items-center gap-1">
+            {c.is_published === false && (
+              <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                مسودة مخفية
+              </span>
+            )}
+            {c.is_bundle && (
+              <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                كورس شامل (Bundle)
+              </span>
+            )}
+          </div>
         </div>
         <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-2 leading-snug line-clamp-2">
           {c.title}

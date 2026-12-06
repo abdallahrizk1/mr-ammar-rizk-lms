@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Receipt, ShieldCheck, ArrowLeft, CheckCircle2 } from 'lucide-react';
+import { Receipt, ShieldCheck, ArrowLeft } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { CourseItem } from '@/lib/data/courses-types';
+import { createClient } from '@/lib/supabase/client';
 
 interface InvoiceSummaryStepProps {
   course: CourseItem;
@@ -12,6 +14,16 @@ interface InvoiceSummaryStepProps {
 export function InvoiceSummaryStep({ course, onProceed }: InvoiceSummaryStepProps) {
   const [agreeTerms, setAgreeTerms] = useState(false);
   const isFree = !!course.isFree;
+
+  const { data: settings } = useQuery({
+    queryKey: ['platform_settings'],
+    queryFn: async () => {
+      const supabase = createClient();
+      const { data } = await supabase.from('platform_settings').select('refund_policy_text').limit(1).maybeSingle();
+      return data;
+    },
+    staleTime: 60 * 60 * 1000,
+  });
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20] space-y-5" dir="rtl">
@@ -70,7 +82,8 @@ export function InvoiceSummaryStep({ course, onProceed }: InvoiceSummaryStepProp
         <p>
           {isFree
             ? 'هذا الكورس مجاني ومتاح بالكامل لجميع الطلاب حرصاً من مستر عمار رزق على إتاحة العلم للجميع بأعلى جودة.'
-            : 'يحق للطالب استرداد كامل قيمة الاشتراك خلال 48 ساعة من تاريخ التفعيل في حال لم يتم مشاهدة أكثر من محاضرة واحدة، حرصاً من مستر عمار رزق على تقديم أفضل تجربة تعليمية عادلة.'}
+            : settings?.refund_policy_text ||
+              'يحق للطالب استرداد كامل قيمة الاشتراك خلال 48 ساعة من تاريخ التفعيل في حال لم يتم مشاهدة أكثر من محاضرة واحدة، حرصاً من مستر عمار رزق على تقديم أفضل تجربة تعليمية عادلة.'}
         </p>
       </div>
 

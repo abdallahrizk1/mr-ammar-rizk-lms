@@ -26,6 +26,7 @@ export interface AdminCourse {
   price: number;
   validity_days: number;
   is_bundle: boolean;
+  is_suggested?: boolean;
   thumbnail_url?: string | null;
   banner_image_url?: string | null;
   is_published: boolean;
@@ -72,6 +73,8 @@ export interface AdminExam {
   exam_type: 'quiz' | 'homework';
   duration_minutes: number;
   pass_percentage: number;
+  max_attempts?: number | null;
+  allow_review_before_pass?: boolean;
   shuffle_questions: boolean;
   questions_count?: number;
 }

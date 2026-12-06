@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { User, Phone, MapPin, GraduationCap, Calendar, BookOpen } from 'lucide-react';
+import { User, Phone, MapPin, Calendar, BookOpen } from 'lucide-react';
 import { StudentProfile } from '@/lib/data/student-profile-data';
 
 interface StudentProfileCardProps {
@@ -71,7 +71,7 @@ export function StudentProfileCard({ profile }: StudentProfileCardProps) {
           <span className="text-[11px] text-slate-400 dark:text-teal-300/60 block">المسار ونوع الدراسة</span>
           <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white mt-0.5 flex items-center gap-1.5">
             <BookOpen className="h-3.5 w-3.5 text-bio-teal dark:text-emerald-400 shrink-0" />
-            ثانوية عامة ({profile.studyType})
+            {profile.grade} ({profile.studyType})
           </span>
         </div>
       </div>

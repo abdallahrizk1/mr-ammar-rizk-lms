@@ -4,15 +4,17 @@ import type { EnrolledCourseItem, InvoiceItem, LoginSessionItem, StudentStats } 
 import type { StudentMistakeItem, ExamResultSummary, WatchHistoryItem } from '@/lib/data/exam-types';
 import {
   AccountDataBundle,
-  DEFAULT_STATS,
   formatGrade,
   formatStudyType,
   optToIndex,
 } from './account-mappers';
 
 export async function loadStudentAccountData(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   cachedDashboardData?: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   queryClient?: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabaseOverride?: any
 ): Promise<AccountDataBundle | null> {
   const supabase = supabaseOverride ?? createClient();
@@ -22,12 +24,10 @@ export async function loadStudentAccountData(
     return null;
   }
 
-  // Reuse cached dashboard data if available to eliminate duplicate RPC network request
   const dashPromise = cachedDashboardData
     ? Promise.resolve({ data: cachedDashboardData, error: null })
     : supabase.rpc('get_student_dashboard_data');
 
-  // Execute all independent queries in parallel via Promise.all
   const [
     profileRes,
     dashRes,
@@ -71,7 +71,6 @@ export async function loadStudentAccountData(
     try { queryClient.setQueryData(['student-dashboard-data'], dashRes.data); } catch {}
   }
 
-  // 1. Map Profile & detect any 401/42501 auth failure across all account queries
   for (const err of [
     profileRes?.error,
     dashRes?.error,
@@ -96,27 +95,29 @@ export async function loadStudentAccountData(
     phone: pData?.phone || meta.phone || 'غير مسجل',
     parentPhone: pData?.parent_phone || meta.parent_phone || 'غير مسجل',
     governorate: pData?.governorate || meta.governorate || 'غير محدد',
-    grade: formatGrade(pData?.grade_level || meta.grade_level || '3'),
+    grade: formatGrade(pData?.grade_level || meta.grade_level || '1'),
     studyType: formatStudyType(pData?.education_type || meta.education_type || 'general'),
   };
 
-  // 2. Map Dashboard RPC & Enrolled Courses
   let enrolledCourses: EnrolledCourseItem[] = [];
   const dashData = dashRes.data;
   if (dashData?.enrolled_courses) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    enrolledCourses = dashData.enrolled_courses.map((c: any) => ({
-      id: c.id,
-      title: c.title,
-      grade: profile.grade,
-      status: c.is_temporary_activation ? 'temporary' : 'active',
-      statusLabel: c.is_temporary_activation ? 'تفعيل مؤقت قيد المراجعة' : 'مفعل نهائياً',
-      expiresAt: c.expires_at ? new Date(c.expires_at).toLocaleDateString('ar-EG') : 'طوال العام الدراسي',
-      progress: 0,
-    }));
+    enrolledCourses = dashData.enrolled_courses.map((c: any) => {
+      const totalLessons = Number(c.total_lessons_count || 0);
+      const completedLessons = Number(c.completed_lessons_count || 0);
+      return {
+        id: c.id,
+        title: c.title,
+        grade: profile.grade,
+        status: c.is_temporary_activation ? 'temporary' : 'active',
+        statusLabel: c.is_temporary_activation ? 'تفعيل مؤقت قيد المراجعة' : 'مفعل نهائياً',
+        expiresAt: c.expires_at ? new Date(c.expires_at).toLocaleDateString('ar-EG') : 'طوال العام الدراسي',
+        progress: totalLessons > 0 ? Math.min(100, Math.round((completedLessons / totalLessons) * 100)) : 0,
+      };
+    });
   }
 
-  // 3. Map Invoices
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const invoices: InvoiceItem[] = (invRes.data || []).map((inv: any) => ({
     id: inv.id,
@@ -127,7 +128,6 @@ export async function loadStudentAccountData(
     status: inv.status === 'approved' ? 'مفعل نهائياً' : 'تفعيل مؤقت قيد المراجعة',
   }));
 
-  // 4. Map Login Sessions
   let logoutsToday = 0;
   let logoutsThisWeek = 0;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -145,9 +145,9 @@ export async function loadStudentAccountData(
     };
   });
 
-  // 5. Map Exam Attempts
   const quizResults: ExamResultSummary[] = [];
   const homeworkResults: ExamResultSummary[] = [];
+  let quizzesPassedCount = 0;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (attemptRes.data || []).forEach((row: any) => {
     const summary: ExamResultSummary = {
@@ -167,10 +167,10 @@ export async function loadStudentAccountData(
       homeworkResults.push(summary);
     } else {
       quizResults.push(summary);
+      if (row.passed === true) quizzesPassedCount += 1;
     }
   });
 
-  // 6. Map Mistakes Bank
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const mistakes: StudentMistakeItem[] = (Array.isArray(mistakeRes.data) ? mistakeRes.data : []).map((m: any) => ({
     id: m.mistake_id,
@@ -189,23 +189,23 @@ export async function loadStudentAccountData(
     explanation: m.can_reveal_correct ? 'راجع شرح المحاضرة المرتبط بهذا السؤال واستعن بالرسم التوضيحي للحل.' : 'تظهر الإجابة النموذجية فور اجتيازك للامتحان بنجاح.',
   }));
 
-  // 7. Map Watch History
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const watchHistory: WatchHistoryItem[] = (compRes.data || []).map((c: any) => ({
     id: c.id,
     videoTitle: c.lessons?.title || 'محاضرة تعليمية',
-    courseTitle: c.courses?.title || 'كورس الأحياء',
+    courseTitle: c.courses?.title || 'كورس العلوم والعلوم المتكاملة',
     watchDuration: `${Math.round((c.watched_duration_seconds || 0) / 60)} دقيقة`,
     watchDate: new Date(c.completed_at).toLocaleDateString('ar-EG'),
   }));
 
-  // 8. Stats Calculation
+  const enrolledTotalVideos = Number(dashData?.student_stats?.total_enrolled_lessons_count || 0);
+  const enrolledTotalQuizzes = Number(dashData?.student_stats?.total_enrolled_quizzes_count || 0);
   const stats: StudentStats = {
     videosWatched: watchHistory.length,
-    totalVideos: Math.max(watchHistory.length, 1),
+    totalVideos: Math.max(enrolledTotalVideos, watchHistory.length),
     quizzesTaken: quizResults.length,
-    quizzesPassed: quizResults.filter((q) => q.percentage >= 50).length,
-    totalQuizzes: Math.max(quizResults.length, 1),
+    quizzesPassed: quizzesPassedCount,
+    totalQuizzes: Math.max(enrolledTotalQuizzes, quizResults.length),
   };
 
   return {
@@ -223,6 +223,7 @@ export async function loadStudentAccountData(
   };
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function deleteStudentMistakes(mistakeIds: string[], supabaseOverride?: any): Promise<boolean> {
   const validIds = mistakeIds.filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id));
   if (validIds.length === 0) return true;

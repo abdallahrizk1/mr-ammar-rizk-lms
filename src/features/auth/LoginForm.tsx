@@ -3,12 +3,14 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Lock, Phone, LogIn, AlertCircle, HelpCircle, X, MessageSquare, Eye, EyeOff } from 'lucide-react';
+import { Lock, Phone, LogIn, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { normalizeDigits, normalizePhoneNumber, sanitizePhoneInput, phoneToVirtualEmail } from '@/lib/utils/input-normalizer';
 import { createClient } from '@/lib/supabase/client';
 import { syncStudentStorageOwner } from '@/lib/utils/student-storage';
 import { resetClientSessionCache } from '@/lib/supabase/client-session';
+import { recordClientLoginSession, sanitizeSameOriginRedirect } from '@/lib/utils/device-session';
+import { ForgotPasswordModal } from './ForgotPasswordModal';
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_MS = 5 * 60 * 1000;
@@ -93,17 +95,20 @@ export function LoginForm() {
       const userRole = data.user?.app_metadata?.role;
       const isStaffUser = userRole === 'super_admin' || userRole === 'admin' || userRole === 'assistant';
       resetClientSessionCache();
-      if (data.user?.id) syncStudentStorageOwner(data.user.id);
+      if (data.user?.id) {
+        syncStudentStorageOwner(data.user.id);
+      }
       if (!isStaffUser) {
         try { localStorage.removeItem('lms_admin_auth_user'); } catch {}
       }
       queryClient.clear();
+      await recordClientLoginSession(supabase);
       setIsSubmitting(false);
       if (isStaffUser) {
         typeof window !== 'undefined' ? (window.location.href = '/admin') : router.push('/admin');
       } else {
         const rawRedirect = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('redirect') : null;
-        const safeRedirect = rawRedirect && rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') && !rawRedirect.startsWith('/\\') ? rawRedirect : '/dashboard';
+        const safeRedirect = sanitizeSameOriginRedirect(rawRedirect, '/dashboard');
         router.push(safeRedirect);
       }
     } catch {
@@ -119,7 +124,7 @@ export function LoginForm() {
           <LogIn className="h-5 w-5" />
         </div>
         <h1 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white">تسجيل الدخول</h1>
-        <p className="mt-0.5 text-xs text-slate-500 dark:text-teal-200/70">مرحباً بك</p>
+        <p className="mt-0.5 text-xs text-slate-500 dark:text-teal-200/70">مرحباً بك في منصة العلوم والعلوم المتكاملة</p>
       </div>
 
       {isLocked && (
@@ -149,7 +154,7 @@ export function LoginForm() {
               value={phone}
               onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
               placeholder="010XXXXXXXX"
-              className="w-full rounded-xl border border-slate-300 bg-white pl-3.5 pr-10 py-2 sm:py-2.5 text-xs sm:text-sm text-slate-900 placeholder-slate-400 text-left focus:border-bio-teal focus:outline-none focus:ring-1 focus:ring-bio-teal disabled:opacity-50 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white dark:placeholder-slate-400 dark:focus:border-emerald-400 dark:focus:ring-1 dark:focus:ring-emerald-400/40"
+              className="w-full rounded-xl border border-slate-300 bg-white pl-3.5 pr-10 py-2 sm:py-2.5 text-base sm:text-sm text-slate-900 placeholder-slate-400 text-left focus:border-bio-teal focus:outline-none focus:ring-1 focus:ring-bio-teal disabled:opacity-50 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white dark:placeholder-slate-400 dark:focus:border-emerald-400 dark:focus:ring-1 dark:focus:ring-emerald-400/40"
             />
             <Phone className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           </div>
@@ -176,7 +181,7 @@ export function LoginForm() {
               value={password}
               onChange={(e) => setPassword(normalizeDigits(e.target.value))}
               placeholder="••••••••"
-              className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-10 py-2 sm:py-2.5 text-xs sm:text-sm text-slate-900 placeholder-slate-400 text-left focus:border-bio-teal focus:outline-none focus:ring-1 focus:ring-bio-teal disabled:opacity-50 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white dark:placeholder-slate-400 dark:focus:border-emerald-400 dark:focus:ring-1 dark:focus:ring-emerald-400/40"
+              className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-10 py-2 sm:py-2.5 text-base sm:text-sm text-slate-900 placeholder-slate-400 text-left focus:border-bio-teal focus:outline-none focus:ring-1 focus:ring-bio-teal disabled:opacity-50 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white dark:placeholder-slate-400 dark:focus:border-emerald-400 dark:focus:ring-1 dark:focus:ring-emerald-400/40"
             />
             <Lock className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
             <button
@@ -206,42 +211,7 @@ export function LoginForm() {
         </Link>
       </div>
 
-      {isForgotModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 text-right text-slate-900 shadow-2xl dark:border-teal-500/30 dark:bg-[#0D2628] dark:text-white">
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-teal-500/20 pb-2.5">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-bio-teal dark:text-emerald-400">
-                <HelpCircle className="h-4 w-4" />
-                استعادة وتغيير كلمة السر
-              </h3>
-              <button type="button" onClick={() => setIsForgotModalOpen(false)} className="rounded-lg p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-3 space-y-2.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-              <p>
-                🔒 <strong>إذا نسيت كلمة السر وأنت خارج المنصة:</strong>
-                <br />
-                يتم استعادة كلمة السر حصرياً عبر التواصل المباشر مع <strong>الدعم الفني عبر واتساب</strong>، حيث يتأكد الأدمن من هويتك ورقم ولي الأمر المسجل ويقوم بإعادة تعيينها لك فوراً من لوحة التحكم.
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-teal-300/60">
-                💡 <strong>ملاحظة للطلاب المسجلين:</strong> إذا كان حسابك مفتوحاً، يمكنك تغيير كلمة السر بنفسك مباشرة في أي وقت من تاب <em>&quot;الأمان&quot;</em> داخل صفحة <em>&quot;حسابي&quot;</em>.
-              </p>
-            </div>
-
-            <div className="mt-4 flex flex-col gap-2">
-              <a href="https://wa.me/201000000000?text=مرحباً، أريد المساعدة في استعادة كلمة السر لحسابي في منصة مستر عمار رزق" target="_blank" rel="noreferrer" className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 py-2.5 text-xs sm:text-sm font-bold text-white transition hover:bg-emerald-500">
-                <MessageSquare className="h-4 w-4" />
-                <span>تواصل مع الدعم الفني عبر واتساب</span>
-              </a>
-              <button type="button" onClick={() => setIsForgotModalOpen(false)} className="rounded-xl border border-slate-200 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-teal-500/30 dark:bg-[#071719] dark:text-slate-300 dark:hover:bg-teal-950/40">
-                إغلاق النافذة
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ForgotPasswordModal isOpen={isForgotModalOpen} onClose={() => setIsForgotModalOpen(false)} />
     </div>
   );
 }

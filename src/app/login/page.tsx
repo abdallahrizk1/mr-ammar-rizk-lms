@@ -4,8 +4,8 @@ import { LoginForm } from '@/features/auth/LoginForm';
 import { Footer } from '@/components/landing/Footer';
 
 export const metadata = {
-  title: 'تسجيل الدخول | منصة مستر عمار رزق',
-  description: 'سجل دخولك الآن لمتابعة دروس ومراجعات العلوم والعلوم المتكاملة مع مستر عمار رزق',
+  title: 'تسجيل الدخول | منصة الأستاذ عمار رزق',
+  description: 'سجل دخولك الآن لمتابعة دروس ومراجعات العلوم (تالتة إعدادي) والعلوم المتكاملة (أولى ثانوي) مع الأستاذ عمار رزق',
 };
 
 export default function LoginPage() {

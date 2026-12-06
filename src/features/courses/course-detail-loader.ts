@@ -2,6 +2,7 @@ import type { CourseItem, CourseModule } from '@/lib/data/courses-types';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { mapTreeDataToModules } from '@/features/courses/course-tree-mapper';
+import { formatGradeLevel } from '@/lib/utils/grades';
 import {
   buildActiveEnrollmentMap,
   buildCourseModuleMap,
@@ -18,6 +19,7 @@ export interface CourseDetailPayload {
   completedLessonIds?: string[];
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function buildCourseItem(
   c: any,
   rawModules: CourseModule[],
@@ -38,7 +40,7 @@ function buildCourseItem(
       title: c.title,
       tagline: c.description || 'شرح المنهج بأعلى معايير الفهم العميق',
       description: c.description || '',
-      grade: `الصف ${c.grade_level} الثانوي`,
+      grade: formatGradeLevel(c.grade_level),
       price: c.price,
       priceFormatted: c.price === 0 ? 'مجاني' : `${c.price} ج.م`,
       isComprehensive: !!c.is_bundle,
@@ -55,12 +57,14 @@ function buildCourseItem(
   };
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function loadGuestCourseDetailFallback(supabase: any, courseId: string, cOverride?: any): Promise<CourseDetailPayload> {
   const c = cOverride ?? (await supabase.from('courses').select('*').eq('id', courseId).is('deleted_at', null).maybeSingle())?.data;
   if (!c) return { course: null, rawModules: [], isAuthenticated: false, completedLessonIds: [] };
 
   const { data: mapRows } = await supabase.from('course_modules_map').select('module_id, sort_order').eq('course_id', courseId).order('sort_order', { ascending: true });
   const moduleIds = (mapRows || []).map((r: { module_id: string }) => r.module_id);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let rawTree: any[] = [];
   if (moduleIds.length > 0) {
     const [modsRes, lessonsRes] = await Promise.all([
@@ -84,6 +88,7 @@ async function loadGuestCourseDetailFallback(supabase: any, courseId: string, cO
   return { isAuthenticated: false, course, rawModules, completedLessonIds: [] };
 }
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function parseBundlePayload(bundle: any): CourseDetailPayload {
   if (!bundle?.course) return { course: null, rawModules: [], isAuthenticated: !!bundle?.is_authenticated, completedLessonIds: [] };
   const rawModules = Array.isArray(bundle.tree) ? mapTreeDataToModules(bundle.tree) : [];
@@ -116,17 +121,13 @@ export async function loadCourseDetailTree(courseId: string): Promise<CourseDeta
   const { syncStudentStorageOwner } = await import('@/lib/utils/student-storage');
   syncStudentStorageOwner(session.user.id);
 
-  // Single-RPC high-concurrency path (1 request instead of 8!)
   const bundleRes = await supabase.rpc('get_course_detail_bundle', { p_course_id: courseId });
   if (bundleRes.error) {
-    if (await handleProtectedRpcAuthFailure(bundleRes.error, supabase)) {
-      return loadGuestCourseDetailFallback(supabase, courseId);
-    }
+    if (await handleProtectedRpcAuthFailure(bundleRes.error, supabase)) return loadGuestCourseDetailFallback(supabase, courseId);
   } else if (bundleRes.data?.kind === 'bundle_v2') {
     return parseBundlePayload(bundleRes.data);
   }
 
-  // Fallback for legacy unit test mocks where rpc() returns raw tree array
   const { data: c, error: courseError } = await supabase.from('courses').select('*').eq('id', courseId).is('deleted_at', null).maybeSingle();
   if (courseError || !c) return { course: null, rawModules: [], isAuthenticated: true, completedLessonIds: [] };
 
@@ -140,9 +141,7 @@ export async function loadCourseDetailTree(courseId: string): Promise<CourseDeta
   ]);
 
   const authErr = [enrollmentsRes.error, rejectedRes.error, treeRes.error].find(Boolean);
-  if (authErr && (await handleProtectedRpcAuthFailure(authErr, supabase))) {
-    return loadGuestCourseDetailFallback(supabase, courseId, c);
-  }
+  if (authErr && (await handleProtectedRpcAuthFailure(authErr, supabase))) return loadGuestCourseDetailFallback(supabase, courseId, c);
 
   const courseMetaMap = new Map<string, CourseMeta>((coursesMetaRes.data || []).map((m: CourseMeta) => [m.id, m]));
   if (!courseMetaMap.has(c.id)) courseMetaMap.set(c.id, { id: c.id, is_bundle: !!c.is_bundle, is_free: !!c.is_free });

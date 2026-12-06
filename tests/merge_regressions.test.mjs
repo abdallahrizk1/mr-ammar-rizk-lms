@@ -5,7 +5,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import ts from 'typescript';
-import { PGlite } from 'file:///C:/Users/pc/.gemini/antigravity/brain/80458963-0965-4bcb-8263-bcb1badb7ed8/scratch/pgtest/node_modules/@electric-sql/pglite/dist/index.js';
+import { PGlite } from './pglite-safe.mjs';
 
 const root = path.resolve(process.cwd());
 const nodeRequire = createRequire(import.meta.url);

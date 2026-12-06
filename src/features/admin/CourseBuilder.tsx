@@ -22,10 +22,12 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('350');
-  const [gradeLevel, setGradeLevel] = useState('3');
+  const [gradeLevel, setGradeLevel] = useState('1');
   const [educationType, setEducationType] = useState('general');
   const [validityDays, setValidityDays] = useState('180');
   const [isBundle, setIsBundle] = useState(false);
+  const [isSuggested, setIsSuggested] = useState(false);
+  const [isPublished, setIsPublished] = useState(true);
   const [bannerImageUrl, setBannerImageUrl] = useState('/images/teacher-circle.png');
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -48,9 +50,7 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
         setErrorMsg(error.message || 'تعذر تحميل الكورسات');
       } else if (data) {
         setCourses(data);
-        if (data.length > 0 && !selectedCourseId) {
-          onSelectCourse(data[0]);
-        }
+        if (data.length > 0 && !selectedCourseId) onSelectCourse(data[0]);
       }
     } catch { setErrorMsg('حدث خطأ في الاتصال بالسيرفر'); }
     setIsLoading(false);
@@ -65,10 +65,12 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
     setTitle('');
     setDescription('');
     setPrice('350');
-    setGradeLevel('3');
+    setGradeLevel('1');
     setEducationType('general');
     setValidityDays('180');
     setIsBundle(false);
+    setIsSuggested(false);
+    setIsPublished(true);
     setBannerImageUrl('/images/teacher-circle.png');
     setIsModalOpen(true);
   };
@@ -82,6 +84,8 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
     setEducationType(c.education_type);
     setValidityDays(String(c.validity_days));
     setIsBundle(c.is_bundle);
+    setIsSuggested(!!c.is_suggested);
+    setIsPublished(c.is_published !== false);
     setBannerImageUrl(c.thumbnail_url || c.banner_image_url || '/images/teacher-circle.png');
     setIsModalOpen(true);
   };
@@ -106,8 +110,9 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
         education_type: educationType,
         validity_days: Number(validityDays) || 180,
         is_bundle: isBundle,
+        is_suggested: isSuggested,
         thumbnail_url: bannerImageUrl.trim() || null,
-        is_published: true,
+        is_published: isPublished,
       };
 
       const { data, error } = editingCourse
@@ -118,7 +123,7 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
         await handleProtectedRpcAuthFailure(error, supabase);
         setErrorMsg(error.message || 'تعذر حفظ الكورس');
       } else if (data) {
-        setCourses((prev) => editingCourse ? prev.map((c) => (c.id === data.id ? data : c)) : [data, ...prev]);
+        setCourses((prev) => (editingCourse ? prev.map((c) => (c.id === data.id ? data : c)) : [data, ...prev]));
         onSelectCourse(data);
         setIsModalOpen(false);
       }
@@ -147,19 +152,10 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
           <span>قائمة الكورسات التعليمية</span>
         </h2>
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={fetchCourses}
-            className="p-2 rounded-xl border border-slate-200 dark:border-teal-500/20 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#071719]"
-            title="تحديث"
-          >
+          <button type="button" onClick={fetchCourses} className="p-2 rounded-xl border border-slate-200 dark:border-teal-500/20 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#071719]" title="تحديث">
             <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
           </button>
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow-sm hover:bg-bio-deep dark:hover:bg-emerald-500 transition active:scale-95"
-          >
+          <button type="button" onClick={openCreateModal} className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow-sm hover:bg-bio-deep dark:hover:bg-emerald-500 transition active:scale-95">
             <Plus className="h-4 w-4" />
             <span>إضافة كورس جديد</span>
           </button>
@@ -172,24 +168,16 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
         <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center dark:border-teal-500/30">
           <Layers className="mx-auto h-8 w-8 text-slate-400 dark:text-teal-400 mb-2" />
           <p className="text-sm font-bold text-slate-700 dark:text-slate-200">لا توجد كورسات مضافة حتى الآن</p>
-          <p className="text-xs text-slate-500 mt-1">ابدأ بإضافة أول كورس لدفعة 2027 عبر الزر أعلاه</p>
+          <p className="text-xs text-slate-500 mt-1">ابدأ بإضافة أول كورس للعلوم أو العلوم المتكاملة عبر الزر أعلاه</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {courses.map((c) => (
-            <CourseCard
-              key={c.id}
-              course={c}
-              isSelected={selectedCourseId === c.id}
-              onSelect={() => onSelectCourse(c)}
-              onEdit={() => openEditModal(c)}
-              onDelete={() => handleDeleteCourse(c.id)}
-            />
+            <CourseCard key={c.id} course={c} isSelected={selectedCourseId === c.id} onSelect={() => onSelectCourse(c)} onEdit={() => openEditModal(c)} onDelete={() => handleDeleteCourse(c.id)} />
           ))}
         </div>
       )}
 
-      {/* Create / Edit Modal */}
       <CourseModal
         isOpen={isModalOpen}
         editingCourse={editingCourse}
@@ -205,8 +193,14 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
         setEducationType={setEducationType}
         validityDays={validityDays}
         setValidityDays={setValidityDays}
+        bannerImageUrl={bannerImageUrl}
+        setBannerImageUrl={setBannerImageUrl}
         isBundle={isBundle}
         setIsBundle={setIsBundle}
+        isSuggested={isSuggested}
+        setIsSuggested={setIsSuggested}
+        isPublished={isPublished}
+        setIsPublished={setIsPublished}
         isSaving={isSaving}
         onClose={() => setIsModalOpen(false)}
         onSave={handleSaveCourse}

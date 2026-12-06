@@ -1,33 +1,31 @@
 'use client';
 
 import React from 'react';
-import { Layers, BookOpen } from 'lucide-react';
-import type { CourseModule, LectureMaterials } from '@/lib/data/courses-types';
-import { LectureItem } from './LectureItem';
+import { BookOpen, Layers } from 'lucide-react';
+import type { CourseItem, CourseModule, LectureMaterials } from '@/lib/data/courses-types';
+import { LectureItem } from '@/features/courses/LectureItem';
 
-interface CourseModulesSectionProps {
-  courseId: string;
-  isFreeCourse?: boolean;
+interface CourseModulesListProps {
+  course: CourseItem;
+  modules: CourseModule[];
   isAuthenticated?: boolean;
   hasCourseAccess: boolean;
-  modules: CourseModule[];
   onPlayVideo: (hlsUrl: string, title: string, lessonId: string) => void;
-  onOpenPdf: (title: string, pagesCount: number, fileUrl?: string) => void;
-  onOpenQuizModal: (lecture: LectureMaterials) => void;
+  onOpenPdf: (title: string, pagesCount: number, itemOrUrl?: string, mode?: 'view' | 'external' | 'download') => void;
+  onOpenQuizModal: (lec: LectureMaterials) => void;
   onNotify: (msg: string) => void;
 }
 
-export function CourseModulesSection({
-  courseId,
-  isFreeCourse,
+export function CourseModulesList({
+  course,
+  modules,
   isAuthenticated,
   hasCourseAccess,
-  modules,
   onPlayVideo,
   onOpenPdf,
   onOpenQuizModal,
   onNotify,
-}: CourseModulesSectionProps) {
+}: CourseModulesListProps) {
   if (modules.length === 0) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-slate-500 dark:border-teal-500/20 dark:bg-[#091D20]">
@@ -55,7 +53,7 @@ export function CourseModulesSection({
             {mod.lectures.map((lecture) => (
               <LectureItem
                 key={lecture.id}
-                courseId={courseId}
+                courseId={course.id}
                 lecture={lecture}
                 onPlayVideo={onPlayVideo}
                 onOpenPdf={onOpenPdf}
@@ -63,7 +61,9 @@ export function CourseModulesSection({
                 onNotify={onNotify}
                 lockedLabel={
                   !isAuthenticated
-                    ? (isFreeCourse ? 'سجل الدخول للمشاهدة' : 'يتطلب تسجيل الدخول')
+                    ? course.isFree
+                      ? 'سجل الدخول للمشاهدة'
+                      : 'يتطلب تسجيل الدخول'
                     : !lecture.isUnlocked && !hasCourseAccess
                       ? 'مقفولة (تتطلب الاشتراك)'
                       : undefined

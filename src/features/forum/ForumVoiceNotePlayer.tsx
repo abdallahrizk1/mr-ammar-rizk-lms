@@ -11,14 +11,21 @@ interface ForumVoiceNotePlayerProps {
 export function ForumVoiceNotePlayer({ voiceNote }: ForumVoiceNotePlayerProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentSeconds, setCurrentSeconds] = useState(0);
+  const [detectedDuration, setDetectedDuration] = useState<number>(voiceNote.durationSec || 0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const duration = voiceNote.durationSec || 60;
+  const duration = detectedDuration > 0 ? detectedDuration : (voiceNote.durationSec || 60);
   const progressPercent = Math.min(100, (currentSeconds / duration) * 100);
 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
+
+    const handleLoadedMetadata = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setDetectedDuration(Math.ceil(audio.duration));
+      }
+    };
 
     const handleTimeUpdate = () => {
       setCurrentSeconds(Math.floor(audio.currentTime));
@@ -29,10 +36,12 @@ export function ForumVoiceNotePlayer({ voiceNote }: ForumVoiceNotePlayerProps) {
       setCurrentSeconds(0);
     };
 
+    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
     audio.addEventListener('timeupdate', handleTimeUpdate);
     audio.addEventListener('ended', handleEnded);
 
     return () => {
+      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
       audio.removeEventListener('timeupdate', handleTimeUpdate);
       audio.removeEventListener('ended', handleEnded);
     };
@@ -62,20 +71,18 @@ export function ForumVoiceNotePlayer({ voiceNote }: ForumVoiceNotePlayerProps) {
       dir="ltr"
       className="rounded-xl border border-bio-teal/20 bg-bio-teal/5 dark:bg-[#071719] p-3 text-xs space-y-2 select-none"
     >
-      <audio ref={audioRef} src={voiceNote.url} preload="none" />
+      <audio ref={audioRef} src={voiceNote.url} preload="metadata" />
 
-      {/* Voice Badge Header */}
       <div className="flex items-center justify-between">
         <span className="flex items-center gap-1.5 font-bold text-bio-teal dark:text-emerald-300">
           <Mic className="h-4 w-4 text-emerald-500 animate-pulse" />
           <span>تسجيل صوتي من مستر عمار 🎙️</span>
         </span>
         <span className="font-mono text-[11px] text-slate-500 dark:text-teal-200/60">
-          {formatTime(currentSeconds)} / {voiceNote.durationLabel}
+          {formatTime(currentSeconds)} / {detectedDuration > 0 ? formatTime(detectedDuration) : voiceNote.durationLabel}
         </span>
       </div>
 
-      {/* Player Controls & Waveform Progress */}
       <div className="flex items-center gap-2.5">
         <button
           type="button"
@@ -101,7 +108,6 @@ export function ForumVoiceNotePlayer({ voiceNote }: ForumVoiceNotePlayerProps) {
           <RotateCcw className="h-3.5 w-3.5" />
         </button>
 
-        {/* Progress Track & Simulated Waveform */}
         <div className="flex-1 space-y-1">
           <div className="flex items-center gap-0.5 h-4">
             {[4, 8, 14, 10, 16, 6, 12, 18, 10, 14, 8, 16, 12, 6, 14, 18, 10, 8, 14, 12, 8, 4].map(

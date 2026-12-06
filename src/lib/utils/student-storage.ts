@@ -156,7 +156,7 @@ export function recordCourseEnrollment(course: {
   const newCourse: EnrolledCourseItem = {
     id: course.id,
     title: course.title,
-    grade: course.grade || 'الصف الثالث الثانوي',
+    grade: course.grade || 'الصف الأول الثانوي (العلوم المتكاملة)',
     status: course.status || 'active',
     statusLabel: course.statusLabel || (course.status === 'temporary' ? 'تفعيل مؤقت قيد المراجعة' : 'مفعل نهائياً'),
     expiresAt: course.expiresAt || (course.status === 'temporary' ? 'بعد 14 يوماً (مؤقت)' : 'مفعل بالكامل'),

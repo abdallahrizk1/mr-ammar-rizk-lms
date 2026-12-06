@@ -1,30 +1,38 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Settings, Save, CheckCircle2, Phone, CreditCard, MessageSquare, ShieldAlert } from 'lucide-react';
+import { Settings, Save, CheckCircle2, Phone, CreditCard, MessageSquare, ShieldAlert, Wrench } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 
 export function PlatformSettingsManager() {
+  const queryClient = useQueryClient();
   const [vodafoneCash, setVodafoneCash] = useState('01011112222, 01033334444');
   const [instapayHandle, setInstapayHandle] = useState('ammar-rizk@instapay');
   const [supportWhatsapp, setSupportWhatsapp] = useState('01000000000');
   const [refundPolicy, setRefundPolicy] = useState('يحق للطالب استرداد المبلغ خلال 24 ساعة إذا لم يشاهد أكثر من محاضرة واحدة.');
+  const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const fetchSettings = async () => {
     setIsLoading(true);
     try {
       const supabase = createClient();
-      const { data } = await supabase.from('platform_settings').select('*').limit(1).single();
-      if (data) {
+      const { data, error } = await supabase.from('platform_settings').select('*').limit(1).single();
+      if (error) {
+        await handleProtectedRpcAuthFailure(error, supabase);
+      } else if (data) {
         if (Array.isArray(data.vodafone_cash_numbers)) {
           setVodafoneCash(data.vodafone_cash_numbers.join(', '));
         }
         if (data.instapay_address) setInstapayHandle(data.instapay_address);
         if (data.support_whatsapp) setSupportWhatsapp(data.support_whatsapp);
         if (data.refund_policy_text) setRefundPolicy(data.refund_policy_text);
+        setMaintenanceMode(Boolean(data.maintenance_mode));
       }
     } catch {}
     setIsLoading(false);
@@ -38,9 +46,17 @@ export function PlatformSettingsManager() {
     e.preventDefault();
     setIsSaving(true);
     setSaveSuccess(false);
+    setSaveError('');
 
     try {
       const supabase = createClient();
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) {
+        setSaveError('انتهت الجلسة، يرجى إعادة تسجيل الدخول');
+        setIsSaving(false);
+        return;
+      }
+
       const numbersArray = vodafoneCash
         .split(',')
         .map((n) => n.trim())
@@ -51,16 +67,23 @@ export function PlatformSettingsManager() {
         instapay_address: instapayHandle.trim(),
         support_whatsapp: supportWhatsapp.trim(),
         refund_policy_text: refundPolicy.trim(),
+        maintenance_mode: maintenanceMode,
         updated_at: new Date().toISOString(),
       };
 
       const { error } = await supabase.from('platform_settings').upsert({ id: 1, ...payload });
 
-      if (!error) {
+      if (error) {
+        await handleProtectedRpcAuthFailure(error, supabase);
+        setSaveError(error.message || 'تعذر حفظ الإعدادات');
+      } else {
+        await queryClient.invalidateQueries({ queryKey: ['platform_settings'] });
         setSaveSuccess(true);
         setTimeout(() => setSaveSuccess(false), 3000);
       }
-    } catch {}
+    } catch {
+      setSaveError('حدث خطأ في الاتصال أثناء حفظ الإعدادات');
+    }
     setIsSaving(false);
   };
 
@@ -72,88 +95,115 @@ export function PlatformSettingsManager() {
           <span>إعدادات المنصة وطرق الدفع والدعم الفني</span>
         </h2>
         <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">
-          تعديل أرقام فودافون كاش، عنوان إنستا باي، وواتساب الدعم مباشرة في الداتابيز دون المساس بالكود
+          تعديل أرقام فودافون كاش، عنوان إنستا باي، واتساب الدعم، ووضع الصيانة مباشرة في الداتابيز
         </p>
       </div>
 
-      <form onSubmit={handleSave} className="space-y-4 max-w-2xl">
-        {saveSuccess && (
-          <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
-            <CheckCircle2 className="h-4 w-4" />
-            <span>تم حفظ وتحديث إعدادات المنصة في قاعدة البيانات بنجاح! 🎉</span>
+      {isLoading ? (
+        <div className="p-6 text-center text-xs text-slate-400">جارٍ تحميل إعدادات المنصة...</div>
+      ) : (
+        <form onSubmit={handleSave} className="space-y-4 max-w-2xl">
+          {saveSuccess && (
+            <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+              <CheckCircle2 className="h-4 w-4" />
+              <span>تم حفظ وتحديث إعدادات المنصة في قاعدة البيانات بنجاح! 🎉</span>
+            </div>
+          )}
+          {saveError && (
+            <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs font-bold">
+              <ShieldAlert className="h-4 w-4 shrink-0" />
+              <span>{saveError}</span>
+            </div>
+          )}
+
+          <div>
+            <label className="text-xs font-bold mb-1.5 flex items-center gap-1.5 text-slate-800 dark:text-slate-200">
+              <Phone className="h-3.5 w-3.5 text-rose-500" />
+              <span>أرقام محافظ فودافون كاش المعتمدة (مفصولة بفاصلة) *</span>
+            </label>
+            <input
+              type="text"
+              value={vodafoneCash}
+              onChange={(e) => setVodafoneCash(e.target.value)}
+              placeholder="01011112222, 01033334444"
+              className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-xs dark:bg-[#071719] text-left font-mono"
+              dir="ltr"
+              required
+            />
           </div>
-        )}
 
-        <div>
-          <label className="text-xs font-bold block mb-1.5 flex items-center gap-1.5 text-slate-800 dark:text-slate-200">
-            <Phone className="h-3.5 w-3.5 text-rose-500" />
-            <span>أرقام محافظ فودافون كاش المعتمدة (مفصولة بفاصلة) *</span>
-          </label>
-          <input
-            type="text"
-            value={vodafoneCash}
-            onChange={(e) => setVodafoneCash(e.target.value)}
-            placeholder="01011112222, 01033334444"
-            className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-xs dark:bg-[#071719] text-left font-mono"
-            dir="ltr"
-            required
-          />
-        </div>
+          <div>
+            <label className="text-xs font-bold mb-1.5 flex items-center gap-1.5 text-slate-800 dark:text-slate-200">
+              <CreditCard className="h-3.5 w-3.5 text-bio-teal dark:text-emerald-400" />
+              <span>عنوان أو رقم حساب إنستا باي (InstaPay Handle / IPA) *</span>
+            </label>
+            <input
+              type="text"
+              value={instapayHandle}
+              onChange={(e) => setInstapayHandle(e.target.value)}
+              placeholder="username@instapay"
+              className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-xs dark:bg-[#071719] text-left font-mono"
+              dir="ltr"
+              required
+            />
+          </div>
 
-        <div>
-          <label className="text-xs font-bold block mb-1.5 flex items-center gap-1.5 text-slate-800 dark:text-slate-200">
-            <CreditCard className="h-3.5 w-3.5 text-bio-teal dark:text-emerald-400" />
-            <span>عنوان أو رقم حساب إنستا باي (InstaPay Handle / IPA) *</span>
-          </label>
-          <input
-            type="text"
-            value={instapayHandle}
-            onChange={(e) => setInstapayHandle(e.target.value)}
-            placeholder="username@instapay"
-            className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-xs dark:bg-[#071719] text-left font-mono"
-            dir="ltr"
-            required
-          />
-        </div>
+          <div>
+            <label className="text-xs font-bold mb-1.5 flex items-center gap-1.5 text-slate-800 dark:text-slate-200">
+              <MessageSquare className="h-3.5 w-3.5 text-emerald-500" />
+              <span>رقم واتساب الدعم الفني للمنصة *</span>
+            </label>
+            <input
+              type="text"
+              value={supportWhatsapp}
+              onChange={(e) => setSupportWhatsapp(e.target.value)}
+              placeholder="01000000000"
+              className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-xs dark:bg-[#071719] text-left font-mono"
+              dir="ltr"
+              required
+            />
+          </div>
 
-        <div>
-          <label className="text-xs font-bold block mb-1.5 flex items-center gap-1.5 text-slate-800 dark:text-slate-200">
-            <MessageSquare className="h-3.5 w-3.5 text-emerald-500" />
-            <span>رقم واتساب الدعم الفني للمنصة *</span>
-          </label>
-          <input
-            type="text"
-            value={supportWhatsapp}
-            onChange={(e) => setSupportWhatsapp(e.target.value)}
-            placeholder="01000000000"
-            className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-xs dark:bg-[#071719] text-left font-mono"
-            dir="ltr"
-            required
-          />
-        </div>
+          <div>
+            <label className="text-xs font-bold mb-1.5 flex items-center gap-1.5 text-slate-800 dark:text-slate-200">
+              <ShieldAlert className="h-3.5 w-3.5 text-amber-500" />
+              <span>شروط وسياسة الاسترجاع</span>
+            </label>
+            <textarea
+              value={refundPolicy}
+              onChange={(e) => setRefundPolicy(e.target.value)}
+              rows={3}
+              className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-xs dark:bg-[#071719]"
+            />
+          </div>
 
-        <div>
-          <label className="text-xs font-bold block mb-1.5 flex items-center gap-1.5 text-slate-800 dark:text-slate-200">
-            <ShieldAlert className="h-3.5 w-3.5 text-amber-500" />
-            <span>شروط وسياسة الاسترجاع</span>
-          </label>
-          <textarea
-            value={refundPolicy}
-            onChange={(e) => setRefundPolicy(e.target.value)}
-            rows={3}
-            className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-xs dark:bg-[#071719]"
-          />
-        </div>
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 dark:bg-[#071719] flex items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Wrench className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" />
+              <div>
+                <div className="text-xs font-bold text-slate-900 dark:text-white">وضع الصيانة المؤقت للمنصة (Maintenance Mode)</div>
+                <div className="text-[11px] text-slate-500 dark:text-teal-200/60">عند التفعيل يظهر تنبيه صيانة للطلاب لحين انتهاء التحديثات</div>
+              </div>
+            </div>
+            <input
+              type="checkbox"
+              checked={maintenanceMode}
+              onChange={(e) => setMaintenanceMode(e.target.checked)}
+              className="h-4 w-4 rounded accent-amber-500 cursor-pointer shrink-0"
+              aria-label="تفعيل وضع الصيانة"
+            />
+          </div>
 
-        <button
-          type="submit"
-          disabled={isSaving}
-          className="flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs font-bold shadow hover:bg-bio-deep"
-        >
-          <Save className="h-4 w-4" />
-          <span>{isSaving ? 'جارٍ الحفظ...' : 'حفظ الإعدادات في Supabase'}</span>
-        </button>
-      </form>
+          <button
+            type="submit"
+            disabled={isSaving}
+            className="flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs font-bold shadow hover:bg-bio-deep disabled:opacity-50"
+          >
+            <Save className="h-4 w-4" />
+            <span>{isSaving ? 'جارٍ الحفظ...' : 'حفظ الإعدادات في Supabase'}</span>
+          </button>
+        </form>
+      )}
     </div>
   );
 }

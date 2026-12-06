@@ -7,6 +7,7 @@ import { YouTubeUnlistedPlayer } from './YouTubeUnlistedPlayer';
 
 export interface LessonVideoStageProps {
   lessonId: string;
+  itemId?: string;
   courseId?: string;
   sourceUrlOrId: string;
   videoProvider?: 'cloudflare_r2' | 'youtube_unlisted' | string;
@@ -19,6 +20,7 @@ export interface LessonVideoStageProps {
 
 function LessonVideoStageInner({
   lessonId,
+  itemId,
   courseId,
   sourceUrlOrId,
   videoProvider,
@@ -49,6 +51,7 @@ function LessonVideoStageInner({
     <CrossPlatformHlsPlayer
       key={`hls-${lessonId}`}
       lessonId={lessonId}
+      itemId={itemId}
       courseId={courseId}
       manifestUrl={sourceUrlOrId}
       title={title}

@@ -25,7 +25,9 @@ export function PaginationControls({
   const startItem = (safePage - 1) * pageSize + 1;
   const endItem = Math.min(totalItems, safePage * pageSize);
 
-  const pages = Array.from({ length: totalPages }, (_, i) => i + 1);
+  const startPage = Math.max(1, Math.min(safePage - 3, totalPages - 6));
+  const endPage = Math.min(totalPages, startPage + 6);
+  const pages = Array.from({ length: endPage - startPage + 1 }, (_, i) => startPage + i);
 
   return (
     <div

@@ -15,6 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, resetClientSessionCache } from '@/lib/supabase/client-session';
 import { clearStudentClientCaches } from '@/lib/utils/student-storage';
+import { recordClientLogoutSession } from '@/lib/utils/device-session';
 
 interface CollapsibleSidebarProps {
   className?: string;
@@ -62,6 +63,7 @@ export function CollapsibleSidebar({ className = '', onLogout }: CollapsibleSide
     } else {
       try {
         const supabase = createClient();
+        await recordClientLogoutSession(supabase);
         await supabase.auth.signOut();
       } catch {}
       resetClientSessionCache();

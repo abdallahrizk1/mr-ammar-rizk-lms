@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { PGlite } from 'file:///C:/Users/pc/.gemini/antigravity/brain/80458963-0965-4bcb-8263-bcb1badb7ed8/scratch/pgtest/node_modules/@electric-sql/pglite/dist/index.js';
+import { PGlite } from './pglite-safe.mjs';
 
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
@@ -340,11 +340,13 @@ test('Course Detail Loader, Tree Mapper, PDF Resolution & Sibling Storage Isolat
     if (spec === '../utils/student-storage') return { clearStudentClientCaches: () => {} };
     return require(spec);
   });
+  const gradesMod = transpileTsModule('src/lib/utils/grades.ts');
   const enrollmentMod = transpileTsModule('src/lib/utils/course-enrollment.ts');
   const loaderMod = transpileTsModule('src/features/courses/course-detail-loader.ts', (spec) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => fakeSb };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
     if (spec === '@/lib/utils/student-storage') return { syncStudentStorageOwner: () => {} };
+    if (spec === '@/lib/utils/grades') return gradesMod;
     if (spec === '@/lib/utils/course-enrollment') return enrollmentMod;
     if (spec === '@/features/courses/course-tree-mapper') return mapperMod;
     return require(spec);
@@ -467,14 +469,25 @@ test('Server Actions Security, Cache-Control Signing, YouTube Inspector, and 3-S
       auth: { getUser: async () => ({ data: { user: { id: 'admin-1' } }, error: null }) },
       rpc: async () => ({ data: true, error: null }),
     };
+    const fakeGuardMod = {
+      requireAuthenticatedCaller: async () => ({ user: { id: 'stu-111' } }),
+      requireAdminCaller: async () => ({ user: { id: 'admin-1' } }),
+      checkServerRateLimit: () => true,
+    };
+    const fakeImgSecMod = {
+      validateUploadedWebpFile: async () => Buffer.from('RIFF'),
+      validateUploadedAudioFile: async () => Buffer.from('ID3'),
+    };
     const uploadActions = transpileTsModule('src/app/actions/upload-actions.ts', (spec) => {
+      if (spec === '@/lib/server/admin-auth-guard') return fakeGuardMod;
+      if (spec === '@/lib/server/image-security') return fakeImgSecMod;
       if (spec === '@/lib/server/r2-presign') return r2PresignMod;
-      if (spec === '@/lib/supabase/server') return { createClient: () => fakeAuthSb };
+      if (spec === '@/lib/supabase/server') return { createClient: async () => fakeAuthSb };
       return require(spec);
     });
 
     const badFolder = await uploadActions.getUploadPresignedUrlAction({ fileName: 'ok.webp', contentType: 'image/webp', folder: 'courses' });
-    assert.equal(badFolder.success, false, 'Must block arbitrary R2 folder outside forum|receipts');
+    assert.equal(badFolder.success, false, 'Must block arbitrary R2 presign folder outside PRESIGN_FOLDERS');
 
     const traversalName = await uploadActions.getUploadPresignedUrlAction({ fileName: '../../secret.webp', contentType: 'image/webp', folder: 'receipts' });
     assert.equal(traversalName.success, false, 'Must reject .. path traversal in fileName');
@@ -484,12 +497,12 @@ test('Server Actions Security, Cache-Control Signing, YouTube Inspector, and 3-S
 
     const arabicReceipt = await uploadActions.getUploadPresignedUrlAction({ fileName: 'إيصال فودافون كاش.webp', contentType: 'image/webp', folder: 'receipts' });
     assert.equal(arabicReceipt.success, true);
-    assert.match(arabicReceipt.fileKey, /^receipts\/\d+-[a-zA-Z0-9._-]+$/);
+    assert.match(arabicReceipt.fileKey, /^receipts\/stu-111\/[0-9a-f-]+-[a-zA-Z0-9._-]+$/i);
 
     // 2. Verify hls-upload-actions.ts NEXT_PUBLIC_R2_PUBLIC_DOMAIN guard, signed Cache-Control, and YouTube network error handling
     const hlsActions = transpileTsModule('src/app/actions/hls-upload-actions.ts', (spec) => {
       if (spec === '@/lib/server/r2-presign') return r2PresignMod;
-      if (spec === '@/lib/supabase/server') return { createClient: () => fakeAuthSb };
+      if (spec === '@/lib/supabase/server') return { createClient: async () => fakeAuthSb };
       if (spec === '@/lib/utils/youtube-url') return ytUtil;
       return require(spec);
     });

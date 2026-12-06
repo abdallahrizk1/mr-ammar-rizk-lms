@@ -48,7 +48,6 @@ export function ModuleModals({
 }: ModuleModalsProps) {
   return (
     <>
-      {/* New Module Modal */}
       {isNewModuleModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" dir="rtl">
           <form onSubmit={handleCreateModule} className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#0D2628] p-5 space-y-3">
@@ -57,7 +56,7 @@ export function ModuleModals({
               type="text"
               value={newModuleTitle}
               onChange={(e) => setNewModuleTitle(e.target.value)}
-              placeholder="مثال: الباب الأول: الدعامة والحركة"
+              placeholder="مثال: الوحدة الأولى: النظام البيئي المائي / التفاعلات الكيميائية"
               className="w-full rounded-xl border border-slate-300 dark:border-teal-500/30 p-2 text-xs dark:bg-[#071719]"
               required
             />
@@ -69,7 +68,6 @@ export function ModuleModals({
         </div>
       )}
 
-      {/* New Lesson Modal */}
       {isNewLessonModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" dir="rtl">
           <form onSubmit={handleCreateLesson} className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#0D2628] p-5 space-y-3">
@@ -78,7 +76,7 @@ export function ModuleModals({
               type="text"
               value={newLessonTitle}
               onChange={(e) => setNewLessonTitle(e.target.value)}
-              placeholder="مثال: المحاضرة 1: الدعامة في النبات"
+              placeholder="مثال: المحاضرة 1: الخواص الكيميائية للماء"
               className="w-full rounded-xl border border-slate-300 dark:border-teal-500/30 p-2 text-xs dark:bg-[#071719]"
               required
             />
@@ -100,7 +98,6 @@ export function ModuleModals({
         </div>
       )}
 
-      {/* Link Existing Module Modal */}
       {isLinkModuleModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" dir="rtl">
           <div className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0D2628] p-5 space-y-3">

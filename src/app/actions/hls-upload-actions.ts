@@ -52,7 +52,7 @@ export interface YouTubeInspectResponse {
 
 async function verifyManageCoursesPermission(): Promise<{ ok: boolean; error?: string }> {
   try {
-    const supabase = createClient();
+    const supabase = await Promise.resolve(createClient());
     const { data: authData, error: authErr } = await supabase.auth.getUser();
     if (authErr || !authData?.user?.id) {
       return { ok: false, error: 'انتهت جلسة الإدارة، يرجى إعادة تسجيل الدخول.' };

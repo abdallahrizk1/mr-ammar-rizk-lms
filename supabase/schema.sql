@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   full_name TEXT NOT NULL CHECK (char_length(trim(full_name)) >= 3),
   phone TEXT NOT NULL UNIQUE CHECK (phone ~ '^01[0125][0-9]{8}$'),
   parent_phone TEXT NOT NULL CHECK (parent_phone ~ '^01[0125][0-9]{8}$'),
-  grade_level TEXT NOT NULL DEFAULT '3' CHECK (grade_level IN ('1', '2', '3')),
+  grade_level TEXT NOT NULL DEFAULT '3' CHECK (grade_level IN ('prep_3', '1', '2', '3')),
   education_type TEXT NOT NULL DEFAULT 'general' CHECK (education_type IN ('general', 'azhar', 'languages')),
   governorate TEXT NOT NULL DEFAULT 'الإسكندرية',
   gender TEXT NOT NULL DEFAULT 'male' CHECK (gender IN ('male', 'female')),
@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS public.courses (
   description TEXT,
   thumbnail_url TEXT,
   price NUMERIC(10, 2) NOT NULL DEFAULT 0.00 CHECK (price >= 0),
-  grade_level TEXT NOT NULL DEFAULT '3' CHECK (grade_level IN ('1', '2', '3', 'all')),
+  grade_level TEXT NOT NULL DEFAULT '3' CHECK (grade_level IN ('prep_3', '1', '2', '3', 'all')),
   education_type TEXT NOT NULL DEFAULT 'general' CHECK (education_type IN ('general', 'azhar', 'languages', 'all')),
   is_bundle BOOLEAN NOT NULL DEFAULT false,
   is_free BOOLEAN NOT NULL DEFAULT false,
@@ -271,8 +271,8 @@ ALTER TABLE public.code_redemption_attempts ENABLE ROW LEVEL SECURITY;
 -- (17) PAYMENT RECEIPTS TABLE
 CREATE TABLE IF NOT EXISTS public.payment_receipts (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  student_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  course_id UUID NOT NULL REFERENCES public.courses(id) ON DELETE CASCADE,
+  student_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
+  course_id UUID NOT NULL REFERENCES public.courses(id) ON DELETE RESTRICT,
   amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00 CHECK (amount >= 0),
   payment_method public.payment_method NOT NULL DEFAULT 'vodafone_cash',
   sender_phone TEXT NOT NULL CHECK (sender_phone ~ '^01[0125][0-9]{8}$'),
@@ -292,7 +292,7 @@ ALTER TABLE public.payment_receipts ENABLE ROW LEVEL SECURITY;
 CREATE TABLE IF NOT EXISTS public.course_enrollments (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   student_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  course_id UUID NOT NULL REFERENCES public.courses(id) ON DELETE CASCADE,
+  course_id UUID NOT NULL REFERENCES public.courses(id) ON DELETE RESTRICT,
   enrollment_method public.payment_method NOT NULL DEFAULT 'center_code',
   activation_code_id UUID REFERENCES public.activation_codes(id) ON DELETE SET NULL,
   payment_receipt_id UUID REFERENCES public.payment_receipts(id) ON DELETE SET NULL,
@@ -307,8 +307,8 @@ ALTER TABLE public.course_enrollments ENABLE ROW LEVEL SECURITY;
 -- (19) STUDENT INVOICES TABLE
 CREATE TABLE IF NOT EXISTS public.student_invoices (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  student_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  course_id UUID NOT NULL REFERENCES public.courses(id) ON DELETE CASCADE,
+  student_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE RESTRICT,
+  course_id UUID NOT NULL REFERENCES public.courses(id) ON DELETE RESTRICT,
   payment_method public.payment_method NOT NULL,
   amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
   reference_number TEXT,
@@ -323,6 +323,7 @@ CREATE TABLE IF NOT EXISTS public.manual_lesson_unlocks (
   student_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   lesson_id UUID NOT NULL REFERENCES public.lessons(id) ON DELETE CASCADE,
   unlocked_by UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  reason TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE(student_id, lesson_id)
 );
@@ -332,7 +333,7 @@ CREATE TABLE IF NOT EXISTS public.forum_questions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   student_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   course_id UUID REFERENCES public.courses(id) ON DELETE SET NULL,
-  grade_level TEXT NOT NULL DEFAULT '3' CHECK (grade_level IN ('1', '2', '3')),
+  grade_level TEXT NOT NULL DEFAULT '3' CHECK (grade_level IN ('prep_3', '1', '2', '3')),
   question_text TEXT NOT NULL CHECK (char_length(trim(question_text)) >= 3),
   question_image_url TEXT,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'answered')),
@@ -383,6 +384,7 @@ ALTER TABLE public.exam_attempts ADD COLUMN IF NOT EXISTS correct_answers_count 
 ALTER TABLE public.lesson_items ADD COLUMN IF NOT EXISTS video_provider TEXT NOT NULL DEFAULT 'cloudflare_r2';
 ALTER TABLE public.lesson_items ADD COLUMN IF NOT EXISTS solution_kind TEXT DEFAULT NULL;
 ALTER TABLE public.lesson_items ADD COLUMN IF NOT EXISTS media_meta JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE public.manual_lesson_unlocks ADD COLUMN IF NOT EXISTS reason TEXT;
 
 DO $$ BEGIN
   ALTER TABLE public.lesson_items DROP CONSTRAINT IF EXISTS lesson_items_video_provider_check;
@@ -394,6 +396,28 @@ EXCEPTION WHEN OTHERS THEN NULL; END $$;
 DO $$ BEGIN
   ALTER TABLE public.exam_attempts DROP CONSTRAINT IF EXISTS exam_attempts_status_check;
   ALTER TABLE public.exam_attempts ADD CONSTRAINT exam_attempts_status_check CHECK (status IN ('in_progress', 'submitted', 'expired_submitted'));
+EXCEPTION WHEN OTHERS THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_grade_level_check;
+  ALTER TABLE public.profiles ADD CONSTRAINT profiles_grade_level_check CHECK (grade_level IN ('prep_3', '1', '2', '3'));
+  ALTER TABLE public.courses DROP CONSTRAINT IF EXISTS courses_grade_level_check;
+  ALTER TABLE public.courses ADD CONSTRAINT courses_grade_level_check CHECK (grade_level IN ('prep_3', '1', '2', '3', 'all'));
+  ALTER TABLE public.forum_questions DROP CONSTRAINT IF EXISTS forum_questions_grade_level_check;
+  ALTER TABLE public.forum_questions ADD CONSTRAINT forum_questions_grade_level_check CHECK (grade_level IN ('prep_3', '1', '2', '3'));
+EXCEPTION WHEN OTHERS THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE public.payment_receipts DROP CONSTRAINT IF EXISTS payment_receipts_student_id_fkey;
+  ALTER TABLE public.payment_receipts ADD CONSTRAINT payment_receipts_student_id_fkey FOREIGN KEY (student_id) REFERENCES public.profiles(id) ON DELETE RESTRICT;
+  ALTER TABLE public.payment_receipts DROP CONSTRAINT IF EXISTS payment_receipts_course_id_fkey;
+  ALTER TABLE public.payment_receipts ADD CONSTRAINT payment_receipts_course_id_fkey FOREIGN KEY (course_id) REFERENCES public.courses(id) ON DELETE RESTRICT;
+  ALTER TABLE public.course_enrollments DROP CONSTRAINT IF EXISTS course_enrollments_course_id_fkey;
+  ALTER TABLE public.course_enrollments ADD CONSTRAINT course_enrollments_course_id_fkey FOREIGN KEY (course_id) REFERENCES public.courses(id) ON DELETE RESTRICT;
+  ALTER TABLE public.student_invoices DROP CONSTRAINT IF EXISTS student_invoices_student_id_fkey;
+  ALTER TABLE public.student_invoices ADD CONSTRAINT student_invoices_student_id_fkey FOREIGN KEY (student_id) REFERENCES public.profiles(id) ON DELETE RESTRICT;
+  ALTER TABLE public.student_invoices DROP CONSTRAINT IF EXISTS student_invoices_course_id_fkey;
+  ALTER TABLE public.student_invoices ADD CONSTRAINT student_invoices_course_id_fkey FOREIGN KEY (course_id) REFERENCES public.courses(id) ON DELETE RESTRICT;
 EXCEPTION WHEN OTHERS THEN NULL; END $$;
 
 -- 4. INDEXES
@@ -422,6 +446,22 @@ CREATE INDEX IF NOT EXISTS idx_forum_student_daily ON public.forum_questions(stu
 CREATE INDEX IF NOT EXISTS idx_forum_public_grade ON public.forum_questions(grade_level, created_at DESC) WHERE is_public = true;
 CREATE INDEX IF NOT EXISTS idx_notifications_targets ON public.notifications(target_type, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON public.audit_logs(actor_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_lesson_items_exam ON public.lesson_items(exam_id);
+CREATE INDEX IF NOT EXISTS idx_mistakes_bank_exam ON public.student_mistakes_bank(exam_id);
+CREATE INDEX IF NOT EXISTS idx_mistakes_bank_question ON public.student_mistakes_bank(question_id);
+CREATE INDEX IF NOT EXISTS idx_lesson_completions_course ON public.lesson_completions(course_id);
+CREATE INDEX IF NOT EXISTS idx_lesson_completions_lesson ON public.lesson_completions(lesson_id);
+CREATE INDEX IF NOT EXISTS idx_activation_codes_created_by ON public.activation_codes(created_by);
+CREATE INDEX IF NOT EXISTS idx_payment_receipts_course ON public.payment_receipts(course_id);
+CREATE INDEX IF NOT EXISTS idx_payment_receipts_reviewed_by ON public.payment_receipts(reviewed_by);
+CREATE INDEX IF NOT EXISTS idx_course_enrollments_code ON public.course_enrollments(activation_code_id);
+CREATE INDEX IF NOT EXISTS idx_student_invoices_course ON public.student_invoices(course_id);
+CREATE INDEX IF NOT EXISTS idx_manual_unlocks_lesson ON public.manual_lesson_unlocks(lesson_id);
+CREATE INDEX IF NOT EXISTS idx_manual_unlocks_by ON public.manual_lesson_unlocks(unlocked_by);
+CREATE INDEX IF NOT EXISTS idx_forum_questions_course ON public.forum_questions(course_id);
+CREATE INDEX IF NOT EXISTS idx_forum_questions_replied_by ON public.forum_questions(replied_by);
+CREATE INDEX IF NOT EXISTS idx_notifications_course ON public.notifications(target_course_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_student ON public.notifications(target_student_id);
 
 -- 5. SECURITY HELPERS & TRIGGERS
 CREATE OR REPLACE FUNCTION public.has_admin_permission(p_permission TEXT)
@@ -430,10 +470,94 @@ RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
     SELECT 1 FROM public.profiles p
     WHERE p.id = auth.uid()
       AND p.deleted_at IS NULL
+      AND p.review_status <> 'suspended'
       AND (
         p.role IN ('super_admin', 'admin')
         OR (p.role = 'assistant' AND COALESCE((p.permissions ->> p_permission)::BOOLEAN, false) = true)
       )
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_super_admin()
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.profiles p
+    WHERE p.id = auth.uid()
+      AND p.deleted_at IS NULL
+      AND p.review_status <> 'suspended'
+      AND p.role = 'super_admin'
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_active_user(p_user_id UUID DEFAULT auth.uid())
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.profiles p
+    WHERE p.id = p_user_id
+      AND (p_user_id = auth.uid() OR auth.uid() IS NULL OR public.has_admin_permission('manage_students'))
+      AND p.deleted_at IS NULL
+      AND p.review_status <> 'suspended'
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.can_student_reveal_exam_answers(p_student_id UUID, p_exam_id UUID)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT (
+    public.has_admin_permission('manage_exams')
+    OR (
+      p_student_id IS NOT NULL
+      AND (p_student_id = auth.uid() OR auth.uid() IS NULL OR public.has_admin_permission('manage_students'))
+      AND NOT EXISTS (
+        SELECT 1 FROM public.exam_attempts ea_ip
+        WHERE ea_ip.exam_id = p_exam_id
+          AND ea_ip.student_id = p_student_id
+          AND ea_ip.status = 'in_progress'
+          AND (ea_ip.expires_at + INTERVAL '60 seconds') > NOW()
+      )
+      AND EXISTS (
+        SELECT 1 FROM public.exams e
+        WHERE e.id = p_exam_id
+          AND (
+            (
+              COALESCE(e.allow_review_before_pass, false) = true
+              AND EXISTS (
+                SELECT 1 FROM public.exam_attempts ea_sub
+                WHERE ea_sub.exam_id = p_exam_id
+                  AND ea_sub.student_id = p_student_id
+                  AND ea_sub.status IN ('submitted', 'expired_submitted')
+              )
+            )
+            OR EXISTS (
+              SELECT 1 FROM public.exam_attempts ea_p
+              WHERE ea_p.exam_id = p_exam_id
+                AND ea_p.student_id = p_student_id
+                AND ea_p.status = 'submitted'
+                AND ea_p.passed = true
+            )
+            OR (
+              e.max_attempts IS NOT NULL
+              AND (
+                SELECT COUNT(*)::INT FROM public.exam_attempts ea_c
+                WHERE ea_c.exam_id = p_exam_id
+                  AND ea_c.student_id = p_student_id
+                  AND ea_c.status IN ('submitted', 'expired_submitted')
+              ) >= e.max_attempts
+            )
+            OR (
+              EXISTS (
+                SELECT 1 FROM public.student_mistakes_bank smb
+                WHERE smb.student_id = p_student_id
+                  AND smb.exam_id = p_exam_id
+              )
+              AND NOT EXISTS (
+                SELECT 1 FROM public.exam_attempts ea_any
+                WHERE ea_any.exam_id = p_exam_id
+                  AND ea_any.student_id = p_student_id
+              )
+            )
+          )
+      )
+    )
   );
 $$;
 
@@ -472,21 +596,34 @@ RETURNS TRIGGER LANGUAGE plpgsql SET search_path = public AS $$
 DECLARE
   v_caller_role public.user_role;
 BEGIN
-  IF current_user = 'authenticated' THEN
-    SELECT role INTO v_caller_role FROM public.profiles WHERE id = auth.uid() AND deleted_at IS NULL;
+  -- 0. Never allow locking out, suspending, or demoting super_admin
+  IF OLD.role = 'super_admin' THEN
+    IF NEW.deleted_at IS NOT NULL OR NEW.review_status = 'suspended' THEN
+      RAISE EXCEPTION 'FORBIDDEN_SUPER_ADMIN_LOCKOUT: لا يمكن إيقاف أو حذف حساب المدير العام للمنصة';
+    END IF;
+    NEW.role := 'super_admin';
+  END IF;
 
-    -- 1. Role & permissions can ONLY be changed by a super_admin on ANOTHER user's row
+  IF current_user = 'authenticated' THEN
+    v_caller_role := CASE WHEN public.is_super_admin() THEN 'super_admin'::public.user_role ELSE 'student'::public.user_role END;
+
+    -- 1. Non-super_admin can NEVER modify another staff member's profile (assistant/admin/super_admin)
+    IF OLD.role <> 'student' AND NEW.id <> auth.uid() AND COALESCE(v_caller_role, 'student') <> 'super_admin' THEN
+      RAISE EXCEPTION 'FORBIDDEN_STAFF_MODIFICATION: لا يملك المساعد صلاحية تعديل أو إيقاف حسابات الكادر الإداري';
+    END IF;
+
+    -- 2. Role & permissions can ONLY be changed by a super_admin on ANOTHER user's row
     IF NEW.id = auth.uid() OR COALESCE(v_caller_role, 'student') <> 'super_admin' THEN
       NEW.role := OLD.role;
       NEW.permissions := OLD.permissions;
     END IF;
 
-    -- 2. Prevent a super_admin frompromoting someone else to super_admin via client API
+    -- 3. Prevent promoting someone else to super_admin via client API
     IF NEW.role = 'super_admin' AND OLD.role <> 'super_admin' THEN
       NEW.role := OLD.role;
     END IF;
 
-    -- 3. Student management fields can only be modified by staff with manage_students permission
+    -- 4. Student management fields can only be modified by staff with manage_students permission
     IF NOT public.has_admin_permission('manage_students') THEN
       NEW.is_verified_by_admin := OLD.is_verified_by_admin;
       NEW.review_status := OLD.review_status;
@@ -497,6 +634,11 @@ BEGIN
       NEW.education_type := OLD.education_type;
       NEW.created_at := OLD.created_at;
       NEW.deleted_at := OLD.deleted_at;
+    END IF;
+
+    IF (NEW.deleted_at IS DISTINCT FROM OLD.deleted_at) OR (NEW.review_status IS DISTINCT FROM OLD.review_status) OR (NEW.instant_activation_banned IS DISTINCT FROM OLD.instant_activation_banned) THEN
+      INSERT INTO public.audit_logs (actor_id, action_type, target_id, details)
+      VALUES (auth.uid(), 'PROFILE_STATUS_UPDATED', NEW.id, jsonb_build_object('review_status', NEW.review_status, 'deleted_at', NEW.deleted_at, 'instant_activation_banned', NEW.instant_activation_banned));
     END IF;
   END IF;
 
@@ -522,13 +664,13 @@ BEGIN
   v_domain := LOWER(SPLIT_PART(COALESCE(NEW.email, ''), '@', 2));
   v_email_phone := SPLIT_PART(COALESCE(NEW.email, ''), '@', 1);
 
-  IF (NEW.raw_app_meta_data ->> 'role') IN ('super_admin', 'admin', 'assistant')
-     OR v_domain IN ('teacher.platform.local', 'staff.platform.local', 'admin.platform.local', 'ammar.local') THEN
-    v_staff_role := CASE
-      WHEN (NEW.raw_app_meta_data ->> 'role') IN ('super_admin', 'admin', 'assistant') THEN (NEW.raw_app_meta_data ->> 'role')::public.user_role
-      ELSE 'super_admin'::public.user_role
+  -- Staff roles are ONLY granted when explicitly set in raw_app_meta_data (service_role only), NEVER from email domain alone
+  IF (NEW.raw_app_meta_data ->> 'role') IN ('super_admin', 'admin', 'assistant') THEN
+    v_staff_role := (NEW.raw_app_meta_data ->> 'role')::public.user_role;
+    v_staff_perms := CASE
+      WHEN v_staff_role IN ('super_admin', 'admin') THEN '{"manage_students":true,"manage_courses":true,"manage_exams":true,"manage_payments":true,"manage_forum":true,"manage_settings":true}'::jsonb
+      ELSE COALESCE(NEW.raw_app_meta_data -> 'permissions', '{}'::jsonb)
     END;
-    v_staff_perms := COALESCE(NEW.raw_app_meta_data -> 'permissions', '{"manage_students":true,"manage_courses":true,"manage_exams":true,"manage_payments":true,"manage_forum":true,"manage_settings":true}'::jsonb);
     IF v_email_phone !~ '^01[0125][0-9]{8}$' THEN
       v_email_phone := COALESCE(NEW.raw_app_meta_data ->> 'phone', NEW.raw_user_meta_data ->> 'phone');
     END IF;
@@ -562,7 +704,7 @@ BEGIN
     COALESCE(NULLIF(trim(NEW.raw_user_meta_data ->> 'full_name'), ''), 'طالب جديد'),
     v_email_phone,
     v_parent_phone,
-    CASE WHEN (NEW.raw_user_meta_data ->> 'grade_level') IN ('1', '2', '3') THEN (NEW.raw_user_meta_data ->> 'grade_level') ELSE '3' END,
+    CASE WHEN (NEW.raw_user_meta_data ->> 'grade_level') IN ('prep_3', '1', '2', '3') THEN (NEW.raw_user_meta_data ->> 'grade_level') ELSE '3' END,
     CASE WHEN (NEW.raw_user_meta_data ->> 'education_type') IN ('general', 'azhar', 'languages') THEN (NEW.raw_user_meta_data ->> 'education_type') ELSE 'general' END,
     COALESCE(NULLIF(trim(NEW.raw_user_meta_data ->> 'governorate'), ''), 'الإسكندرية'),
     CASE WHEN (NEW.raw_user_meta_data ->> 'gender') IN ('male', 'female') THEN (NEW.raw_user_meta_data ->> 'gender') ELSE 'male' END,
@@ -589,6 +731,7 @@ DECLARE
   v_course_price NUMERIC(10, 2);
 BEGIN
   IF v_actor_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  IF NOT public.is_active_user(v_actor_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
   NEW.student_id := v_actor_id;
   NEW.status := 'pending_review';
 
@@ -672,6 +815,19 @@ RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_validity_days INT;
 BEGIN
+  -- Freeze all immutable financial and ownership columns against tampering during review
+  NEW.id := OLD.id;
+  NEW.student_id := OLD.student_id;
+  NEW.course_id := OLD.course_id;
+  NEW.amount := OLD.amount;
+  NEW.payment_method := OLD.payment_method;
+  NEW.sender_phone := OLD.sender_phone;
+  NEW.reference_number := OLD.reference_number;
+  NEW.receipt_image_r2_path := OLD.receipt_image_r2_path;
+  NEW.file_size_bytes := OLD.file_size_bytes;
+  NEW.grant_instant_access := OLD.grant_instant_access;
+  NEW.created_at := OLD.created_at;
+
   IF NEW.status IS DISTINCT FROM OLD.status THEN
     IF OLD.status <> 'pending_review' THEN
       RAISE EXCEPTION 'RECEIPT_ALREADY_REVIEWED: تم حسم ومراجعة هذا الإيصال مسبقاً ولا يمكن تعديل حالته';
@@ -719,6 +875,9 @@ BEGIN
 
     INSERT INTO public.audit_logs (actor_id, action_type, target_id, details)
     VALUES (auth.uid(), 'PAYMENT_RECEIPT_' || UPPER(NEW.status::text), NEW.id, jsonb_build_object('student_id', NEW.student_id, 'course_id', NEW.course_id, 'amount', NEW.amount));
+  ELSE
+    NEW.reviewed_by := OLD.reviewed_by;
+    NEW.reviewed_at := OLD.reviewed_at;
   END IF;
   RETURN NEW;
 END;
@@ -736,6 +895,7 @@ DECLARE
   v_daily_count INT;
 BEGIN
   IF v_actor_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  IF NOT public.is_active_user(v_actor_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
   NEW.student_id := v_actor_id;
   NEW.is_public := false;
   NEW.status := 'pending';
@@ -862,7 +1022,7 @@ BEGIN
       COALESCE(auth.uid(), NEW.unlocked_by),
       'MANUAL_LESSON_UNLOCK_GRANTED',
       NEW.lesson_id,
-      jsonb_build_object('student_id', NEW.student_id, 'lesson_id', NEW.lesson_id)
+      jsonb_build_object('student_id', NEW.student_id, 'lesson_id', NEW.lesson_id, 'reason', NEW.reason)
     );
     RETURN NEW;
   ELSIF TG_OP = 'DELETE' THEN
@@ -911,6 +1071,95 @@ CREATE TRIGGER trg_audit_courses
 AFTER INSERT OR UPDATE OR DELETE ON public.courses
 FOR EACH ROW EXECUTE FUNCTION public.log_course_audit();
 
+CREATE OR REPLACE FUNCTION public.protect_activation_codes()
+RETURNS TRIGGER LANGUAGE plpgsql SET search_path = public AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    NEW.code := UPPER(BTRIM(NEW.code));
+    NEW.created_by := COALESCE(NEW.created_by, auth.uid());
+    IF current_user IN ('anon', 'authenticated') THEN
+      NEW.is_used := false;
+      NEW.used_by := NULL;
+      NEW.used_at := NULL;
+    END IF;
+    RETURN NEW;
+  ELSIF TG_OP = 'UPDATE' THEN
+    NEW.id := OLD.id;
+    NEW.code := OLD.code;
+    NEW.course_id := OLD.course_id;
+    NEW.created_by := OLD.created_by;
+    NEW.created_at := OLD.created_at;
+    IF current_user IN ('anon', 'authenticated') THEN
+      IF OLD.is_used = true AND NEW.is_used = false THEN
+        RAISE EXCEPTION 'ACTIVATION_CODE_IMMUTABLE: لا يمكن إعادة تفعيل كود مستخدم مسبقاً';
+      END IF;
+      NEW.is_used := OLD.is_used;
+      NEW.used_by := OLD.used_by;
+      NEW.used_at := OLD.used_at;
+      NEW.price_amount := OLD.price_amount;
+    END IF;
+    RETURN NEW;
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_activation_codes ON public.activation_codes;
+CREATE TRIGGER trg_protect_activation_codes
+BEFORE INSERT OR UPDATE ON public.activation_codes
+FOR EACH ROW EXECUTE FUNCTION public.protect_activation_codes();
+
+CREATE OR REPLACE FUNCTION public.log_admin_entity_audit()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_target_id UUID := NULL;
+  v_actor_id UUID := NULL;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+  END IF;
+  SELECT id INTO v_actor_id FROM public.profiles WHERE id = auth.uid();
+  IF v_actor_id IS NULL THEN
+    RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+  END IF;
+  BEGIN
+    v_target_id := CASE WHEN TG_OP = 'DELETE' THEN (to_jsonb(OLD) ->> 'id')::UUID ELSE (to_jsonb(NEW) ->> 'id')::UUID END;
+  EXCEPTION WHEN OTHERS THEN
+    v_target_id := NULL;
+  END;
+  INSERT INTO public.audit_logs (actor_id, action_type, target_id, details)
+  VALUES (
+    v_actor_id,
+    UPPER(TG_TABLE_NAME) || '_' || TG_OP,
+    v_target_id,
+    CASE
+      WHEN TG_OP = 'INSERT' THEN jsonb_build_object('table', TG_TABLE_NAME)
+      WHEN TG_OP = 'UPDATE' THEN jsonb_build_object('table', TG_TABLE_NAME, 'deleted_at', to_jsonb(NEW) -> 'deleted_at')
+      ELSE jsonb_build_object('table', TG_TABLE_NAME)
+    END
+  );
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_audit_exams ON public.exams;
+CREATE TRIGGER trg_audit_exams AFTER INSERT OR UPDATE ON public.exams FOR EACH ROW EXECUTE FUNCTION public.log_admin_entity_audit();
+
+DROP TRIGGER IF EXISTS trg_audit_lessons ON public.lessons;
+CREATE TRIGGER trg_audit_lessons AFTER INSERT OR UPDATE ON public.lessons FOR EACH ROW EXECUTE FUNCTION public.log_admin_entity_audit();
+
+DROP TRIGGER IF EXISTS trg_audit_modules ON public.modules;
+CREATE TRIGGER trg_audit_modules AFTER INSERT OR UPDATE ON public.modules FOR EACH ROW EXECUTE FUNCTION public.log_admin_entity_audit();
+
+DROP TRIGGER IF EXISTS trg_audit_lesson_items ON public.lesson_items;
+CREATE TRIGGER trg_audit_lesson_items AFTER INSERT OR UPDATE ON public.lesson_items FOR EACH ROW EXECUTE FUNCTION public.log_admin_entity_audit();
+
+DROP TRIGGER IF EXISTS trg_audit_activation_codes ON public.activation_codes;
+CREATE TRIGGER trg_audit_activation_codes AFTER INSERT OR UPDATE ON public.activation_codes FOR EACH ROW EXECUTE FUNCTION public.log_admin_entity_audit();
+
+DROP TRIGGER IF EXISTS trg_audit_settings ON public.platform_settings;
+CREATE TRIGGER trg_audit_settings AFTER UPDATE ON public.platform_settings FOR EACH ROW EXECUTE FUNCTION public.log_admin_entity_audit();
+
 -- 6. RLS POLICIES
 DROP POLICY IF EXISTS "profiles_select" ON public.profiles;
 CREATE POLICY "profiles_select" ON public.profiles FOR SELECT TO authenticated
@@ -918,74 +1167,141 @@ USING (id = (SELECT auth.uid()) OR (SELECT public.has_admin_permission('manage_s
 
 DROP POLICY IF EXISTS "profiles_update" ON public.profiles;
 CREATE POLICY "profiles_update" ON public.profiles FOR UPDATE TO authenticated
-USING (id = (SELECT auth.uid()) OR (SELECT public.has_admin_permission('manage_students')))
-WITH CHECK (id = (SELECT auth.uid()) OR (SELECT public.has_admin_permission('manage_students')));
+USING (
+  id = (SELECT auth.uid())
+  OR (role = 'student' AND (SELECT public.has_admin_permission('manage_students')))
+  OR (SELECT public.is_super_admin())
+)
+WITH CHECK (
+  id = (SELECT auth.uid())
+  OR (role = 'student' AND (SELECT public.has_admin_permission('manage_students')))
+  OR (SELECT public.is_super_admin())
+);
 
 DROP POLICY IF EXISTS "sessions_select" ON public.login_sessions;
 CREATE POLICY "sessions_select" ON public.login_sessions FOR SELECT TO authenticated
 USING (user_id = (SELECT auth.uid()) OR (SELECT public.has_admin_permission('manage_students')));
 
 DROP POLICY IF EXISTS "sessions_insert" ON public.login_sessions;
-CREATE POLICY "sessions_insert" ON public.login_sessions FOR INSERT TO authenticated
-WITH CHECK (user_id = (SELECT auth.uid()));
-
 DROP POLICY IF EXISTS "sessions_update" ON public.login_sessions;
-CREATE POLICY "sessions_update" ON public.login_sessions FOR UPDATE TO authenticated
-USING (user_id = (SELECT auth.uid()));
 
 DROP POLICY IF EXISTS "settings_select" ON public.platform_settings;
 CREATE POLICY "settings_select" ON public.platform_settings FOR SELECT TO anon, authenticated USING (true);
 
 DROP POLICY IF EXISTS "settings_admin" ON public.platform_settings;
-CREATE POLICY "settings_admin" ON public.platform_settings FOR ALL TO authenticated
-USING ((SELECT public.has_admin_permission('manage_settings')));
+DROP POLICY IF EXISTS "settings_admin_insert" ON public.platform_settings;
+CREATE POLICY "settings_admin_insert" ON public.platform_settings FOR INSERT TO authenticated
+WITH CHECK ((SELECT public.has_admin_permission('manage_settings')));
+
+DROP POLICY IF EXISTS "settings_admin_update" ON public.platform_settings;
+CREATE POLICY "settings_admin_update" ON public.platform_settings FOR UPDATE TO authenticated
+USING ((SELECT public.has_admin_permission('manage_settings')))
+WITH CHECK ((SELECT public.has_admin_permission('manage_settings')));
 
 DROP POLICY IF EXISTS "courses_select" ON public.courses;
 CREATE POLICY "courses_select" ON public.courses FOR SELECT TO anon, authenticated
-USING (deleted_at IS NULL AND (is_published = true OR (SELECT public.has_admin_permission('manage_courses'))));
+USING ((deleted_at IS NULL AND is_published = true) OR (SELECT public.has_admin_permission('manage_courses')));
 
 DROP POLICY IF EXISTS "courses_admin" ON public.courses;
-CREATE POLICY "courses_admin" ON public.courses FOR ALL TO authenticated
-USING ((SELECT public.has_admin_permission('manage_courses')));
+DROP POLICY IF EXISTS "courses_admin_insert" ON public.courses;
+CREATE POLICY "courses_admin_insert" ON public.courses FOR INSERT TO authenticated
+WITH CHECK ((SELECT public.has_admin_permission('manage_courses')));
+
+DROP POLICY IF EXISTS "courses_admin_update" ON public.courses;
+CREATE POLICY "courses_admin_update" ON public.courses FOR UPDATE TO authenticated
+USING ((SELECT public.has_admin_permission('manage_courses')))
+WITH CHECK ((SELECT public.has_admin_permission('manage_courses')));
 
 DROP POLICY IF EXISTS "modules_select" ON public.modules;
-CREATE POLICY "modules_select" ON public.modules FOR SELECT TO anon, authenticated USING (deleted_at IS NULL);
+CREATE POLICY "modules_select" ON public.modules FOR SELECT TO anon, authenticated
+USING (deleted_at IS NULL OR (SELECT public.has_admin_permission('manage_courses')));
 
 DROP POLICY IF EXISTS "modules_admin" ON public.modules;
-CREATE POLICY "modules_admin" ON public.modules FOR ALL TO authenticated
-USING ((SELECT public.has_admin_permission('manage_courses')));
+DROP POLICY IF EXISTS "modules_admin_insert" ON public.modules;
+CREATE POLICY "modules_admin_insert" ON public.modules FOR INSERT TO authenticated
+WITH CHECK ((SELECT public.has_admin_permission('manage_courses')));
+
+DROP POLICY IF EXISTS "modules_admin_update" ON public.modules;
+CREATE POLICY "modules_admin_update" ON public.modules FOR UPDATE TO authenticated
+USING ((SELECT public.has_admin_permission('manage_courses')))
+WITH CHECK ((SELECT public.has_admin_permission('manage_courses')));
 
 DROP POLICY IF EXISTS "map_select" ON public.course_modules_map;
 CREATE POLICY "map_select" ON public.course_modules_map FOR SELECT TO anon, authenticated USING (true);
 
 DROP POLICY IF EXISTS "map_admin" ON public.course_modules_map;
-CREATE POLICY "map_admin" ON public.course_modules_map FOR ALL TO authenticated
+DROP POLICY IF EXISTS "map_admin_insert" ON public.course_modules_map;
+CREATE POLICY "map_admin_insert" ON public.course_modules_map FOR INSERT TO authenticated
+WITH CHECK ((SELECT public.has_admin_permission('manage_courses')));
+
+DROP POLICY IF EXISTS "map_admin_update" ON public.course_modules_map;
+CREATE POLICY "map_admin_update" ON public.course_modules_map FOR UPDATE TO authenticated
+USING ((SELECT public.has_admin_permission('manage_courses')))
+WITH CHECK ((SELECT public.has_admin_permission('manage_courses')));
+
+DROP POLICY IF EXISTS "map_admin_delete" ON public.course_modules_map;
+CREATE POLICY "map_admin_delete" ON public.course_modules_map FOR DELETE TO authenticated
 USING ((SELECT public.has_admin_permission('manage_courses')));
 
 DROP POLICY IF EXISTS "lessons_select" ON public.lessons;
-CREATE POLICY "lessons_select" ON public.lessons FOR SELECT TO anon, authenticated USING (deleted_at IS NULL);
+CREATE POLICY "lessons_select" ON public.lessons FOR SELECT TO anon, authenticated
+USING (deleted_at IS NULL OR (SELECT public.has_admin_permission('manage_courses')));
 
 DROP POLICY IF EXISTS "lessons_admin" ON public.lessons;
-CREATE POLICY "lessons_admin" ON public.lessons FOR ALL TO authenticated
-USING ((SELECT public.has_admin_permission('manage_courses')));
+DROP POLICY IF EXISTS "lessons_admin_insert" ON public.lessons;
+CREATE POLICY "lessons_admin_insert" ON public.lessons FOR INSERT TO authenticated
+WITH CHECK ((SELECT public.has_admin_permission('manage_courses')));
+
+DROP POLICY IF EXISTS "lessons_admin_update" ON public.lessons;
+CREATE POLICY "lessons_admin_update" ON public.lessons FOR UPDATE TO authenticated
+USING ((SELECT public.has_admin_permission('manage_courses')))
+WITH CHECK ((SELECT public.has_admin_permission('manage_courses')));
 
 DROP POLICY IF EXISTS "exams_select" ON public.exams;
-CREATE POLICY "exams_select" ON public.exams FOR SELECT TO authenticated USING (deleted_at IS NULL);
+CREATE POLICY "exams_select" ON public.exams FOR SELECT TO authenticated
+USING (deleted_at IS NULL OR (SELECT public.has_admin_permission('manage_exams')));
 
 DROP POLICY IF EXISTS "exams_admin" ON public.exams;
-CREATE POLICY "exams_admin" ON public.exams FOR ALL TO authenticated
-USING ((SELECT public.has_admin_permission('manage_exams')));
+DROP POLICY IF EXISTS "exams_admin_insert" ON public.exams;
+CREATE POLICY "exams_admin_insert" ON public.exams FOR INSERT TO authenticated
+WITH CHECK ((SELECT public.has_admin_permission('manage_exams')));
+
+DROP POLICY IF EXISTS "exams_admin_update" ON public.exams;
+CREATE POLICY "exams_admin_update" ON public.exams FOR UPDATE TO authenticated
+USING ((SELECT public.has_admin_permission('manage_exams')))
+WITH CHECK ((SELECT public.has_admin_permission('manage_exams')));
 
 DROP POLICY IF EXISTS "lesson_items_select" ON public.lesson_items;
-CREATE POLICY "lesson_items_select" ON public.lesson_items FOR SELECT TO authenticated USING (deleted_at IS NULL);
+CREATE POLICY "lesson_items_select" ON public.lesson_items FOR SELECT TO authenticated
+USING (
+  deleted_at IS NULL
+  OR (SELECT public.has_admin_permission('manage_courses'))
+  OR (SELECT public.has_admin_permission('manage_exams'))
+);
 
 DROP POLICY IF EXISTS "lesson_items_admin" ON public.lesson_items;
-CREATE POLICY "lesson_items_admin" ON public.lesson_items FOR ALL TO authenticated
-USING ((SELECT public.has_admin_permission('manage_courses')));
+DROP POLICY IF EXISTS "lesson_items_admin_insert" ON public.lesson_items;
+CREATE POLICY "lesson_items_admin_insert" ON public.lesson_items FOR INSERT TO authenticated
+WITH CHECK (
+  (SELECT public.has_admin_permission('manage_courses'))
+  OR ((SELECT public.has_admin_permission('manage_exams')) AND item_type IN ('quiz', 'homework', 'solution_video', 'solution_pdf'))
+);
+
+DROP POLICY IF EXISTS "lesson_items_admin_update" ON public.lesson_items;
+CREATE POLICY "lesson_items_admin_update" ON public.lesson_items FOR UPDATE TO authenticated
+USING (
+  (SELECT public.has_admin_permission('manage_courses'))
+  OR ((SELECT public.has_admin_permission('manage_exams')) AND item_type IN ('quiz', 'homework', 'solution_video', 'solution_pdf'))
+)
+WITH CHECK (
+  (SELECT public.has_admin_permission('manage_courses'))
+  OR ((SELECT public.has_admin_permission('manage_exams')) AND item_type IN ('quiz', 'homework', 'solution_video', 'solution_pdf'))
+);
 
 DROP POLICY IF EXISTS "questions_admin_only" ON public.exam_questions;
 CREATE POLICY "questions_admin_only" ON public.exam_questions FOR ALL TO authenticated
-USING ((SELECT public.has_admin_permission('manage_exams')));
+USING ((SELECT public.has_admin_permission('manage_exams')))
+WITH CHECK ((SELECT public.has_admin_permission('manage_exams')));
 
 DROP POLICY IF EXISTS "attempts_select" ON public.exam_attempts;
 CREATE POLICY "attempts_select" ON public.exam_attempts FOR SELECT TO authenticated
@@ -1002,7 +1318,10 @@ USING (
 
 DROP POLICY IF EXISTS "mistakes_select" ON public.student_mistakes_bank;
 CREATE POLICY "mistakes_select" ON public.student_mistakes_bank FOR SELECT TO authenticated
-USING (student_id = (SELECT auth.uid()) OR (SELECT public.has_admin_permission('manage_students')));
+USING (
+  (student_id = (SELECT auth.uid()) AND (SELECT public.can_student_reveal_exam_answers((SELECT auth.uid()), exam_id)))
+  OR (SELECT public.has_admin_permission('manage_students'))
+);
 
 DROP POLICY IF EXISTS "completions_select" ON public.lesson_completions;
 CREATE POLICY "completions_select" ON public.lesson_completions FOR SELECT TO authenticated
@@ -1010,7 +1329,8 @@ USING (student_id = (SELECT auth.uid()) OR (SELECT public.has_admin_permission('
 
 DROP POLICY IF EXISTS "codes_admin_only" ON public.activation_codes;
 CREATE POLICY "codes_admin_only" ON public.activation_codes FOR ALL TO authenticated
-USING ((SELECT public.has_admin_permission('manage_payments')));
+USING ((SELECT public.has_admin_permission('manage_payments')))
+WITH CHECK ((SELECT public.has_admin_permission('manage_payments')));
 
 DROP POLICY IF EXISTS "code_attempts_admin_only" ON public.code_redemption_attempts;
 CREATE POLICY "code_attempts_admin_only" ON public.code_redemption_attempts FOR SELECT TO authenticated
@@ -1026,15 +1346,22 @@ WITH CHECK (student_id = (SELECT auth.uid()));
 
 DROP POLICY IF EXISTS "receipts_update" ON public.payment_receipts;
 CREATE POLICY "receipts_update" ON public.payment_receipts FOR UPDATE TO authenticated
-USING ((SELECT public.has_admin_permission('manage_payments')));
+USING ((SELECT public.has_admin_permission('manage_payments')))
+WITH CHECK ((SELECT public.has_admin_permission('manage_payments')));
 
 DROP POLICY IF EXISTS "enrollments_select" ON public.course_enrollments;
 CREATE POLICY "enrollments_select" ON public.course_enrollments FOR SELECT TO authenticated
 USING (student_id = (SELECT auth.uid()) OR (SELECT public.has_admin_permission('manage_students')) OR (SELECT public.has_admin_permission('manage_payments')));
 
 DROP POLICY IF EXISTS "enrollments_admin" ON public.course_enrollments;
-CREATE POLICY "enrollments_admin" ON public.course_enrollments FOR ALL TO authenticated
-USING ((SELECT public.has_admin_permission('manage_payments')));
+DROP POLICY IF EXISTS "enrollments_admin_insert" ON public.course_enrollments;
+CREATE POLICY "enrollments_admin_insert" ON public.course_enrollments FOR INSERT TO authenticated
+WITH CHECK ((SELECT public.has_admin_permission('manage_payments')));
+
+DROP POLICY IF EXISTS "enrollments_admin_update" ON public.course_enrollments;
+CREATE POLICY "enrollments_admin_update" ON public.course_enrollments FOR UPDATE TO authenticated
+USING ((SELECT public.has_admin_permission('manage_payments')))
+WITH CHECK ((SELECT public.has_admin_permission('manage_payments')));
 
 DROP POLICY IF EXISTS "invoices_select" ON public.student_invoices;
 CREATE POLICY "invoices_select" ON public.student_invoices FOR SELECT TO authenticated
@@ -1045,7 +1372,17 @@ CREATE POLICY "unlocks_select" ON public.manual_lesson_unlocks FOR SELECT TO aut
 USING (student_id = (SELECT auth.uid()) OR (SELECT public.has_admin_permission('manage_students')));
 
 DROP POLICY IF EXISTS "unlocks_admin" ON public.manual_lesson_unlocks;
-CREATE POLICY "unlocks_admin" ON public.manual_lesson_unlocks FOR ALL TO authenticated
+DROP POLICY IF EXISTS "unlocks_admin_insert" ON public.manual_lesson_unlocks;
+CREATE POLICY "unlocks_admin_insert" ON public.manual_lesson_unlocks FOR INSERT TO authenticated
+WITH CHECK ((SELECT public.has_admin_permission('manage_students')));
+
+DROP POLICY IF EXISTS "unlocks_admin_update" ON public.manual_lesson_unlocks;
+CREATE POLICY "unlocks_admin_update" ON public.manual_lesson_unlocks FOR UPDATE TO authenticated
+USING ((SELECT public.has_admin_permission('manage_students')))
+WITH CHECK ((SELECT public.has_admin_permission('manage_students')));
+
+DROP POLICY IF EXISTS "unlocks_admin_delete" ON public.manual_lesson_unlocks;
+CREATE POLICY "unlocks_admin_delete" ON public.manual_lesson_unlocks FOR DELETE TO authenticated
 USING ((SELECT public.has_admin_permission('manage_students')));
 
 DROP POLICY IF EXISTS "forum_select" ON public.forum_questions;
@@ -1058,7 +1395,8 @@ WITH CHECK (student_id = (SELECT auth.uid()));
 
 DROP POLICY IF EXISTS "forum_update" ON public.forum_questions;
 CREATE POLICY "forum_update" ON public.forum_questions FOR UPDATE TO authenticated
-USING ((SELECT public.has_admin_permission('manage_forum')));
+USING ((SELECT public.has_admin_permission('manage_forum')))
+WITH CHECK ((SELECT public.has_admin_permission('manage_forum')));
 
 DROP POLICY IF EXISTS "notifications_select" ON public.notifications;
 CREATE POLICY "notifications_select" ON public.notifications FOR SELECT TO authenticated
@@ -1074,18 +1412,29 @@ USING (
       AND (ce.expires_at IS NULL OR ce.expires_at > NOW())
   ))
   OR (SELECT public.has_admin_permission('manage_students'))
+  OR (SELECT public.has_admin_permission('manage_settings'))
 );
 
 DROP POLICY IF EXISTS "notifications_admin" ON public.notifications;
-CREATE POLICY "notifications_admin" ON public.notifications FOR ALL TO authenticated
-USING ((SELECT public.has_admin_permission('manage_students')));
+DROP POLICY IF EXISTS "notifications_admin_insert" ON public.notifications;
+CREATE POLICY "notifications_admin_insert" ON public.notifications FOR INSERT TO authenticated
+WITH CHECK ((SELECT public.has_admin_permission('manage_students')) OR (SELECT public.has_admin_permission('manage_settings')));
+
+DROP POLICY IF EXISTS "notifications_admin_update" ON public.notifications;
+CREATE POLICY "notifications_admin_update" ON public.notifications FOR UPDATE TO authenticated
+USING ((SELECT public.has_admin_permission('manage_students')) OR (SELECT public.has_admin_permission('manage_settings')))
+WITH CHECK ((SELECT public.has_admin_permission('manage_students')) OR (SELECT public.has_admin_permission('manage_settings')));
+
+DROP POLICY IF EXISTS "notifications_admin_delete" ON public.notifications;
+CREATE POLICY "notifications_admin_delete" ON public.notifications FOR DELETE TO authenticated
+USING ((SELECT public.has_admin_permission('manage_students')) OR (SELECT public.has_admin_permission('manage_settings')));
 
 DROP POLICY IF EXISTS "audit_admins_only" ON public.audit_logs;
 CREATE POLICY "audit_admins_only" ON public.audit_logs FOR SELECT TO authenticated
 USING (
   EXISTS (
     SELECT 1 FROM public.profiles p
-    WHERE p.id = (SELECT auth.uid()) AND p.role IN ('super_admin', 'admin')
+    WHERE p.id = (SELECT auth.uid()) AND p.deleted_at IS NULL AND p.review_status <> 'suspended' AND p.role IN ('super_admin', 'admin')
   )
 );
 
@@ -1100,6 +1449,10 @@ BEGIN
     RETURN true;
   END IF;
 
+  IF NOT public.is_active_user(p_student_id) THEN
+    RETURN false;
+  END IF;
+
   IF EXISTS (SELECT 1 FROM public.manual_lesson_unlocks WHERE student_id = p_student_id AND lesson_id = p_lesson_id) THEN
     RETURN true;
   END IF;
@@ -1108,7 +1461,7 @@ BEGIN
     SELECT DISTINCT cmm.course_id
     FROM public.lessons l
     JOIN public.course_modules_map cmm ON cmm.module_id = l.module_id
-    JOIN public.courses c ON c.id = cmm.course_id AND c.is_published = true AND c.deleted_at IS NULL
+    JOIN public.courses c ON c.id = cmm.course_id AND c.deleted_at IS NULL AND c.is_published = true
     WHERE l.id = p_lesson_id AND l.deleted_at IS NULL
       AND (
         c.is_free = true
@@ -1190,6 +1543,7 @@ BEGIN
   INTO v_profile FROM public.profiles WHERE id = v_student_id AND deleted_at IS NULL;
 
   IF NOT FOUND THEN RAISE EXCEPTION 'PROFILE_NOT_FOUND'; END IF;
+  IF v_profile.review_status = 'suspended' THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
 
   SELECT jsonb_build_object(
     'profile', jsonb_build_object(
@@ -1201,7 +1555,23 @@ BEGIN
     'enrolled_courses', COALESCE((
       SELECT jsonb_agg(course_item ORDER BY course_item.enrolled_at DESC)
       FROM (
-        SELECT c.id, c.title, c.thumbnail_url, c.is_bundle, ce.status AS enrollment_status, ce.enrolled_at, ce.expires_at, ce.is_temporary_activation
+        SELECT
+          c.id, c.title, c.thumbnail_url, c.is_bundle, ce.status AS enrollment_status, ce.enrolled_at, ce.expires_at, ce.is_temporary_activation,
+          (
+            SELECT COUNT(DISTINCT l_c.id)::INT
+            FROM public.course_modules_map cmm_c
+            JOIN public.modules m_c ON m_c.id = cmm_c.module_id AND m_c.deleted_at IS NULL
+            JOIN public.lessons l_c ON l_c.module_id = m_c.id AND l_c.deleted_at IS NULL
+            WHERE cmm_c.course_id = c.id
+          ) AS total_lessons_count,
+          (
+            SELECT COUNT(DISTINCT l_c.id)::INT
+            FROM public.course_modules_map cmm_c
+            JOIN public.modules m_c ON m_c.id = cmm_c.module_id AND m_c.deleted_at IS NULL
+            JOIN public.lessons l_c ON l_c.module_id = m_c.id AND l_c.deleted_at IS NULL
+            JOIN public.lesson_completions lc_c ON lc_c.lesson_id = l_c.id AND lc_c.student_id = v_student_id
+            WHERE cmm_c.course_id = c.id
+          ) AS completed_lessons_count
         FROM public.course_enrollments ce
         JOIN public.courses c ON c.id = ce.course_id
         WHERE ce.student_id = v_student_id
@@ -1232,7 +1602,8 @@ BEGIN
         SELECT l.id AS lesson_id, l.title AS lesson_title, lc.watched_duration_seconds, lc.completed_at
         FROM public.lesson_completions lc
         JOIN public.lessons l ON l.id = lc.lesson_id AND l.deleted_at IS NULL
-        WHERE lc.student_id = v_student_id ORDER BY lc.completed_at DESC LIMIT 5
+        WHERE lc.student_id = v_student_id AND lc.completed_at >= (NOW() - INTERVAL '14 days')
+        ORDER BY lc.completed_at DESC LIMIT 100
       ) vp_row
     ), '[]'::jsonb),
     'recent_exam_attempts', COALESCE((
@@ -1240,12 +1611,15 @@ BEGIN
         SELECT ea.id AS attempt_id, e.title AS exam_title, e.exam_type, ea.score, ea.score_percentage, ea.passed, ea.submitted_at
         FROM public.exam_attempts ea
         JOIN public.exams e ON e.id = ea.exam_id AND e.deleted_at IS NULL
-        WHERE ea.student_id = v_student_id AND ea.status IN ('submitted', 'expired_submitted') ORDER BY ea.submitted_at DESC LIMIT 5
+        WHERE ea.student_id = v_student_id AND ea.status IN ('submitted', 'expired_submitted')
+          AND ea.submitted_at >= (NOW() - INTERVAL '14 days')
+        ORDER BY ea.submitted_at DESC LIMIT 100
       ) ea_row
     ), '[]'::jsonb),
     'notifications_summary', (
       SELECT jsonb_build_object(
         'unread_count', COUNT(*) FILTER (WHERE n.created_at > COALESCE(v_profile.last_notifications_read_at, v_profile.created_at))::INT,
+        'last_read_at', COALESCE(v_profile.last_notifications_read_at, v_profile.created_at),
         'latest_notification', (
           SELECT jsonb_build_object(
             'id', n2.id, 'title', n2.title, 'body', n2.body, 'created_at', n2.created_at,
@@ -1277,9 +1651,35 @@ BEGIN
         ))
       )
     ),
-    'student_stats', jsonb_build_object(
-      'completed_lessons_count', (SELECT COUNT(*)::INT FROM public.lesson_completions WHERE student_id = v_student_id),
-      'mistakes_count', (SELECT COUNT(*)::INT FROM public.student_mistakes_bank WHERE student_id = v_student_id)
+    'student_stats', (
+      SELECT jsonb_build_object(
+        'completed_lessons_count', (SELECT COUNT(*)::INT FROM public.lesson_completions WHERE student_id = v_student_id),
+        'mistakes_count', (SELECT COUNT(*)::INT FROM public.student_mistakes_bank WHERE student_id = v_student_id AND public.can_student_reveal_exam_answers(v_student_id, exam_id)),
+        'total_enrolled_lessons_count', enrolled_totals.total_l,
+        'completed_enrolled_lessons_count', enrolled_totals.done_l,
+        'total_enrolled_quizzes_count', enrolled_totals.total_q,
+        'overall_progress_percentage', CASE
+          WHEN enrolled_totals.total_l > 0 THEN LEAST(100, ROUND((enrolled_totals.done_l::NUMERIC / enrolled_totals.total_l) * 100)::INT)
+          ELSE 0
+        END
+      )
+      FROM (
+        SELECT
+          COUNT(DISTINCT l_e.id)::INT AS total_l,
+          COUNT(DISTINCT lc_e.lesson_id)::INT AS done_l,
+          COUNT(DISTINCT e_q.id)::INT AS total_q
+        FROM public.course_enrollments ce_e
+        JOIN public.courses c_e ON c_e.id = ce_e.course_id AND c_e.deleted_at IS NULL
+        JOIN public.course_modules_map cmm_e ON cmm_e.course_id = c_e.id
+        JOIN public.modules m_e ON m_e.id = cmm_e.module_id AND m_e.deleted_at IS NULL
+        JOIN public.lessons l_e ON l_e.module_id = m_e.id AND l_e.deleted_at IS NULL
+        LEFT JOIN public.lesson_completions lc_e ON lc_e.lesson_id = l_e.id AND lc_e.student_id = v_student_id
+        LEFT JOIN public.exams e_q ON e_q.lesson_id = l_e.id AND e_q.exam_type = 'quiz' AND e_q.deleted_at IS NULL
+        WHERE ce_e.student_id = v_student_id
+          AND ce_e.status IN ('active', 'temp_active')
+          AND (ce_e.expires_at IS NULL OR ce_e.expires_at > NOW())
+          AND (ce_e.payment_receipt_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.payment_receipts pr WHERE pr.id = ce_e.payment_receipt_id AND pr.status = 'rejected'))
+      ) enrolled_totals
     )
   ) INTO v_result;
 
@@ -1295,6 +1695,9 @@ DECLARE
   v_result JSONB;
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  IF NOT public.has_admin_permission('manage_courses') AND NOT public.is_active_user(v_student_id) THEN
+    RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً';
+  END IF;
 
   SELECT (
     EXISTS (
@@ -1373,7 +1776,7 @@ BEGIN
               jsonb_build_object(
                 'item_id', item_row.item_id, 'item_type', item_row.item_type, 'title', item_row.title,
                 'video_provider', item_row.video_provider, 'solution_kind', item_row.solution_kind, 'media_meta', item_row.media_meta,
-                'exam_id', item_row.resolved_exam_id, 'duration_seconds', item_row.duration_seconds,
+                'exam_id', item_row.resolved_exam_id, 'unlock_after_exam_id', item_row.unlock_after_exam_id, 'duration_seconds', item_row.duration_seconds,
                 'is_item_unlocked', (
                   (public.has_admin_permission('manage_courses') OR el.is_lesson_unlocked) AND (
                     item_row.unlock_after_exam_id IS NULL OR public.has_admin_permission('manage_courses') OR EXISTS (
@@ -1488,6 +1891,10 @@ DECLARE
   v_item RECORD;
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  IF NOT (public.has_admin_permission('manage_courses') OR public.has_admin_permission('manage_exams'))
+     AND NOT public.is_active_user(v_student_id) THEN
+    RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً';
+  END IF;
 
   SELECT id, lesson_id, title, item_type, video_provider, solution_kind, media_meta, r2_path_or_url, unlock_after_exam_id, duration_seconds
   INTO v_item
@@ -1500,7 +1907,7 @@ BEGIN
     RAISE EXCEPTION 'LESSON_LOCKED: هذه المحاضرة مقفولة، يجب الاشتراك واجتياز متطلبات المحاضرة السابقة أولاً';
   END IF;
 
-  IF v_item.unlock_after_exam_id IS NOT NULL AND NOT public.has_admin_permission('manage_courses') THEN
+  IF v_item.unlock_after_exam_id IS NOT NULL AND NOT (public.has_admin_permission('manage_courses') OR public.has_admin_permission('manage_exams')) THEN
     IF NOT EXISTS (
       SELECT 1 FROM public.exam_attempts ea
       LEFT JOIN public.exams req_ex ON req_ex.id = v_item.unlock_after_exam_id
@@ -1711,7 +2118,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.admin_get_lesson_items_with_paths(p_lesson_id UUID)
 RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-  IF NOT public.has_admin_permission('manage_courses') THEN
+  IF NOT (public.has_admin_permission('manage_courses') OR public.has_admin_permission('manage_exams')) THEN
     RAISE EXCEPTION 'FORBIDDEN_ADMIN_ONLY';
   END IF;
 
@@ -1857,6 +2264,7 @@ DECLARE
   v_final_status TEXT := 'submitted';
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
 
   SELECT ea.*, e.exam_type, COALESCE(e.pass_percentage, 50) AS pass_pct
   INTO v_attempt
@@ -1939,11 +2347,15 @@ DECLARE
   v_student_id UUID := auth.uid();
   v_attempt RECORD;
   v_exam RECORD;
-  v_has_passed_exam BOOLEAN := false;
   v_can_reveal_answers BOOLEAN := false;
   v_req_pct INT := 50;
   v_items JSONB;
 BEGIN
+  IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  IF NOT public.has_admin_permission('manage_exams') AND NOT public.is_active_user(v_student_id) THEN
+    RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً';
+  END IF;
+
   SELECT * INTO v_attempt FROM public.exam_attempts
   WHERE id = p_attempt_id AND (student_id = v_student_id OR public.has_admin_permission('manage_exams'));
 
@@ -1954,14 +2366,7 @@ BEGIN
   SELECT * INTO v_exam FROM public.exams WHERE id = v_attempt.exam_id;
   v_req_pct := COALESCE(v_exam.pass_percentage, 50);
 
-  SELECT EXISTS (
-    SELECT 1 FROM public.exam_attempts ea
-    WHERE ea.exam_id = v_attempt.exam_id AND ea.student_id = v_attempt.student_id
-      AND ea.status = 'submitted'
-      AND ea.passed = true
-  ) INTO v_has_passed_exam;
-
-  v_can_reveal_answers := v_has_passed_exam OR COALESCE(v_exam.allow_review_before_pass, false) OR public.has_admin_permission('manage_exams');
+  v_can_reveal_answers := public.can_student_reveal_exam_answers(v_attempt.student_id, v_attempt.exam_id);
 
   SELECT jsonb_agg(
     jsonb_build_object(
@@ -1987,7 +2392,8 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.redeem_activation_code(p_raw_code TEXT)
+DROP FUNCTION IF EXISTS public.redeem_activation_code(TEXT);
+CREATE OR REPLACE FUNCTION public.redeem_activation_code(p_raw_code TEXT, p_expected_course_id UUID DEFAULT NULL)
 RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_student_id UUID := auth.uid();
@@ -1998,6 +2404,10 @@ DECLARE
 BEGIN
   IF v_student_id IS NULL THEN
     RETURN jsonb_build_object('success', false, 'error', 'UNAUTHORIZED');
+  END IF;
+
+  IF NOT public.is_active_user(v_student_id) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'ACCOUNT_SUSPENDED', 'message', 'تم إيقاف هذا الحساب مؤقتاً، يرجى التواصل مع الإدارة');
   END IF;
 
   PERFORM pg_advisory_xact_lock(hashtext('code_redeem_limit_' || v_student_id::text));
@@ -2031,6 +2441,29 @@ BEGIN
       'error', 'INVALID_OR_USED_CODE',
       'remaining_attempts', GREATEST(0, 4 - v_failed_count),
       'message', 'كود التفعيل غير صحيح أو تم استخدامه مسبقاً'
+    );
+  END IF;
+
+  IF p_expected_course_id IS NOT NULL AND v_code_row.course_id <> p_expected_course_id THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'error', 'WRONG_COURSE_CODE',
+      'message', 'هذا الكود مخصص لكورس آخر غير الكورس المفتوح حالياً، لم يتم استهلاك الكود'
+    );
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.course_enrollments ce
+    WHERE ce.student_id = v_student_id
+      AND ce.course_id = v_code_row.course_id
+      AND ce.status = 'active'
+      AND ce.is_temporary_activation = false
+      AND (ce.expires_at IS NULL OR ce.expires_at > NOW())
+  ) THEN
+    RETURN jsonb_build_object(
+      'success', false,
+      'error', 'ALREADY_ENROLLED',
+      'message', 'أنت مشترك بالفعل في هذا الكورس، لم يتم استهلاك الكود'
     );
   END IF;
 
@@ -2083,40 +2516,12 @@ BEGIN
   WHERE p.phone = p_phone
     AND p.role IN ('assistant', 'admin', 'super_admin')
     AND p.deleted_at IS NULL
+    AND p.review_status <> 'suspended'
   LIMIT 1;
 
   RETURN v_email;
 END;
 $$;
-
--- 8. GRANTS
-GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
-
-REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated;
-
-GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
-
-GRANT EXECUTE ON FUNCTION public.has_admin_permission(TEXT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.get_staff_auth_email(TEXT) TO anon, authenticated;
-GRANT SELECT ON public.platform_settings, public.courses, public.modules, public.course_modules_map, public.lessons TO anon;
-
-GRANT SELECT, UPDATE ON public.profiles TO authenticated;
-GRANT SELECT, INSERT, UPDATE ON public.login_sessions TO authenticated;
-GRANT SELECT ON public.platform_settings, public.courses, public.modules, public.course_modules_map, public.lessons, public.exams TO authenticated;
-GRANT SELECT ON public.exam_attempts, public.student_mistakes_bank, public.lesson_completions TO authenticated;
-GRANT SELECT, INSERT ON public.payment_receipts, public.forum_questions TO authenticated;
-GRANT SELECT ON public.course_enrollments, public.student_invoices, public.manual_lesson_unlocks, public.notifications, public.audit_logs, public.code_redemption_attempts TO authenticated;
-
-GRANT SELECT (id, lesson_id, title, item_type, video_provider, solution_kind, media_meta, exam_id, unlock_after_exam_id, duration_seconds, sort_order, created_at, deleted_at)
-  ON public.lesson_items TO authenticated;
-GRANT INSERT, UPDATE, DELETE ON public.lesson_items TO authenticated;
-
-GRANT SELECT (id, attempt_id, question_id, selected_option)
-  ON public.exam_attempt_answers TO authenticated;
-
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.courses, public.modules, public.course_modules_map, public.lessons, public.exams, public.exam_questions, public.activation_codes, public.payment_receipts, public.course_enrollments, public.manual_lesson_unlocks, public.forum_questions, public.notifications, public.platform_settings TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.get_student_mistakes_bank()
 RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -2125,6 +2530,7 @@ DECLARE
   v_res JSONB;
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
 
   SELECT COALESCE(jsonb_agg(
     jsonb_build_object(
@@ -2145,16 +2551,9 @@ BEGIN
   JOIN public.exams e ON e.id = smb.exam_id
   JOIN public.exam_questions eq ON eq.id = smb.question_id AND eq.deleted_at IS NULL
   CROSS JOIN LATERAL (
-    SELECT (
-      COALESCE(e.allow_review_before_pass, false)
-      OR EXISTS (
-        SELECT 1 FROM public.exam_attempts ea
-        WHERE ea.exam_id = smb.exam_id AND ea.student_id = v_student_id AND ea.status = 'submitted' AND ea.passed = true
-      )
-      OR public.has_admin_permission('manage_exams')
-    ) AS can_reveal
+    SELECT public.can_student_reveal_exam_answers(v_student_id, smb.exam_id) AS can_reveal
   ) sub
-  WHERE smb.student_id = v_student_id;
+  WHERE smb.student_id = v_student_id AND sub.can_reveal = true;
 
   RETURN v_res;
 END;
@@ -2164,11 +2563,26 @@ CREATE OR REPLACE FUNCTION public.practice_resolve_mistake(p_question_id UUID, p
 RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_student_id UUID := auth.uid();
+  v_exam_id UUID;
   v_correct_option CHAR(1);
   v_is_correct BOOLEAN := false;
   v_selected_normalized CHAR(1);
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
+
+  SELECT smb.exam_id
+  INTO v_exam_id
+  FROM public.student_mistakes_bank smb
+  WHERE smb.student_id = v_student_id AND smb.question_id = p_question_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'MISTAKE_NOT_IN_BANK: هذا السؤال غير موجود في بنك أخطائك';
+  END IF;
+
+  IF NOT public.can_student_reveal_exam_answers(v_student_id, v_exam_id) THEN
+    RAISE EXCEPTION 'MISTAKE_LOCKED: لا يمكن التدرب على هذا السؤال أثناء الامتحان أو قبل اجتيازه';
+  END IF;
 
   v_selected_normalized := LOWER(p_selected_option);
 
@@ -2198,18 +2612,248 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.admin_get_payment_receipts()
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT public.has_admin_permission('manage_payments') THEN
+    RAISE EXCEPTION 'FORBIDDEN_ADMIN_ONLY';
+  END IF;
+
+  RETURN COALESCE((
+    SELECT jsonb_agg(
+      jsonb_build_object(
+        'id', pr.id,
+        'student_id', pr.student_id,
+        'course_id', pr.course_id,
+        'amount', pr.amount,
+        'payment_method', pr.payment_method,
+        'sender_phone', pr.sender_phone,
+        'reference_number', pr.reference_number,
+        'receipt_image_r2_path', pr.receipt_image_r2_path,
+        'status', pr.status,
+        'created_at', pr.created_at,
+        'student_name', COALESCE(p.full_name, 'طالب المنصة'),
+        'student_phone', p.phone,
+        'course_title', COALESCE(c.title, 'كورس العلوم والعلوم المتكاملة')
+      ) ORDER BY pr.created_at DESC
+    )
+    FROM public.payment_receipts pr
+    LEFT JOIN public.profiles p ON p.id = pr.student_id
+    LEFT JOIN public.courses c ON c.id = pr.course_id
+    LIMIT 200
+  ), '[]'::jsonb);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.record_user_login_session(
+  p_device_type TEXT DEFAULT 'Mobile',
+  p_device_name TEXT DEFAULT 'Unknown Device',
+  p_os_name TEXT DEFAULT 'Unknown OS',
+  p_browser_name TEXT DEFAULT 'Browser'
+)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_user_id UUID := auth.uid();
+  v_existing_id UUID;
+BEGIN
+  IF v_user_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  IF NOT public.is_active_user(v_user_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED'; END IF;
+
+  SELECT id INTO v_existing_id
+  FROM public.login_sessions
+  WHERE user_id = v_user_id
+    AND device_name = COALESCE(NULLIF(BTRIM(p_device_name), ''), 'Unknown Device')
+    AND browser_name = COALESCE(NULLIF(BTRIM(p_browser_name), ''), 'Browser')
+    AND os_name = COALESCE(NULLIF(BTRIM(p_os_name), ''), 'Unknown OS')
+  ORDER BY last_active_at DESC
+  LIMIT 1;
+
+  IF v_existing_id IS NOT NULL THEN
+    UPDATE public.login_sessions
+    SET last_active_at = NOW(),
+        device_type = COALESCE(NULLIF(BTRIM(p_device_type), ''), 'Mobile')
+    WHERE id = v_existing_id;
+  ELSE
+    INSERT INTO public.login_sessions (user_id, device_type, device_name, os_name, browser_name, last_active_at)
+    VALUES (
+      v_user_id,
+      COALESCE(NULLIF(BTRIM(p_device_type), ''), 'Mobile'),
+      COALESCE(NULLIF(BTRIM(p_device_name), ''), 'Unknown Device'),
+      COALESCE(NULLIF(BTRIM(p_os_name), ''), 'Unknown OS'),
+      COALESCE(NULLIF(BTRIM(p_browser_name), ''), 'Browser'),
+      NOW()
+    )
+    RETURNING id INTO v_existing_id;
+  END IF;
+
+  RETURN jsonb_build_object('success', true, 'session_id', v_existing_id);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.record_user_logout_event()
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_user_id UUID := auth.uid();
+  v_latest RECORD;
+BEGIN
+  IF v_user_id IS NULL THEN RETURN; END IF;
+  SELECT id, last_active_at, logout_count_today, logout_count_week
+  INTO v_latest FROM public.login_sessions WHERE user_id = v_user_id ORDER BY last_active_at DESC LIMIT 1;
+  IF NOT FOUND THEN RETURN; END IF;
+  UPDATE public.login_sessions
+  SET logout_count_today = CASE WHEN v_latest.last_active_at::date = CURRENT_DATE THEN v_latest.logout_count_today + 1 ELSE 1 END,
+      logout_count_week = CASE WHEN v_latest.last_active_at >= (NOW() - INTERVAL '7 days') THEN v_latest.logout_count_week + 1 ELSE 1 END,
+      last_active_at = NOW()
+  WHERE id = v_latest.id;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.upsert_login_session(
+  p_device_type TEXT,
+  p_device_name TEXT,
+  p_os_name TEXT,
+  p_browser_name TEXT
+)
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  PERFORM public.record_user_login_session(p_device_type, p_device_name, p_os_name, p_browser_name);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.record_user_logout()
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  PERFORM public.record_user_logout_event();
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_student_courses_catalog()
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_student_id UUID := auth.uid();
+BEGIN
+  RETURN COALESCE((
+    WITH active_enrollments AS (
+      SELECT ce.course_id, ce.status, ce.is_temporary_activation
+      FROM public.course_enrollments ce
+      WHERE v_student_id IS NOT NULL
+        AND public.is_active_user(v_student_id)
+        AND ce.student_id = v_student_id
+        AND ce.status IN ('active', 'temp_active')
+        AND (ce.expires_at IS NULL OR ce.expires_at > NOW())
+        AND (ce.payment_receipt_id IS NULL OR NOT EXISTS (
+          SELECT 1 FROM public.payment_receipts pr WHERE pr.id = ce.payment_receipt_id AND pr.status = 'rejected'
+        ))
+    ),
+    course_stats AS (
+      SELECT
+        c.id, c.title, c.description, c.thumbnail_url, c.price, c.grade_level, c.education_type,
+        c.is_bundle, c.is_free, c.is_suggested, c.created_at,
+        COUNT(DISTINCT l.id)::INT AS lectures_count,
+        COUNT(DISTINCT lc.lesson_id)::INT AS completed_count,
+        EXISTS (SELECT 1 FROM active_enrollments ae WHERE ae.course_id = c.id) AS has_direct,
+        EXISTS (
+          SELECT 1 FROM active_enrollments ae
+          WHERE ae.course_id = c.id AND ae.status = 'active' AND ae.is_temporary_activation = false
+        ) AS has_perm_direct,
+        EXISTS (
+          SELECT 1 FROM active_enrollments ae
+          JOIN public.courses cb ON cb.id = ae.course_id AND cb.id <> c.id AND cb.is_bundle = true AND cb.is_published = true AND cb.deleted_at IS NULL
+          WHERE EXISTS (SELECT 1 FROM public.course_modules_map cmm_h WHERE cmm_h.course_id = c.id)
+            AND NOT EXISTS (
+              SELECT 1 FROM public.course_modules_map cmm_s
+              WHERE cmm_s.course_id = c.id
+                AND NOT EXISTS (SELECT 1 FROM public.course_modules_map cmm_b WHERE cmm_b.course_id = cb.id AND cmm_b.module_id = cmm_s.module_id)
+            )
+        ) AS covered_by_bundle,
+        EXISTS (
+          SELECT 1 FROM active_enrollments ae
+          JOIN public.courses cb ON cb.id = ae.course_id AND cb.id <> c.id AND cb.is_bundle = true AND cb.is_published = true AND cb.deleted_at IS NULL
+          WHERE ae.status = 'active' AND ae.is_temporary_activation = false
+            AND EXISTS (SELECT 1 FROM public.course_modules_map cmm_h WHERE cmm_h.course_id = c.id)
+            AND NOT EXISTS (
+              SELECT 1 FROM public.course_modules_map cmm_s
+              WHERE cmm_s.course_id = c.id
+                AND NOT EXISTS (SELECT 1 FROM public.course_modules_map cmm_b WHERE cmm_b.course_id = cb.id AND cmm_b.module_id = cmm_s.module_id)
+            )
+        ) AS has_perm_bundle
+      FROM public.courses c
+      LEFT JOIN public.course_modules_map cmm ON cmm.course_id = c.id
+      LEFT JOIN public.modules m ON m.id = cmm.module_id AND m.deleted_at IS NULL
+      LEFT JOIN public.lessons l ON l.module_id = m.id AND l.deleted_at IS NULL
+      LEFT JOIN public.lesson_completions lc ON lc.lesson_id = l.id AND v_student_id IS NOT NULL AND lc.student_id = v_student_id
+      WHERE c.is_published = true AND c.deleted_at IS NULL
+      GROUP BY c.id
+    )
+    SELECT jsonb_agg(
+      jsonb_build_object(
+        'id', cs.id, 'title', cs.title, 'description', cs.description, 'thumbnail_url', cs.thumbnail_url,
+        'price', cs.price, 'grade_level', cs.grade_level, 'education_type', cs.education_type,
+        'is_bundle', cs.is_bundle, 'is_free', cs.is_free, 'is_suggested', cs.is_suggested, 'created_at', cs.created_at,
+        'lectures_count', cs.lectures_count,
+        'is_enrolled', (cs.has_direct OR cs.covered_by_bundle),
+        'hidden_in_my_courses', (NOT cs.is_bundle AND cs.covered_by_bundle),
+        'is_temporary', ((cs.has_direct OR cs.covered_by_bundle) AND NOT cs.has_perm_direct AND NOT cs.has_perm_bundle),
+        'progress', CASE
+          WHEN cs.lectures_count > 0 AND (cs.has_direct OR cs.covered_by_bundle)
+            THEN LEAST(100, ROUND((cs.completed_count::NUMERIC / cs.lectures_count) * 100)::INT)
+          ELSE 0
+        END
+      ) ORDER BY cs.created_at DESC
+    )
+    FROM course_stats cs
+  ), '[]'::jsonb);
+END;
+$$;
+
+-- 8. GRANTS
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated;
+
+GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
+
+GRANT EXECUTE ON FUNCTION public.has_admin_permission(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.is_super_admin() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.can_student_reveal_exam_answers(UUID, UUID) TO authenticated;
+GRANT SELECT ON public.platform_settings, public.courses, public.modules, public.course_modules_map, public.lessons TO anon;
+
+GRANT SELECT, UPDATE ON public.profiles TO authenticated;
+GRANT SELECT ON public.login_sessions TO authenticated;
+GRANT SELECT ON public.platform_settings, public.courses, public.modules, public.course_modules_map, public.lessons, public.exams TO authenticated;
+GRANT SELECT ON public.exam_attempts, public.student_mistakes_bank, public.lesson_completions TO authenticated;
+GRANT SELECT, INSERT ON public.payment_receipts, public.forum_questions TO authenticated;
+GRANT SELECT ON public.course_enrollments, public.student_invoices, public.manual_lesson_unlocks, public.notifications, public.audit_logs, public.code_redemption_attempts TO authenticated;
+
+GRANT SELECT (id, lesson_id, title, item_type, video_provider, solution_kind, media_meta, exam_id, unlock_after_exam_id, duration_seconds, sort_order, created_at, deleted_at)
+  ON public.lesson_items TO authenticated;
+GRANT INSERT, UPDATE ON public.lesson_items TO authenticated;
+
+GRANT SELECT (id, attempt_id, question_id, selected_option)
+  ON public.exam_attempt_answers TO authenticated;
+
+GRANT SELECT, INSERT, UPDATE ON public.courses, public.modules, public.lessons, public.exams, public.exam_questions, public.activation_codes, public.payment_receipts, public.course_enrollments, public.forum_questions, public.platform_settings TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.course_modules_map, public.manual_lesson_unlocks, public.notifications TO authenticated;
+
+GRANT EXECUTE ON FUNCTION public.get_student_courses_catalog() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_student_mistakes_bank() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.practice_resolve_mistake(UUID, CHAR(1)) TO authenticated;
-
 GRANT EXECUTE ON FUNCTION public.get_student_dashboard_data() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_course_tree_with_locks(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_course_detail_bundle(UUID) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_authorized_lesson_item_content(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_get_lesson_items_with_paths(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_upsert_lesson_item(UUID, UUID, TEXT, public.lecture_item_type, TEXT, TEXT, UUID, UUID, INT, INT, TEXT, JSONB) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_get_payment_receipts() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_lesson_watch_completion(UUID, UUID, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.start_or_resume_exam(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.submit_exam_attempt(UUID, JSONB) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.review_submitted_attempt(UUID) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.redeem_activation_code(TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.redeem_activation_code(TEXT, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.mark_all_notifications_read() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.record_user_login_session(TEXT, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.record_user_logout_event() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.upsert_login_session(TEXT, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.record_user_logout() TO authenticated;

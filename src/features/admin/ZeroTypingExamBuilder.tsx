@@ -4,8 +4,11 @@ import React, { useState, useEffect } from 'react';
 import { Plus, FileCheck2, Trash2, Clock } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { PaginationControls } from '@/components/ui/PaginationControls';
 import type { AdminExam, AdminLesson } from './admin-types';
 import { CreateExamModal } from './CreateExamModal';
+
+const PAGE_SIZE = 12;
 
 interface ZeroTypingExamBuilderProps {
   onSelectExam: (exam: AdminExam) => void;
@@ -17,25 +20,31 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
   const [lessons, setLessons] = useState<AdminLesson[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalExams, setTotalExams] = useState(0);
 
   const [title, setTitle] = useState('');
   const [examType, setExamType] = useState<'quiz' | 'homework'>('quiz');
   const [selectedLessonId, setSelectedLessonId] = useState('');
   const [durationMinutes, setDurationMinutes] = useState('20');
   const [passPercentage, setPassPercentage] = useState('50');
+  const [maxAttempts, setMaxAttempts] = useState('');
+  const [allowReviewBeforePass, setAllowReviewBeforePass] = useState(false);
   const [shuffleQuestions, setShuffleQuestions] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const fetchExamsAndLessons = async () => {
+  const fetchExamsAndLessons = async (page = currentPage) => {
     setIsLoading(true);
     setErrorMsg(null);
     try {
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase });
       if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsLoading(false); return; }
+      const from = (page - 1) * PAGE_SIZE;
+      const to = from + PAGE_SIZE - 1;
       const [examsRes, lessonsRes] = await Promise.all([
-        supabase.from('exams').select('*').is('deleted_at', null).order('created_at', { ascending: false }),
+        supabase.from('exams').select('*', { count: 'exact' }).is('deleted_at', null).order('created_at', { ascending: false }).range(from, to),
         supabase.from('lessons').select('id, title, module_id, sort_order, required_pass_percentage, publish_at').is('deleted_at', null).limit(100),
       ]);
 
@@ -46,6 +55,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
       } else {
         if (examsRes.data) {
           setExams(examsRes.data);
+          setTotalExams(examsRes.count ?? examsRes.data.length);
           if (examsRes.data.length > 0 && !selectedExamId) onSelectExam(examsRes.data[0]);
         }
         if (lessonsRes.data) setLessons(lessonsRes.data);
@@ -55,8 +65,8 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
   };
 
   useEffect(() => {
-    fetchExamsAndLessons();
-  }, []);
+    fetchExamsAndLessons(currentPage);
+  }, [currentPage]);
 
   const handleCreateExam = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,14 +78,17 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase });
       if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsSaving(false); return; }
+      const parsedMax = maxAttempts.trim() ? Math.max(1, Math.round(Number(maxAttempts))) : null;
       const { data, error } = await supabase
         .from('exams')
         .insert({
           title: title.trim(),
           exam_type: examType,
           lesson_id: selectedLessonId,
-          duration_minutes: Number(durationMinutes) || 20,
-          pass_percentage: Number(passPercentage) || 50,
+          duration_minutes: Math.max(1, Number(durationMinutes) || 20),
+          pass_percentage: Math.min(100, Math.max(0, Number(passPercentage) || 50)),
+          max_attempts: Number.isFinite(parsedMax as number) ? parsedMax : null,
+          allow_review_before_pass: allowReviewBeforePass,
           shuffle_questions: shuffleQuestions,
         })
         .select()
@@ -97,8 +110,11 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
           setErrorMsg(itemErr.message || 'تم إنشاء الامتحان ولكن تعذر ربطه بعناصر المحاضرة');
         }
         setExams((prev) => [data, ...prev]);
+        setTotalExams((t) => t + 1);
         onSelectExam(data);
         setTitle('');
+        setMaxAttempts('');
+        setAllowReviewBeforePass(false);
         setIsModalOpen(false);
       }
     } catch { setErrorMsg('حدث خطأ أثناء إنشاء الامتحان'); }
@@ -111,9 +127,12 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase });
       if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
-      const { error } = await supabase.from('exams').update({ deleted_at: new Date().toISOString() }).eq('id', id);
+      const nowIso = new Date().toISOString();
+      const { error } = await supabase.from('exams').update({ deleted_at: nowIso }).eq('id', id);
       if (error) { await handleProtectedRpcAuthFailure(error, supabase); setErrorMsg(error.message || 'تعذر حذف الامتحان'); return; }
+      await supabase.from('lesson_items').update({ deleted_at: nowIso }).eq('exam_id', id).is('deleted_at', null);
       setExams((prev) => prev.filter((e) => e.id !== id));
+      setTotalExams((t) => Math.max(0, t - 1));
     } catch { setErrorMsg('حدث خطأ أثناء الحذف'); }
   };
 
@@ -126,16 +145,9 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
             <FileCheck2 className="h-5 w-5 text-bio-teal dark:text-emerald-400" />
             <span>الامتحانات والكويزات والواجبات</span>
           </h2>
-          <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">
-            اختر امتحاناً للبدء في رفع الأسئلة بالصور أو أنشئ كويز جديد
-          </p>
+          <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">اختر امتحاناً للبدء في رفع الأسئلة بالصور أو أنشئ كويز جديد</p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setIsModalOpen(true)}
-          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow-sm hover:bg-bio-deep"
-        >
+        <button type="button" onClick={() => setIsModalOpen(true)} className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow-sm hover:bg-bio-deep">
           <Plus className="h-4 w-4" />
           <span>إنشاء امتحان / واجب</span>
         </button>
@@ -154,51 +166,27 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
           {exams.map((ex) => {
             const isSelected = selectedExamId === ex.id;
             return (
-              <div
-                key={ex.id}
-                onClick={() => onSelectExam(ex)}
-                className={`cursor-pointer rounded-2xl border p-4 transition flex flex-col justify-between ${
-                  isSelected
-                    ? 'border-bio-teal bg-teal-50/50 shadow-md dark:border-emerald-400 dark:bg-emerald-950/20'
-                    : 'border-slate-200 bg-white hover:border-slate-300 dark:border-teal-500/20 dark:bg-[#091D20]'
-                }`}
-              >
+              <div key={ex.id} onClick={() => onSelectExam(ex)} className={`cursor-pointer rounded-2xl border p-4 transition flex flex-col justify-between ${isSelected ? 'border-bio-teal bg-teal-50/50 shadow-md dark:border-emerald-400 dark:bg-emerald-950/20' : 'border-slate-200 bg-white hover:border-slate-300 dark:border-teal-500/20 dark:bg-[#091D20]'}`}>
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-md ${
-                      ex.exam_type === 'quiz' ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'bg-blue-500/15 text-blue-700 dark:text-blue-300'
-                    }`}>
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-md ${ex.exam_type === 'quiz' ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300' : 'bg-blue-500/15 text-blue-700 dark:text-blue-300'}`}>
                       {ex.exam_type === 'quiz' ? 'كويز محاضرة ⏱️' : 'واجب تطبيقي 📝'}
                     </span>
-                    <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1">
-                      <Clock className="h-3 w-3" />
-                      <span>{ex.duration_minutes} دقيقة</span>
-                    </span>
+                    <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1"><Clock className="h-3 w-3" /><span>{ex.duration_minutes} دقيقة</span></span>
                   </div>
-
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-2 leading-snug">
-                    {ex.title}
-                  </h3>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white mt-2 leading-snug">{ex.title}</h3>
                 </div>
-
                 <div className="mt-4 pt-2.5 border-t border-slate-100 dark:border-teal-500/10 flex items-center justify-between text-xs">
-                  <span className="text-[11px] text-slate-500">نسبة النجاح: {ex.pass_percentage}%</span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleDeleteExam(ex.id);
-                    }}
-                    className="p-1 rounded-lg text-slate-400 hover:text-rose-500 transition"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <span className="text-[11px] text-slate-500">نسبة النجاح: {ex.pass_percentage}% {ex.max_attempts ? `• ${ex.max_attempts} محاولة` : ''}</span>
+                  <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteExam(ex.id); }} className="p-1 rounded-lg text-slate-400 hover:text-rose-500 transition"><Trash2 className="h-4 w-4" /></button>
                 </div>
               </div>
             );
           })}
         </div>
       )}
+
+      <PaginationControls currentPage={currentPage} totalItems={totalExams} pageSize={PAGE_SIZE} onPageChange={setCurrentPage} itemLabel="امتحان" />
 
       <CreateExamModal
         isOpen={isModalOpen}
@@ -215,6 +203,10 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
         setDurationMinutes={setDurationMinutes}
         passPercentage={passPercentage}
         setPassPercentage={setPassPercentage}
+        maxAttempts={maxAttempts}
+        setMaxAttempts={setMaxAttempts}
+        allowReviewBeforePass={allowReviewBeforePass}
+        setAllowReviewBeforePass={setAllowReviewBeforePass}
         shuffleQuestions={shuffleQuestions}
         setShuffleQuestions={setShuffleQuestions}
         isSaving={isSaving}

@@ -89,7 +89,23 @@ export async function handleProtectedRpcAuthFailure(
   options?: { clearCaches?: () => void }
 ): Promise<boolean> {
   if (!isAuthOrPermissionError(error)) return false;
-  await clearInvalidClientSession(client ?? createClient(), options);
+  const targetClient = client ?? createClient();
+  const status = typeof error?.status === 'number' ? error.status : Number(error?.statusCode);
+  const code = String(error?.code ?? '').toLowerCase();
+
+  // Distinguish table/column RBAC permission denial (42501 without 401) from a revoked/expired JWT session
+  if (code === '42501' && status !== 401 && typeof targetClient?.auth?.getUser === 'function') {
+    try {
+      const { data, error: userErr } = await targetClient.auth.getUser();
+      if (!userErr && data?.user?.id) {
+        return false;
+      }
+    } catch {
+      // Proceed to clear broken session
+    }
+  }
+
+  await clearInvalidClientSession(targetClient, options);
   return true;
 }
 
