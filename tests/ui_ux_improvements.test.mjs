@@ -29,10 +29,13 @@ test('Axis 1: React Query enables refetchOnWindowFocus globally, keeps 5m staleT
 test('Axis 2: Video player unifies settings into VideoSettingsMenu with 320px scroll containment', () => {
   const menu = readSrc('src/features/video-player/VideoSettingsMenu.tsx');
   const controls = readSrc('src/features/video-player/VideoPlayerControls.tsx');
+  const hlsEngine = readSrc('src/features/video-player/useHlsEngine.ts');
   assert.ok(menu.includes('max-h-[140px] sm:max-h-[260px] overflow-y-auto'), 'VideoSettingsMenu must constrain popover height inside 16:9 320px frame');
+  assert.ok(menu.includes('fixed inset-x-3 bottom-3 z-[80]'), 'VideoSettingsMenu must use unclipped mobile bottom sheet when not fullscreen');
   assert.ok(menu.includes('min-[420px]:hidden'), 'Audio tab inside settings must target <420px viewports');
   assert.ok(controls.includes('hidden min-[420px]:flex'), 'Inline audio control must hide below 420px');
   assert.ok(controls.includes('<VideoSettingsMenu'), 'VideoPlayerControls must delegate speed/quality to VideoSettingsMenu');
+  assert.ok(hlsEngine.includes('progressive: true') && hlsEngine.includes('startFragPrefetch: true'), 'useHlsEngine must enable progressive FetchLoader and fragment prefetch for faster seeks');
   assert.ok(menu.split('\n').length <= 220, 'VideoSettingsMenu must stay <= 220 lines');
   assert.ok(controls.split('\n').length <= 220, 'VideoPlayerControls must stay <= 220 lines');
 });
@@ -48,6 +51,7 @@ test('Axis 3 & 4: Exam review/retake separated, max_attempts enforced, and Focus
   assert.ok(actions.includes('maxAttempts !== null && attemptsUsed >= maxAttempts'), 'Must enforce max_attempts exhaustion');
   assert.ok(preCard.includes('عرض النتيجة والتفاصيل') && preCard.includes('attemptsExhausted'), 'QuizPreCardModal must separate review and honor max_attempts');
   assert.ok(focused.includes('محتويات المحاضرة الحالية فقط') && focused.includes('العودة لمحاضرات الكورس'), 'FocusedLectureView must focus strictly on active lecture');
+  assert.ok(focused.includes('flex-col gap-2 sm:flex-row') && !focused.includes('inline-flex items-center gap-1 text-[10px] font-bold text-teal-300/80 block truncate'), 'FocusedLectureView header must stack cleanly on 320px without overlapping');
   assert.ok(coursePage.includes('<FocusedLectureView') && coursePage.includes('<AnswerReviewModal'), 'Course page must assemble FocusedLectureView and AnswerReviewModal');
 });
 

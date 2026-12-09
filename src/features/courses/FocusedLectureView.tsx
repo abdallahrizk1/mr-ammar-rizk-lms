@@ -54,8 +54,8 @@ export function FocusedLectureView({
   return (
     <div className="space-y-4" dir="rtl">
       <div className="rounded-2xl sm:rounded-3xl border border-teal-500/30 bg-[#061517] p-1.5 sm:p-5 shadow-2xl space-y-2.5 sm:space-y-4 text-white">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-teal-500/20 pb-2 sm:pb-3 px-1 sm:px-0">
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-teal-500/20 pb-2.5 sm:pb-3 px-1 sm:px-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 w-full sm:flex-1">
             <button
               type="button"
               onClick={onClose}
@@ -65,12 +65,12 @@ export function FocusedLectureView({
               <span className="hidden sm:inline">العودة لمحاضرات الكورس</span>
               <span className="sm:hidden">المحاضرات</span>
             </button>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1 overflow-hidden">
               {moduleTitle && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-teal-300/80 block truncate">
+                <div className="flex items-center gap-1 text-[10px] font-bold text-teal-300/80 min-w-0">
                   <Layers className="h-3 w-3 shrink-0" />
-                  <span>{moduleTitle}</span>
-                </span>
+                  <span className="truncate">{moduleTitle}</span>
+                </div>
               )}
               <h2 className="text-xs sm:text-base font-black text-emerald-300 truncate">
                 🎬 {activeVideoTitle}
@@ -79,7 +79,7 @@ export function FocusedLectureView({
           </div>
 
           {lecture && (quizUnlocked || homeworkUnlocked) && (
-            <div className="flex flex-wrap items-center gap-1.5 px-1 sm:px-0">
+            <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto shrink-0">
               <button
                 type="button"
                 onClick={() => onPlayVideo(lecture.video.hlsUrl, lecture.video.title, lecture.id)}
