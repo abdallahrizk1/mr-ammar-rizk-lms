@@ -1,7 +1,6 @@
 import React from 'react';
 import { TopNavbar } from '@/components/layout/TopNavbar';
 import { MultiStepRegisterForm } from '@/features/auth/MultiStepRegisterForm';
-import { Footer } from '@/components/landing/Footer';
 
 export const metadata = {
   title: 'حساب جديد | منصة الأستاذ عمار رزق',
@@ -15,7 +14,6 @@ export default function RegisterPage() {
       <main className="flex-1 flex flex-col justify-center items-center w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6">
         <MultiStepRegisterForm />
       </main>
-      <Footer />
     </div>
   );
 }

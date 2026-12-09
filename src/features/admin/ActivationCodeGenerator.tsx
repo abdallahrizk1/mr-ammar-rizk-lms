@@ -96,9 +96,8 @@ export function ActivationCodeGenerator() {
         return { courses: [], codes: [], totalCodes: 0, error: 'تعذر الاتصال بالسيرفر' };
       }
     },
-    staleTime: 60 * 1000,
+    staleTime: 2 * 60 * 1000,
     gcTime: 5 * 60 * 1000,
-    refetchOnWindowFocus: false,
   });
 
   const courses = data?.courses || [];

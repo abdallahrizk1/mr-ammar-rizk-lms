@@ -74,9 +74,8 @@ export function AuditLogsAndTrashBin() {
         trashItems: trash,
       };
     },
-    staleTime: 60 * 1000,
+    staleTime: 2 * 60 * 1000,
     gcTime: 5 * 60 * 1000,
-    refetchOnWindowFocus: false,
   });
 
   const logs = data?.logs || [];

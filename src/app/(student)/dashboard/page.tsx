@@ -38,7 +38,6 @@ export default function StudentDashboardPage() {
       return !d || d.__unauthenticated || d.__error ? 0 : 5 * 60 * 1000;
     },
     gcTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: false,
   });
 
   useEffect(() => {

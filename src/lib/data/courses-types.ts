@@ -32,9 +32,13 @@ export interface LectureMaterials {
     attemptsCount: number;
     completionsCount: number;
     passingScorePercent: number;
+    isSubmitted?: boolean;
     isPassed: boolean;
     studentScore?: number;
     bestPercentage?: number;
+    maxAttempts?: number | null;
+    studentAttemptsCount?: number;
+    bestAttemptId?: string;
   };
   homework: {
     id: string;
@@ -47,6 +51,9 @@ export interface LectureMaterials {
     isPassed?: boolean;
     studentScore?: number;
     bestPercentage?: number;
+    maxAttempts?: number | null;
+    studentAttemptsCount?: number;
+    bestAttemptId?: string;
   };
   solution: {
     quizVideoTitle: string;

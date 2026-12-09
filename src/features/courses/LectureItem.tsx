@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
 import { Lock, PlayCircle, FileText, Award, BookOpen, Download, Eye, ExternalLink, ChevronDown } from 'lucide-react';
 import { LectureMaterials } from '@/lib/data/courses-types';
 import { openPdfExternally, downloadPdfFile } from '@/lib/utils/pdf-actions';
 import { LectureSolutionsBlock } from './LectureSolutionsBlock';
+import { LectureAssessmentActions } from './LectureAssessmentActions';
+import type { ExamReviewRequest } from './course-exam-meta-hydrator';
 
 interface LectureItemProps {
   courseId: string;
@@ -13,11 +14,13 @@ interface LectureItemProps {
   onPlayVideo: (hlsUrl: string, title: string, lessonId: string) => void;
   onOpenPdf: (title: string, pagesCount: number, itemOrUrl?: string, mode?: 'view' | 'external' | 'download') => void;
   onOpenQuizModal: (lecture: LectureMaterials) => void;
+  onReviewExam: (req: ExamReviewRequest) => void;
+  reviewLoadingExamId?: string | null;
   onNotify?: (message: string) => void;
   lockedLabel?: string;
 }
 
-export function LectureItem({ courseId, lecture, onPlayVideo, onOpenPdf, onOpenQuizModal, onNotify, lockedLabel }: LectureItemProps) {
+export function LectureItem({ courseId, lecture, onPlayVideo, onOpenPdf, onOpenQuizModal, onReviewExam, reviewLoadingExamId, onNotify, lockedLabel }: LectureItemProps) {
   const [isOpen, setIsOpen] = useState(lecture.isUnlocked && lecture.order === 1);
 
   const handleOpenExternalPdf = () => {
@@ -141,15 +144,13 @@ export function LectureItem({ courseId, lecture, onPlayVideo, onOpenPdf, onOpenQ
                 <span className="text-xs font-bold text-slate-900 dark:text-white block">{lecture.quiz.title}</span>
                 <span className="text-[10px] text-slate-400 block mt-0.5">
                   {lecture.quiz.id
-                    ? `${lecture.quiz.questionsCount} سؤال • ${lecture.quiz.durationMinutes} دقيقة${lecture.quiz.isPassed ? ` • تم الاجتياز بنتيجة ${lecture.quiz.studentScore}/${lecture.quiz.questionsCount} ✅` : ''}`
+                    ? `${lecture.quiz.questionsCount} سؤال • ${lecture.quiz.durationMinutes} دقيقة${lecture.quiz.isPassed ? ` • تم الاجتياز بنتيجة ${lecture.quiz.studentScore ?? 0}/${lecture.quiz.questionsCount} ✅` : lecture.quiz.isSubmitted ? ` • تم التسليم (${lecture.quiz.studentScore ?? 0}/${lecture.quiz.questionsCount})` : ''}`
                     : 'لم يتم إضافة كويز لهذه المحاضرة بعد'}
                 </span>
               </div>
             </div>
             {lecture.quiz.id ? (
-              <button type="button" onClick={() => onOpenQuizModal(lecture)} className="inline-flex items-center justify-center gap-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 text-xs font-bold shadow-sm transition active:scale-95">
-                <Award className="h-3.5 w-3.5" /><span>{lecture.quiz.isPassed ? 'إعادة / تفاصيل الكويز' : 'ابدأ الامتحان الآن'}</span>
-              </button>
+              <LectureAssessmentActions kind="quiz" courseId={courseId} lecture={lecture} onOpenQuizModal={onOpenQuizModal} onReviewExam={onReviewExam} reviewLoadingExamId={reviewLoadingExamId} />
             ) : (
               <button type="button" disabled className="inline-flex items-center justify-center gap-1 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 px-3 py-1.5 text-xs font-bold cursor-not-allowed">
                 <Award className="h-3.5 w-3.5" /><span>غير متاح حالياً</span>
@@ -167,15 +168,13 @@ export function LectureItem({ courseId, lecture, onPlayVideo, onOpenPdf, onOpenQ
                 <span className="text-xs font-bold text-slate-900 dark:text-white block">{lecture.homework.title}</span>
                 <span className="text-[10px] text-slate-400 block mt-0.5">
                   {lecture.homework.id
-                    ? `${lecture.homework.questionsCount} سؤال • الدرجة: ${lecture.homework.totalGrade}${lecture.homework.isSubmitted ? ` • تم التسليم (${lecture.homework.studentScore}/${lecture.homework.totalGrade}) ✅` : ''}`
+                    ? `${lecture.homework.questionsCount} سؤال • الدرجة: ${lecture.homework.totalGrade}${lecture.homework.isSubmitted ? ` • تم التسليم (${lecture.homework.studentScore ?? 0}/${lecture.homework.totalGrade}) ✅` : ''}`
                     : 'لم يتم إضافة واجب لهذه المحاضرة بعد'}
                 </span>
               </div>
             </div>
             {lecture.homework.id ? (
-              <Link href={`/courses/${courseId}/exam/${lecture.homework.id}?type=homework`} prefetch={false} className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#134647] hover:bg-bio-teal dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-3 py-1.5 text-xs font-bold shadow-sm transition active:scale-95">
-                <BookOpen className="h-3.5 w-3.5" /><span>{lecture.homework.isSubmitted ? 'إعادة حل الواجب' : 'ابدأ حل الواجب'}</span>
-              </Link>
+              <LectureAssessmentActions kind="homework" courseId={courseId} lecture={lecture} onOpenQuizModal={onOpenQuizModal} onReviewExam={onReviewExam} reviewLoadingExamId={reviewLoadingExamId} />
             ) : (
               <button type="button" disabled className="inline-flex items-center justify-center gap-1 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 px-3 py-1.5 text-xs font-bold cursor-not-allowed">
                 <BookOpen className="h-3.5 w-3.5" /><span>غير متاح حالياً</span>

@@ -53,9 +53,8 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
         return { courses: [], error: 'حدث خطأ في الاتصال بالسيرفر' };
       }
     },
-    staleTime: 60_000,
-    gcTime: 5 * 60_000,
-    refetchOnWindowFocus: false,
+    staleTime: 2 * 60 * 1000,
+    gcTime: 5 * 60 * 1000,
   });
 
   const courses = queryResult?.courses || [];

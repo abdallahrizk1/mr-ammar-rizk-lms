@@ -27,7 +27,6 @@ export function SupportWhatsappButton({ label = 'تواصل مباشر مع ال
     },
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: false,
   });
 
   if (!waNumber) {

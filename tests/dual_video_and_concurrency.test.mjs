@@ -342,6 +342,12 @@ test('Course Detail Loader, Tree Mapper, PDF Resolution & Sibling Storage Isolat
   });
   const gradesMod = transpileTsModule('src/lib/utils/grades.ts');
   const enrollmentMod = transpileTsModule('src/lib/utils/course-enrollment.ts');
+  const hydratorStorageMod = transpileTsModule('src/lib/utils/student-storage.ts', (s) => (s.startsWith('@/lib/data/') ? {} : require(s)));
+  const hydratorMod = transpileTsModule('src/features/courses/course-exam-meta-hydrator.ts', (s) => {
+    if (s === '@/lib/utils/student-storage') return hydratorStorageMod;
+    if (s.startsWith('@/lib/data/')) return {};
+    return require(s);
+  });
   const loaderMod = transpileTsModule('src/features/courses/course-detail-loader.ts', (spec) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => fakeSb };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
@@ -349,6 +355,7 @@ test('Course Detail Loader, Tree Mapper, PDF Resolution & Sibling Storage Isolat
     if (spec === '@/lib/utils/grades') return gradesMod;
     if (spec === '@/lib/utils/course-enrollment') return enrollmentMod;
     if (spec === '@/features/courses/course-tree-mapper') return mapperMod;
+    if (spec === '@/features/courses/course-exam-meta-hydrator') return hydratorMod;
     return require(spec);
   });
 

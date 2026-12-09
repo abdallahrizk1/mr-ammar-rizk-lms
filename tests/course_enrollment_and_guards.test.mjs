@@ -207,7 +207,11 @@ test('Rejected payment receipts, logout/login cache isolation, and course detail
   assert.ok(!mapper.includes('/video/sample.m3u8'), 'Mapper must not emit nonexistent /video/sample.m3u8 URL');
 
   const courseDetail = fs.readFileSync(path.join(srcDir, 'app', '(student)', 'courses', '[courseId]', 'page.tsx'), 'utf8');
-  assert.ok(courseDetail.includes('itemError || !itemData?.r2_path_or_url'), 'handlePlayVideo must abort on RPC error instead of passing raw UUID to HLS player');
+  const courseMediaResolver = fs.readFileSync(path.join(srcDir, 'features', 'courses', 'course-media-resolver.ts'), 'utf8');
+  assert.ok(
+    courseDetail.includes('resolveAuthorizedCourseMedia') && courseMediaResolver.includes('itemError || !itemData?.r2_path_or_url'),
+    'handlePlayVideo must abort on RPC error instead of passing raw UUID to HLS player'
+  );
   assert.ok(courseDetail.includes('UUID_REGEX.test(completedLessonId)') && courseDetail.includes("record_lesson_watch_completion"), 'CourseDetailPage must guard record_lesson_watch_completion with valid UUID + session check');
 });
 

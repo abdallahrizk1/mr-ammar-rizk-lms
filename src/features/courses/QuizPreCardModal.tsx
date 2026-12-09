@@ -2,17 +2,29 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { X, Play, Award, Clock, HelpCircle } from 'lucide-react';
+import { X, Play, Award, Clock, HelpCircle, Eye, RotateCcw, Lock } from 'lucide-react';
 import { LectureMaterials } from '@/lib/data/courses-types';
+import type { ExamReviewRequest } from './course-exam-meta-hydrator';
 
 interface QuizPreCardModalProps {
   courseId: string;
   lecture: LectureMaterials;
   onClose: () => void;
+  onReviewExam?: (req: ExamReviewRequest) => void;
 }
 
-export function QuizPreCardModal({ courseId, lecture, onClose }: QuizPreCardModalProps) {
+export function QuizPreCardModal({ courseId, lecture, onClose, onReviewExam }: QuizPreCardModalProps) {
   const quiz = lecture.quiz;
+  const hasSubmitted = Boolean(quiz.isSubmitted || quiz.isPassed);
+  const attemptsUsed = quiz.studentAttemptsCount ?? (hasSubmitted ? 1 : 0);
+  const maxAttempts = quiz.maxAttempts ?? null;
+  const attemptsExhausted = maxAttempts !== null && attemptsUsed >= maxAttempts;
+
+  const modalTitle = !hasSubmitted
+    ? 'بطاقة معلومات الامتحان'
+    : attemptsExhausted
+      ? 'تفاصيل ونتيجة الامتحان'
+      : 'تأكيد إعادة الامتحان';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-2.5 sm:p-4 overflow-y-auto" dir="rtl">
@@ -25,7 +37,7 @@ export function QuizPreCardModal({ courseId, lecture, onClose }: QuizPreCardModa
             </div>
             <div className="min-w-0">
               <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-emerald-300 truncate">
-                بطاقة معلومات الامتحان
+                {modalTitle}
               </h2>
               <span className="text-[11px] text-slate-500 dark:text-teal-200/60 block truncate">
                 {quiz.title}
@@ -74,10 +86,30 @@ export function QuizPreCardModal({ courseId, lecture, onClose }: QuizPreCardModa
               </span>
             </div>
           </div>
+
+          {hasSubmitted && (
+            <div className={`rounded-2xl border p-3 text-xs space-y-1 ${attemptsExhausted ? 'border-amber-500/30 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200' : 'border-emerald-500/25 bg-emerald-50/70 dark:bg-emerald-950/25 text-emerald-900 dark:text-emerald-200'}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                <span>
+                  محاولاتك السابقة: {attemptsUsed}
+                  {maxAttempts !== null ? ` من ${maxAttempts}` : ''}
+                </span>
+                {quiz.studentScore !== undefined && (
+                  <span>نتيجتك: {quiz.studentScore} / {quiz.questionsCount}</span>
+                )}
+              </div>
+              {attemptsExhausted && (
+                <p className="text-[11px] font-semibold opacity-90 flex items-center gap-1">
+                  <Lock className="h-3.5 w-3.5 shrink-0" />
+                  <span>تم استنفاد جميع المحاولات المسموحة؛ يمكنك عرض النتيجة ومراجعة إجاباتك فقط.</span>
+                </p>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Footer Actions */}
-        <div className="shrink-0 flex items-center justify-between p-3.5 sm:p-4 bg-slate-50 dark:bg-[#071719] border-t border-slate-100 dark:border-teal-500/20 gap-2">
+        <div className="shrink-0 flex flex-wrap items-center justify-between p-3.5 sm:p-4 bg-slate-50 dark:bg-[#071719] border-t border-slate-100 dark:border-teal-500/20 gap-2">
           <button
             type="button"
             onClick={onClose}
@@ -86,24 +118,46 @@ export function QuizPreCardModal({ courseId, lecture, onClose }: QuizPreCardModa
             إغلاق
           </button>
 
-          {quiz.id ? (
-            <Link
-              href={`/courses/${courseId}/exam/${quiz.id}`}
-              prefetch={false}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-5 py-2 text-xs font-bold shadow-sm transition active:scale-95"
-            >
-              <Play className="h-3.5 w-3.5" />
-              <span>ابدأ الامتحان الآن</span>
-            </Link>
-          ) : (
-            <button
-              type="button"
-              disabled
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 px-5 py-2 text-xs font-bold cursor-not-allowed"
-            >
-              <span>الاختبار غير متاح حالياً</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {quiz.id && hasSubmitted && onReviewExam && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onReviewExam({ examId: quiz.id, title: quiz.title, bestAttemptId: quiz.bestAttemptId });
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-4 py-2 text-xs font-bold shadow-sm transition active:scale-95"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>عرض النتيجة والتفاصيل</span>
+              </button>
+            )}
+
+            {quiz.id ? (
+              !attemptsExhausted ? (
+                <Link
+                  href={`/courses/${courseId}/exam/${quiz.id}`}
+                  prefetch={false}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold shadow-sm transition active:scale-95 ${
+                    hasSubmitted
+                      ? 'border border-amber-500/40 bg-amber-500 hover:bg-amber-600 text-white'
+                      : 'bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white'
+                  }`}
+                >
+                  {hasSubmitted ? <RotateCcw className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                  <span>{hasSubmitted ? 'إعادة الامتحان الآن' : 'ابدأ الامتحان الآن'}</span>
+                </Link>
+              ) : null
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 px-5 py-2 text-xs font-bold cursor-not-allowed"
+              >
+                <span>الاختبار غير متاح حالياً</span>
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

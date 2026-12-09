@@ -26,13 +26,13 @@ test('Request Caching Verification: Eliminates repeated network calls on navigat
   }
   assert.equal(unCachedRequests, 50, '10 navigations without cache produced 50 network calls');
 
-  // With TanStack Query Cache (Our implementation with staleTime = 5 minutes)
+  // With TanStack Query Cache (Our implementation with staleTime = 5 minutes + window-focus refresh when stale)
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {
         staleTime: 5 * 60 * 1000,
         gcTime: 10 * 60 * 1000,
-        refetchOnWindowFocus: false,
+        refetchOnWindowFocus: true,
       },
     },
   });

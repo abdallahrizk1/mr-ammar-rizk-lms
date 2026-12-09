@@ -29,8 +29,7 @@ export default function CourseSubscribePage({ params }: PageProps) {
   const { data: authCheck, isLoading: isCheckingAuth } = useQuery({
     queryKey: ['subscribe-auth-session'],
     queryFn: () => verifyClientSession(),
-    staleTime: 0,
-    refetchOnWindowFocus: false,
+    staleTime: 2 * 60 * 1000,
   });
 
   useEffect(() => {

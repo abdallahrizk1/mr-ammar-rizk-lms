@@ -60,6 +60,8 @@ export function syncStudentStorageOwner(userId?: string | null): void {
 
 export interface ExamSubmissionRecord {
   examId: string;
+  attemptId?: string;
+  attemptsUsed?: number;
   courseId?: string;
   isHomework: boolean;
   score: number;

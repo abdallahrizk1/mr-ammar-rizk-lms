@@ -7,6 +7,8 @@ export interface StudentExamSessionPayload {
   remainingSeconds: number;
   exam_title: string | null;
   passingScorePercent: number;
+  maxAttempts: number | null;
+  previousAttemptsCount: number;
   questions: ExamQuestion[];
   errorMessage: string;
   unauthenticated?: boolean;
@@ -23,15 +25,23 @@ export async function fetchStudentExamSession(examId: string, supabaseOverride?:
         remainingSeconds: 20 * 60,
         exam_title: null,
         passingScorePercent: 50,
+        maxAttempts: null,
+        previousAttemptsCount: 0,
         questions: [],
         errorMessage: 'يجب تسجيل الدخول أولاً لأداء الامتحان',
         unauthenticated: true,
       };
     }
 
-    const [{ data, error }, examMetaRes] = await Promise.all([
+    const [{ data, error }, examMetaRes, prevCountRes] = await Promise.all([
       supabase.rpc('start_or_resume_exam', { p_exam_id: examId }),
-      supabase.from('exams').select('pass_percentage').eq('id', examId).maybeSingle(),
+      supabase.from('exams').select('pass_percentage, max_attempts').eq('id', examId).maybeSingle(),
+      supabase
+        .from('exam_attempts')
+        .select('id', { count: 'exact', head: true })
+        .eq('exam_id', examId)
+        .eq('student_id', session.user.id)
+        .in('status', ['submitted', 'expired_submitted']),
     ]);
 
     if (error || !data) {
@@ -41,6 +51,8 @@ export async function fetchStudentExamSession(examId: string, supabaseOverride?:
         remainingSeconds: 20 * 60,
         exam_title: null,
         passingScorePercent: 50,
+        maxAttempts: null,
+        previousAttemptsCount: 0,
         questions: [],
         errorMessage: error?.message || 'تعذر بدء الامتحان، يرجى التأكد من فتح المحاضرة',
         unauthenticated: authFailed,
@@ -66,6 +78,8 @@ export async function fetchStudentExamSession(examId: string, supabaseOverride?:
       remainingSeconds: typeof data.remaining_seconds === 'number' ? data.remaining_seconds : 20 * 60,
       exam_title: data.exam_title || null,
       passingScorePercent: typeof examMetaRes.data?.pass_percentage === 'number' ? examMetaRes.data.pass_percentage : 50,
+      maxAttempts: examMetaRes.data?.max_attempts !== null && examMetaRes.data?.max_attempts !== undefined ? Number(examMetaRes.data.max_attempts) : null,
+      previousAttemptsCount: typeof prevCountRes.count === 'number' ? prevCountRes.count : 0,
       questions,
       errorMessage: questions.length === 0 ? 'لم يتم إضافة أسئلة لهذا الامتحان بعد' : '',
     };
@@ -75,6 +89,8 @@ export async function fetchStudentExamSession(examId: string, supabaseOverride?:
       remainingSeconds: 20 * 60,
       exam_title: null,
       passingScorePercent: 50,
+      maxAttempts: null,
+      previousAttemptsCount: 0,
       questions: [],
       errorMessage: 'حدث خطأ في الاتصال بالسيرفر',
     };

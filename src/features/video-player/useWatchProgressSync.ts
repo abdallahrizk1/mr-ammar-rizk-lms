@@ -87,6 +87,7 @@ export function useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, 
   const [isMuted, setIsMuted] = useState<boolean>(() => volume === 0);
   const lastNonZeroVolumeRef = useRef<number>(volume > 0 ? volume : 1);
   const playbackRateRef = useRef<number>(playbackRate); playbackRateRef.current = playbackRate;
+  const onLessonCompleteRef = useRef(onLessonComplete); onLessonCompleteRef.current = onLessonComplete;
 
   const syncToDatabase = useCallback((watchedSec: number, forceMilestone = false) => {
     if (isSolutionVideo) return;
@@ -149,13 +150,13 @@ export function useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, 
   const checkCompletionMilestone = useCallback((timeSec: number, totalDurationSec: number) => {
     if (totalDurationSec > 0 && timeSec >= totalDurationSec * COMPLETION_THRESHOLD_RATIO && !isSolutionVideo) {
       maxSyncedSecRef.current = Math.max(maxSyncedSecRef.current, Math.floor(timeSec));
-      if (!completionSentRef.current && onLessonComplete) {
-        completionSentRef.current = true; ninetyPercentSyncedRef.current = true; onLessonComplete(lessonId, timeSec);
+      if (!completionSentRef.current && onLessonCompleteRef.current) {
+        completionSentRef.current = true; ninetyPercentSyncedRef.current = true; onLessonCompleteRef.current(lessonId, timeSec);
       } else if (!ninetyPercentSyncedRef.current) {
         ninetyPercentSyncedRef.current = true; syncToDatabase(timeSec, true);
       }
     }
-  }, [isSolutionVideo, lessonId, onLessonComplete, syncToDatabase]);
+  }, [isSolutionVideo, lessonId, syncToDatabase]);
 
   useEffect(() => {
     if (!isPlaying) return;

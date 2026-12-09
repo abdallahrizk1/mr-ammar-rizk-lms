@@ -82,9 +82,8 @@ export function ModuleAndLectureManager({
         return { modules: [], lessonsMap: {}, error: 'حدث خطأ أثناء تحميل الأبواب والمحاضرات' };
       }
     },
-    staleTime: 60_000,
-    gcTime: 5 * 60_000,
-    refetchOnWindowFocus: false,
+    staleTime: 2 * 60 * 1000,
+    gcTime: 5 * 60 * 1000,
   });
 
   const modules = treeData?.modules || [];
