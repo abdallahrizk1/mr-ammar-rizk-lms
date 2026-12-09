@@ -91,6 +91,7 @@ export function Footer() {
             <img
               src="/images/logo-ammar.png"
               alt="شعار المنصة"
+              loading="lazy"
               className="h-7 sm:h-8 w-auto object-contain mb-2"
             />
             
@@ -116,7 +117,7 @@ export function Footer() {
                   prefetch={false}
                   className="text-[11px] font-medium text-rose-500 hover:text-rose-600 transition-colors"
                 >
-                  Terms and Condition
+                  الشروط والأحكام
                 </Link>
               </div>
             </div>

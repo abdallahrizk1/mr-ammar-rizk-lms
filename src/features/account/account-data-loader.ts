@@ -7,6 +7,7 @@ import {
   formatGrade,
   formatStudyType,
   optToIndex,
+  summarizeExamAttempts,
 } from './account-mappers';
 
 export async function loadStudentAccountData(
@@ -145,31 +146,13 @@ export async function loadStudentAccountData(
     };
   });
 
-  const quizResults: ExamResultSummary[] = [];
-  const homeworkResults: ExamResultSummary[] = [];
-  let quizzesPassedCount = 0;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (attemptRes.data || []).forEach((row: any) => {
-    const summary: ExamResultSummary = {
-      id: row.id,
-      examName: row.exams?.title || 'امتحان',
-      totalQuestions: row.total_questions || 0,
-      score: Math.round(Number(row.score) || 0),
-      percentage: Math.round(Number(row.score_percentage) || 0),
-      solvedCount: row.solved_questions || 0,
-      correctCount: row.correct_answers_count || 0,
-      startTime: row.started_at ? new Date(row.started_at).toLocaleDateString('ar-EG') : 'اليوم',
-      endTime: row.submitted_at ? new Date(row.submitted_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '',
-      questions: [],
-      studentAnswers: {},
-    };
-    if (row.exams?.exam_type === 'homework') {
-      homeworkResults.push(summary);
-    } else {
-      quizResults.push(summary);
-      if (row.passed === true) quizzesPassedCount += 1;
-    }
-  });
+  const {
+    quizResults,
+    homeworkResults,
+    quizzesPassedCount,
+    hasUnrevealedQuizMistakes,
+    hasUnrevealedHomeworkMistakes,
+  } = summarizeExamAttempts(attemptRes.data || []);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const mistakes: StudentMistakeItem[] = (Array.isArray(mistakeRes.data) ? mistakeRes.data : []).map((m: any) => ({
@@ -220,6 +203,8 @@ export async function loadStudentAccountData(
     homeworkResults,
     watchHistory,
     mistakes,
+    hasUnrevealedQuizMistakes,
+    hasUnrevealedHomeworkMistakes,
   };
 }
 

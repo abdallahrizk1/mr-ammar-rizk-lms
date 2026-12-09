@@ -141,7 +141,7 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
   return (
     <>
       <header ref={navRef} className="sticky top-0 z-40 w-full pt-3 sm:pt-2 px-3 sm:px-6 max-w-7xl mx-auto">
-        <div className="flex h-12 sm:h-14 items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white/95 px-2.5 sm:px-4 shadow-sm backdrop-blur-md dark:border-teal-500/20 dark:bg-[#091D20]/95 transition-colors">
+        <div className="relative flex h-12 sm:h-14 items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white/95 px-2.5 sm:px-4 shadow-sm backdrop-blur-md dark:border-teal-500/20 dark:bg-[#091D20]/95 transition-colors">
           <div className="flex items-center gap-2 shrink-0">
             {userLoggedIn && (
               <button
@@ -153,16 +153,14 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
                 <Menu className="h-4 w-4" />
               </button>
             )}
-            <Link href={logoHref} prefetch={false} onClick={handleLogoClick} className="hidden md:flex items-center shrink-0">
+            <Link
+              href={logoHref}
+              prefetch={false}
+              onClick={handleLogoClick}
+              className="flex items-center shrink-0 max-md:absolute max-md:left-1/2 max-md:-translate-x-1/2"
+            >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/images/logo-ammar.png" alt="شعار المنصة" className="h-7 sm:h-8 w-auto object-contain" />
-            </Link>
-          </div>
-
-          <div className="flex md:hidden items-center justify-center">
-            <Link href={logoHref} prefetch={false} onClick={handleLogoClick} className="flex items-center">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/images/logo-ammar.png" alt="شعار المنصة" className="h-7 w-auto object-contain" />
             </Link>
           </div>
 

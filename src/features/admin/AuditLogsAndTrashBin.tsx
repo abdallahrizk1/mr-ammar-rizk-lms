@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { History, Trash2, RotateCcw, AlertCircle } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { PaginationControls } from '@/components/ui/PaginationControls';
@@ -26,21 +27,22 @@ interface SoftDeletedItem {
 }
 
 export function AuditLogsAndTrashBin() {
+  const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<'audit' | 'trash'>('audit');
-  const [logs, setLogs] = useState<AuditLogItem[]>([]);
-  const [trashItems, setTrashItems] = useState<SoftDeletedItem[]>([]);
   const [logsPage, setLogsPage] = useState(1);
-  const [totalLogs, setTotalLogs] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
   const [actionError, setActionError] = useState('');
 
-  const fetchLogsAndTrash = async (page = logsPage) => {
-    setIsLoading(true);
-    try {
+  const { data, isLoading } = useQuery<{
+    logs: AuditLogItem[];
+    totalLogs: number;
+    trashItems: SoftDeletedItem[];
+  }>({
+    queryKey: ['admin-audit-logs-trash', logsPage],
+    queryFn: async () => {
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase });
-      if (!session?.user) { setIsLoading(false); return; }
-      const from = (page - 1) * LOGS_PAGE_SIZE;
+      if (!session?.user) return { logs: [], totalLogs: 0, trashItems: [] };
+      const from = (logsPage - 1) * LOGS_PAGE_SIZE;
       const to = from + LOGS_PAGE_SIZE - 1;
       const [logsRes, coursesRes, modulesRes, lessonsRes, examsRes, studentsRes] = await Promise.all([
         supabase.from('audit_logs').select('*', { count: 'exact' }).order('created_at', { ascending: false }).range(from, to),
@@ -52,12 +54,7 @@ export function AuditLogsAndTrashBin() {
       ]);
 
       if (logsRes.error) await handleProtectedRpcAuthFailure(logsRes.error, supabase);
-      if (logsRes.data) {
-        setLogs(logsRes.data);
-        setTotalLogs(logsRes.count ?? logsRes.data.length);
-      }
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const trash: SoftDeletedItem[] = [
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         ...(coursesRes.data || []).map((c: any) => ({ id: c.id, type: 'course' as const, title: c.title, deleted_at: c.deleted_at })),
@@ -70,14 +67,21 @@ export function AuditLogsAndTrashBin() {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         ...(studentsRes.data || []).map((s: any) => ({ id: s.id, type: 'student' as const, title: s.full_name, deleted_at: s.deleted_at })),
       ];
-      setTrashItems(trash);
-    } catch {}
-    setIsLoading(false);
-  };
 
-  useEffect(() => {
-    fetchLogsAndTrash(logsPage);
-  }, [logsPage]);
+      return {
+        logs: logsRes.data || [],
+        totalLogs: logsRes.count ?? (logsRes.data?.length || 0),
+        trashItems: trash,
+      };
+    },
+    staleTime: 60 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  const logs = data?.logs || [];
+  const totalLogs = data?.totalLogs || 0;
+  const trashItems = data?.trashItems || [];
 
   const handleRestore = async (item: SoftDeletedItem) => {
     setActionError('');
@@ -102,7 +106,7 @@ export function AuditLogsAndTrashBin() {
       if (item.type === 'exam') {
         await supabase.from('lesson_items').update({ deleted_at: null }).eq('exam_id', item.id).not('deleted_at', 'is', null);
       }
-      setTrashItems((prev) => prev.filter((i) => i.id !== item.id));
+      await queryClient.invalidateQueries({ queryKey: ['admin-audit-logs-trash'] });
     } catch {
       setActionError('حدث خطأ أثناء استرجاع العنصر');
     }
@@ -114,7 +118,7 @@ export function AuditLogsAndTrashBin() {
         <div>
           <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
             <History className="h-5 w-5 text-bio-teal dark:text-emerald-400" />
-            <span>سجل المراقبة وسلة المحذوفات (Trash Bin)</span>
+            <span>سجل المراقبة وسلة المحذوفات</span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">
             تتبع عمليات المساعدين مع إمكانية استرجاع أي عنصر محذوف بالخطأ
@@ -201,7 +205,9 @@ export function AuditLogsAndTrashBin() {
                   <div className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-2">
                     <Trash2 className="h-4 w-4 text-rose-500" />
                     <span>{item.title}</span>
-                    <span className="text-[10px] text-rose-600 px-1.5 py-0.5 rounded bg-rose-500/10 font-mono">{item.type}</span>
+                    <span className="text-[10px] text-rose-600 px-1.5 py-0.5 rounded bg-rose-500/10 font-bold">
+                      {item.type === 'course' ? 'كورس' : item.type === 'module' ? 'باب' : item.type === 'lesson' ? 'محاضرة' : item.type === 'exam' ? 'امتحان' : 'طالب'}
+                    </span>
                   </div>
                   <span className="text-[10px] text-slate-400 mt-1 block">
                     تاريخ الحذف: {new Date(item.deleted_at).toLocaleString('ar-EG')}

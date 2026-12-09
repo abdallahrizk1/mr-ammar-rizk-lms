@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { FolderPlus, Link as LinkIcon } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import type { AdminCourse, AdminModule, AdminLesson } from './admin-types';
@@ -19,11 +20,10 @@ export function ModuleAndLectureManager({
   onSelectLesson,
   selectedLessonId,
 }: ModuleAndLectureManagerProps) {
-  const [modules, setModules] = useState<AdminModule[]>([]);
-  const [lessonsMap, setLessonsMap] = useState<Record<string, AdminLesson[]>>({});
+  const queryClient = useQueryClient();
   const [availableModules, setAvailableModules] = useState<AdminModule[]>([]);
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({});
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const [isNewModuleModalOpen, setIsNewModuleModalOpen] = useState(false);
   const [newModuleTitle, setNewModuleTitle] = useState('');
@@ -37,51 +37,60 @@ export function ModuleAndLectureManager({
 
   const getAuthedClient = async () => {
     const supabase = createClient();
-    const { session } = await verifyClientSession({ supabase });
+    const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
     return session?.user ? supabase : null;
   };
 
-  const fetchCourseModulesAndLessons = async () => {
-    setErrorMsg(null);
-    try {
-      const supabase = await getAuthedClient();
-      if (!supabase) return;
-      const { data: mapData, error: mapErr } = await supabase
-        .from('course_modules_map')
-        .select('sort_order, modules(id, title, created_at, deleted_at)')
-        .eq('course_id', course.id)
-        .order('sort_order', { ascending: true });
+  const { data: treeData, isLoading } = useQuery<{
+    modules: AdminModule[];
+    lessonsMap: Record<string, AdminLesson[]>;
+    error: string | null;
+  }>({
+    queryKey: ['admin-course-modules-lessons', course.id],
+    queryFn: async () => {
+      try {
+        const supabase = await getAuthedClient();
+        if (!supabase) return { modules: [], lessonsMap: {}, error: null };
+        const { data: mapData, error: mapErr } = await supabase
+          .from('course_modules_map')
+          .select('sort_order, modules(id, title, created_at, deleted_at, lessons(*))')
+          .eq('course_id', course.id)
+          .order('sort_order', { ascending: true });
 
-      if (mapErr) { await handleProtectedRpcAuthFailure(mapErr, supabase); setErrorMsg(mapErr.message); return; }
-      if (!mapData) return;
+        if (mapErr) {
+          await handleProtectedRpcAuthFailure(mapErr, supabase);
+          return { modules: [], lessonsMap: {}, error: mapErr.message };
+        }
+        if (!mapData) return { modules: [], lessonsMap: {}, error: null };
 
-      const mods: AdminModule[] = mapData
+        const mods: AdminModule[] = [];
+        const mapped: Record<string, AdminLesson[]> = {};
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .filter((m: any) => m.modules?.id && !m.modules?.deleted_at)
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        .map((m: any, idx: number) => ({ id: m.modules.id, title: m.modules.title, sort_order: m.sort_order ?? idx + 1 }));
+        mapData.forEach((m: any, idx: number) => {
+          if (!m.modules?.id || m.modules?.deleted_at) return;
+          const modId = m.modules.id;
+          mods.push({ id: modId, title: m.modules.title, sort_order: m.sort_order ?? idx + 1 });
+          const rawLessons: AdminLesson[] = Array.isArray(m.modules.lessons) ? m.modules.lessons : [];
+          mapped[modId] = rawLessons
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            .filter((l: any) => !l.deleted_at)
+            .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+        });
 
-      setModules(mods);
-      const expanded: Record<string, boolean> = {};
-      mods.forEach((m) => (expanded[m.id] = true));
-      setExpandedModules(expanded);
+        return { modules: mods, lessonsMap: mapped, error: null };
+      } catch {
+        return { modules: [], lessonsMap: {}, error: 'حدث خطأ أثناء تحميل الأبواب والمحاضرات' };
+      }
+    },
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
 
-      const modIds = mods.map((m) => m.id);
-      if (modIds.length === 0) { setLessonsMap({}); return; }
-
-      const { data: lessonsData } = await supabase.from('lessons').select('*').in('module_id', modIds).is('deleted_at', null).order('sort_order', { ascending: true });
-      const mapped: Record<string, AdminLesson[]> = {};
-      (lessonsData || []).forEach((l: AdminLesson) => {
-        if (!mapped[l.module_id]) mapped[l.module_id] = [];
-        mapped[l.module_id].push(l);
-      });
-      setLessonsMap(mapped);
-    } catch {}
-  };
-
-  useEffect(() => {
-    fetchCourseModulesAndLessons();
-  }, [course.id]);
+  const modules = treeData?.modules || [];
+  const lessonsMap = treeData?.lessonsMap || {};
+  const errorMsg = actionError ?? treeData?.error ?? null;
+  const refreshTree = () => queryClient.invalidateQueries({ queryKey: ['admin-course-modules-lessons', course.id] });
 
   const handleCreateModule = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,12 +99,12 @@ export function ModuleAndLectureManager({
       const supabase = await getAuthedClient();
       if (!supabase) return;
       const { data: mod, error } = await supabase.from('modules').insert({ title: newModuleTitle.trim() }).select().single();
-      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setErrorMsg(error.message); return; }
+      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setActionError(error.message); return; }
       if (mod) {
         await supabase.from('course_modules_map').insert({ course_id: course.id, module_id: mod.id, sort_order: modules.length + 1 });
         setNewModuleTitle('');
         setIsNewModuleModalOpen(false);
-        fetchCourseModulesAndLessons();
+        await refreshTree();
       }
     } catch {}
   };
@@ -112,11 +121,11 @@ export function ModuleAndLectureManager({
         .insert({ module_id: activeModuleIdForLesson, title: newLessonTitle.trim(), required_pass_percentage: Number(passPercent) || 50, sort_order: currentLessons.length + 1 })
         .select()
         .single();
-      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setErrorMsg(error.message); return; }
+      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setActionError(error.message); return; }
       if (lesson) {
         setNewLessonTitle('');
         setIsNewLessonModalOpen(false);
-        fetchCourseModulesAndLessons();
+        await refreshTree();
         onSelectLesson(lesson);
       }
     } catch {}
@@ -129,7 +138,7 @@ export function ModuleAndLectureManager({
       if (!supabase) return;
       await supabase.from('course_modules_map').insert({ course_id: course.id, module_id: selectedModuleToLink, sort_order: modules.length + 1 });
       setIsLinkModuleModalOpen(false);
-      fetchCourseModulesAndLessons();
+      await refreshTree();
     } catch {}
   };
 
@@ -139,7 +148,7 @@ export function ModuleAndLectureManager({
       if (!supabase) return;
       if (course.is_bundle) await supabase.from('course_modules_map').delete().eq('course_id', course.id).eq('module_id', moduleId);
       else await supabase.from('modules').update({ deleted_at: new Date().toISOString() }).eq('id', moduleId);
-      fetchCourseModulesAndLessons();
+      await refreshTree();
     } catch {}
   };
 
@@ -148,7 +157,7 @@ export function ModuleAndLectureManager({
       const supabase = await getAuthedClient();
       if (!supabase) return;
       await supabase.from('lessons').update({ deleted_at: new Date().toISOString() }).eq('id', lessonId);
-      fetchCourseModulesAndLessons();
+      await refreshTree();
     } catch {}
   };
 
@@ -157,8 +166,8 @@ export function ModuleAndLectureManager({
       {errorMsg && <div className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">{errorMsg}</div>}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-teal-500/20 pb-3">
         <div>
-          <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <span>الأبواب والمحاضرات للكورس:</span>
+          <h3 className="text-base font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
+            <span>الأبواب والمحاضرات للكورس:</span>{' '}
             <span className="text-bio-teal dark:text-emerald-400 font-black">{course.title}</span>
           </h3>
           <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">نسبة النجاح الافتراضية لفتح المحاضرة التالية: 50%</p>
@@ -187,7 +196,9 @@ export function ModuleAndLectureManager({
         </div>
       </div>
 
-      {modules.length === 0 ? (
+      {isLoading ? (
+        <div className="rounded-xl border border-slate-200 dark:border-teal-500/20 p-6 text-center text-xs font-bold text-slate-500">جارٍ تحميل الأبواب والمحاضرات...</div>
+      ) : modules.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-xs text-slate-500 dark:border-teal-500/20">لم يتم إضافة أي أبواب لهذا الكورس حتى الآن. أضف باباً أو أسبوعاً جديداً للبدء.</div>
       ) : (
         <div className="space-y-3">

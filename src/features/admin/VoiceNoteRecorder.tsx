@@ -131,7 +131,7 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
       <div className="flex items-center justify-between">
         <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
           <Mic className="h-4 w-4 text-rose-500" />
-          <span>تسجيل ريكورد صوتي للرد على الطالب (audio/mp4)</span>
+          <span>تسجيل رسالة صوتية للرد على الطالب</span>
         </span>
         {isRecording && (
           <span className="text-[11px] font-bold text-rose-600 animate-pulse flex items-center gap-1">

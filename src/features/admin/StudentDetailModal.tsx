@@ -19,7 +19,7 @@ export function StudentDetailModal({ student, onClose, onRefresh }: StudentDetai
   const [isResetting, setIsResetting] = useState(false);
   const [resetSuccess, setResetSuccess] = useState(false);
   const [resetError, setResetError] = useState('');
-  const [lessons, setLessons] = useState<{ id: string; title: string }[]>([]);
+  const [lessons, setLessons] = useState<{ id: string; label: string }[]>([]);
   const [selectedLessonToUnlock, setSelectedLessonToUnlock] = useState('');
   const [isUnlocking, setIsUnlocking] = useState(false);
   const [unlockSuccess, setUnlockSuccess] = useState(false);
@@ -35,12 +35,36 @@ export function StudentDetailModal({ student, onClose, onRefresh }: StudentDetai
         const sb = createClient();
         const { session } = await verifyClientSession({ supabase: sb });
         if (!session?.user) return;
-        const { data, error } = await sb.from('lessons').select('id, title').is('deleted_at', null).limit(50);
+        const { data, error } = await sb
+          .from('lessons')
+          .select('id, title, sort_order, modules:module_id(title, deleted_at, course_modules_map(courses:course_id(title, deleted_at)))')
+          .is('deleted_at', null)
+          .order('sort_order', { ascending: true })
+          .limit(200);
         if (error) {
           await handleProtectedRpcAuthFailure(error, sb);
           return;
         }
-        if (data) setLessons(data);
+        if (data) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const formatted = data
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            .filter((l: any) => !l.modules?.deleted_at)
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            .map((l: any) => {
+              const modTitle = l.modules?.title || '';
+              // eslint-disable-next-line @typescript-eslint/no-explicit-any
+              const activeCourse = (l.modules?.course_modules_map || []).find((m: any) => m.courses && !m.courses.deleted_at)?.courses;
+              const courseTitle = activeCourse?.title || '';
+              const label = courseTitle
+                ? `${courseTitle} — ${modTitle} — ${l.title}`
+                : modTitle
+                  ? `${modTitle} — ${l.title}`
+                  : l.title;
+              return { id: l.id, label };
+            });
+          setLessons(formatted);
+        }
       } catch {}
     };
     fetchLessons();
@@ -201,11 +225,11 @@ export function StudentDetailModal({ student, onClose, onRefresh }: StudentDetai
           </form>
 
           <div className="p-3 rounded-xl border space-y-2">
-            <div className="font-bold flex items-center gap-1.5"><Unlock className="h-4 w-4 text-amber-500" /><span>فتح استثنائي لمحاضرة معينة (Manual Unlock)</span></div>
+            <div className="font-bold flex items-center gap-1.5"><Unlock className="h-4 w-4 text-amber-500" /><span>فتح استثنائي لمحاضرة معينة</span></div>
             <div className="flex gap-2">
               <select value={selectedLessonToUnlock} onChange={(e) => setSelectedLessonToUnlock(e.target.value)} className="flex-1 p-2 rounded-xl border dark:bg-[#071719] text-xs">
                 <option value="">اختر المحاضرة لفتحها للطالب...</option>
-                {lessons.map((l) => (<option key={l.id} value={l.id}>{l.title}</option>))}
+                {lessons.map((l) => (<option key={l.id} value={l.id}>{l.label}</option>))}
               </select>
               <button type="button" onClick={handleManualUnlock} disabled={isUnlocking || !selectedLessonToUnlock} className="px-3 py-2 bg-amber-600 text-white rounded-xl font-bold disabled:opacity-50">{isUnlocking ? 'جارٍ...' : 'فتح الآن'}</button>
             </div>

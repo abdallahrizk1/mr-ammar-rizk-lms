@@ -75,7 +75,7 @@ export function LectureItem({ courseId, lecture, onPlayVideo, onOpenPdf, onOpenQ
           {!lecture.isUnlocked ? (
             <div className="flex items-center gap-1.5 rounded-xl bg-amber-500/10 px-2.5 py-1 text-xs font-bold text-amber-600 dark:text-amber-400 border border-amber-500/20">
               <Lock className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">{lockedLabel || 'مقفولة (تتطلب 50%)'}</span>
+              <span className="hidden sm:inline">{lockedLabel || 'مقفولة (تتطلب اجتياز الكويز والواجب ≥ 50%)'}</span>
               <span className="sm:hidden">مقفولة</span>
             </div>
           ) : (

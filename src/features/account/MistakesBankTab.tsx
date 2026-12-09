@@ -6,25 +6,24 @@ import { StudentMistakeItem } from '@/lib/data/exam-types';
 import { removeMistakesByIds } from '@/lib/utils/student-storage';
 import { PaginationControls } from '@/components/ui/PaginationControls';
 import { ImageLightboxModal } from '@/components/ui/ImageLightboxModal';
+import { formatMistakeChoice } from './account-mappers';
 import { MistakeQuizModal } from './MistakeQuizModal';
 
 interface MistakesBankTabProps {
   mistakes: StudentMistakeItem[];
   onMistakesUpdated?: (updated: StudentMistakeItem[]) => void;
+  hasUnrevealedQuizMistakes?: boolean;
+  hasUnrevealedHomeworkMistakes?: boolean;
 }
 
-const CHOICE_LETTERS = ['( أ )', '( ب )', '( ج )', '( د )'];
 const PAGE_SIZE = 10;
 
-const formatChoice = (idx?: number | null, choices?: string[]) => {
-  if (idx === undefined || idx === null || idx < 0 || idx >= 4) return '—';
-  const letter = CHOICE_LETTERS[idx];
-  const raw = choices?.[idx] || '';
-  const cleaned = raw.replace(/^(\s*(\(\s*[أ-يa-dA-D]\s*\)|[أ-يa-dA-D][\.\-\:\)]|\([A-D]\))\s*)+/gi, '').trim();
-  return cleaned.length > 0 ? `${letter} ${cleaned}` : letter;
-};
-
-export function MistakesBankTab({ mistakes, onMistakesUpdated }: MistakesBankTabProps) {
+export function MistakesBankTab({
+  mistakes,
+  onMistakesUpdated,
+  hasUnrevealedQuizMistakes = false,
+  hasUnrevealedHomeworkMistakes = false,
+}: MistakesBankTabProps) {
   const [subTab, setSubTab] = useState<'quiz' | 'homework'>('quiz');
   const [viewMode, setViewMode] = useState<'summary' | 'browse'>('summary');
   const [desiredCount, setDesiredCount] = useState<number>(5);
@@ -66,7 +65,7 @@ export function MistakesBankTab({ mistakes, onMistakesUpdated }: MistakesBankTab
           <div>
             <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-emerald-300 flex items-center gap-2">
               <AlertCircle className="h-4 w-4 text-rose-500" />
-              <span>بنك أخطاء الطالب الذكي (غلطاتي)</span>
+              <span>غلطاتي — مراجعة وتصحيح الأخطاء</span>
             </h2>
             <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">
               امتحن في أخطائك بالعدد الذي تختاره لحذفها، أو تصفح الإجابات الصحيحة والتفسير
@@ -91,9 +90,21 @@ export function MistakesBankTab({ mistakes, onMistakesUpdated }: MistakesBankTab
         )}
 
         {filtered.length === 0 ? (
-          <div className="py-12 text-center text-xs font-bold text-slate-400">
-            رائع جداً! لا توجد أخطاء مسجلة في هذا القسم 🎉
-          </div>
+          (subTab === 'quiz' ? hasUnrevealedQuizMistakes : hasUnrevealedHomeworkMistakes) ? (
+            <div className="mt-4 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-5 text-center space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-black text-amber-700 dark:text-amber-300">
+                <Lock className="h-4 w-4 shrink-0" />
+                <span>لديك أخطاء محفوظة من محاولات لم تجتزها بعد</span>
+              </div>
+              <p className="text-xs text-amber-800/80 dark:text-amber-200/80 leading-relaxed">
+                للحفاظ على فائدة المراجعة، ستظهر أخطاؤك هنا وتُفتح للتدرب عليها فور اجتياز الامتحان بنسبة 50% على الأقل.
+              </p>
+            </div>
+          ) : (
+            <div className="py-12 text-center text-xs font-bold text-slate-400">
+              رائع جداً! لا توجد أخطاء مسجلة في هذا القسم 🎉
+            </div>
+          )
         ) : viewMode === 'summary' ? (
           <div className="mt-4 rounded-2xl border border-slate-200/80 dark:border-teal-500/20 bg-slate-50 dark:bg-[#071719] p-4 sm:p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200/70 dark:border-teal-500/15 pb-4">
@@ -202,12 +213,12 @@ export function MistakesBankTab({ mistakes, onMistakesUpdated }: MistakesBankTab
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
                   <div className="rounded-xl border border-rose-300 bg-rose-50 dark:border-rose-900/60 dark:bg-rose-950/30 p-2.5 text-rose-900 dark:text-rose-200">
                     <span className="text-[10px] font-bold text-rose-600 dark:text-rose-400 block mb-0.5">❌ إجابتك الخاطئة السابقة:</span>
-                    <span className="font-bold">{formatChoice(item.studentChoiceIndex, item.choices)}</span>
+                    <span className="font-bold">{formatMistakeChoice(item.studentChoiceIndex, item.choices)}</span>
                   </div>
                   <div className="rounded-xl border border-emerald-300 bg-emerald-50 dark:border-emerald-900/60 dark:bg-emerald-950/30 p-2.5 text-emerald-900 dark:text-emerald-200">
                     <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 block mb-0.5">✅ الإجابة الصحيحة المعتمدة:</span>
                     {item.canRevealCorrect && item.correctChoiceIndex !== null && item.correctChoiceIndex !== undefined ? (
-                      <span className="font-bold">{formatChoice(item.correctChoiceIndex, item.choices)}</span>
+                      <span className="font-bold">{formatMistakeChoice(item.correctChoiceIndex, item.choices)}</span>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 dark:text-slate-400"><Lock className="h-3 w-3" /><span>تظهر بعد اجتياز الامتحان</span></span>
                     )}

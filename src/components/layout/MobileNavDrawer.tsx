@@ -65,11 +65,15 @@ export function MobileNavDrawer({ isOpen, onClose, studentName }: MobileNavDrawe
           {/* Header with Logo and Close Button */}
           <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-teal-500/20">
             <div className="flex items-center gap-2">
-              <img
-                src="/images/logo-ammar.png"
-                alt="شعار المنصة"
-                className="h-7 w-auto object-contain"
-              />
+              {isOpen && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src="/images/logo-ammar.png"
+                  alt="شعار المنصة"
+                  loading="lazy"
+                  className="h-7 w-auto object-contain"
+                />
+              )}
               <span className="text-xs font-bold text-bio-teal dark:text-emerald-400">
                 منصة مستر عمار رزق
               </span>

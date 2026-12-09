@@ -101,10 +101,24 @@ export async function createAssistantAccountAction(data: {
     }
 
     const cleanPermissions = sanitizePermissions(data.permissions);
-    const virtualEmail = `${cleanPhone}@staff.platform.local`;
+
+    const { data: existingProfile } = await adminClient
+      .from('profiles')
+      .select('id')
+      .eq('phone', cleanPhone)
+      .is('deleted_at', null)
+      .maybeSingle();
+
+    if (existingProfile) {
+      return { success: false, error: 'رقم الهاتف مسجل مسبقاً في المنصة' };
+    }
+
+    const tempBootstrapEmail = `${cleanPhone}@student.platform.local`;
+    const staffEmail = `${cleanPhone}@staff.platform.local`;
+    const placeholderParentPhone = cleanPhone === '01500000000' ? '01500000001' : '01500000000';
 
     const { data: newUser, error } = await adminClient.auth.admin.createUser({
-      email: virtualEmail,
+      email: tempBootstrapEmail,
       password: data.password,
       email_confirm: true,
       app_metadata: {
@@ -115,7 +129,7 @@ export async function createAssistantAccountAction(data: {
       user_metadata: {
         full_name: trimmedName,
         phone: cleanPhone,
-        parent_phone: '01500000000',
+        parent_phone: placeholderParentPhone,
       },
     });
 
@@ -123,14 +137,51 @@ export async function createAssistantAccountAction(data: {
       return { success: false, error: error?.message || 'فشل إنشاء حساب المساعد' };
     }
 
+    const userId = newUser.user.id;
+    const rollbackNewUser = async () => {
+      try {
+        await adminClient.auth.admin.deleteUser(userId);
+      } catch {}
+    };
+
+    const { error: authPromoteErr } = await adminClient.auth.admin.updateUserById(userId, {
+      email: staffEmail,
+      email_confirm: true,
+      app_metadata: {
+        role: 'assistant',
+        phone: cleanPhone,
+        permissions: cleanPermissions,
+      },
+    });
+
+    if (authPromoteErr) {
+      await rollbackNewUser();
+      return { success: false, error: authPromoteErr.message || 'فشل ترقية بيانات دخول المساعد' };
+    }
+
+    const { error: profilePromoteErr } = await adminClient
+      .from('profiles')
+      .update({
+        role: 'assistant',
+        permissions: cleanPermissions,
+        is_verified_by_admin: true,
+        review_status: 'verified',
+      })
+      .eq('id', userId);
+
+    if (profilePromoteErr) {
+      await rollbackNewUser();
+      return { success: false, error: profilePromoteErr.message || 'فشل تفعيل صلاحيات المساعد' };
+    }
+
     await adminClient.from('audit_logs').insert({
       actor_id: callerUser.id,
       action_type: 'ASSISTANT_ACCOUNT_CREATED',
-      target_id: newUser.user.id,
+      target_id: userId,
       details: { full_name: trimmedName, phone: cleanPhone, permissions: cleanPermissions },
     });
 
-    return { success: true, userId: newUser.user.id };
+    return { success: true, userId };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'فشل إنشاء حساب المساعد';
     return { success: false, error: msg };

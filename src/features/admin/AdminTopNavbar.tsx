@@ -84,7 +84,7 @@ export function AdminTopNavbar({ user, onlineCount, onToggleMobileMenu }: AdminT
             prefetch={false}
             href="/dashboard"
             target="_blank"
-            className="hidden lg:flex items-center gap-1 text-[11px] font-bold text-slate-600 hover:text-bio-teal dark:text-slate-300 dark:hover:text-emerald-400 transition"
+            className="hidden md:flex items-center gap-1 text-[11px] font-bold text-slate-600 hover:text-bio-teal dark:text-slate-300 dark:hover:text-emerald-400 transition"
           >
             <span>شاشة الطالب</span>
             <ExternalLink className="h-3 w-3" />

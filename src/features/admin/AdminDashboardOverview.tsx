@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import Link from 'next/link';
 import {
   Users,
@@ -25,13 +25,12 @@ interface DashboardStats {
 
 export function AdminDashboardOverview() {
   const router = useRouter();
-  const [onlineCount, setOnlineCount] = useState(1);
 
   const { data: stats = { totalStudents: 0, pendingReceipts: 0, unansweredForum: 0, totalCourses: 0 }, isLoading, refetch } = useQuery<DashboardStats>({
     queryKey: ['admin-dashboard-stats'],
     queryFn: async () => {
       const supabase = createClient();
-      const { session } = await verifyClientSession({ supabase });
+      const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
       if (!session?.user) {
         router.replace('/admin/login');
         return { totalStudents: 0, pendingReceipts: 0, unansweredForum: 0, totalCourses: 0 };
@@ -58,33 +57,17 @@ export function AdminDashboardOverview() {
     },
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const cached = (window as unknown as { __lmsOnlineCount?: number }).__lmsOnlineCount;
-    if (typeof cached === 'number' && cached > 0) setOnlineCount(cached);
-    const onSync = (e: Event) => {
-      const next = (e as CustomEvent<number>).detail;
-      if (typeof next === 'number' && next > 0) setOnlineCount(next);
-    };
-    window.addEventListener('lms:presence-count', onSync);
-    return () => window.removeEventListener('lms:presence-count', onSync);
-  }, []);
 
   return (
     <div className="space-y-6" dir="rtl">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
-              مرحباً بك في لوحة تحكم المنصة 🧬
-            </h1>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-400 text-xs font-bold">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping" />
-              <span>متصلون الآن: {onlineCount}</span>
-            </span>
-          </div>
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
+            مرحباً بك في لوحة تحكم المنصة 🧬
+          </h1>
           <p className="mt-0.5 text-xs sm:text-sm text-slate-500 dark:text-teal-200/70">
             نظرة عامة على نشاط المنصة، الطلاب، المدفوعات والأسئلة
           </p>

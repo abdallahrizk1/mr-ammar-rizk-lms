@@ -166,7 +166,7 @@ export function VodafoneInstapayMethod({ courseId, coursePrice, onSuccess }: Vod
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-bio-teal/15">
           <div>
-            <span className="text-[10px] text-slate-400 block">عنوان الدفع إنستا باي (InstaPay IPA)</span>
+            <span className="text-[10px] text-slate-400 block">عنوان الدفع عبر إنستا باي</span>
             <span className="font-mono text-xs sm:text-sm font-black text-slate-900 dark:text-emerald-400" dir="ltr">{instaHandle}</span>
           </div>
           <button type="button" onClick={() => copyToClipboard(instaHandle, 'insta')} className="inline-flex items-center gap-1 rounded-xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 transition self-start sm:self-auto">

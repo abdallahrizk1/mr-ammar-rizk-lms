@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { Plus, Layers, BookOpen, RefreshCw } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import type { AdminCourse } from './admin-types';
@@ -14,8 +15,7 @@ interface CourseBuilderProps {
 }
 
 export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilderProps) {
-  const [courses, setCourses] = useState<AdminCourse[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const queryClient = useQueryClient();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState<AdminCourse | null>(null);
 
@@ -30,35 +30,42 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
   const [isPublished, setIsPublished] = useState(true);
   const [bannerImageUrl, setBannerImageUrl] = useState('/images/teacher-circle.png');
   const [isSaving, setIsSaving] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const fetchCourses = async () => {
-    setIsLoading(true);
-    setErrorMsg(null);
-    try {
-      const supabase = createClient();
-      const { session } = await verifyClientSession({ supabase });
-      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsLoading(false); return; }
-      const { data, error } = await supabase
-        .from('courses')
-        .select('*')
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false });
-
-      if (error) {
-        await handleProtectedRpcAuthFailure(error, supabase);
-        setErrorMsg(error.message || 'تعذر تحميل الكورسات');
-      } else if (data) {
-        setCourses(data);
-        if (data.length > 0 && !selectedCourseId) onSelectCourse(data[0]);
+  const { data: queryResult, isLoading, refetch } = useQuery<{ courses: AdminCourse[]; error: string | null }>({
+    queryKey: ['admin-courses-list'],
+    queryFn: async () => {
+      try {
+        const supabase = createClient();
+        const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
+        if (!session?.user) return { courses: [], error: 'انتهت الجلسة، يرجى إعادة تسجيل الدخول' };
+        const { data, error } = await supabase
+          .from('courses')
+          .select('*')
+          .is('deleted_at', null)
+          .order('created_at', { ascending: false });
+        if (error) {
+          await handleProtectedRpcAuthFailure(error, supabase);
+          return { courses: [], error: error.message || 'تعذر تحميل الكورسات' };
+        }
+        return { courses: data || [], error: null };
+      } catch {
+        return { courses: [], error: 'حدث خطأ في الاتصال بالسيرفر' };
       }
-    } catch { setErrorMsg('حدث خطأ في الاتصال بالسيرفر'); }
-    setIsLoading(false);
-  };
+    },
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const courses = queryResult?.courses || [];
+  const errorMsg = actionError ?? queryResult?.error ?? null;
 
   useEffect(() => {
-    fetchCourses();
-  }, []);
+    if (courses.length > 0 && !selectedCourseId) {
+      onSelectCourse(courses[0]);
+    }
+  }, [courses, selectedCourseId, onSelectCourse]);
 
   const openCreateModal = () => {
     setEditingCourse(null);
@@ -95,11 +102,11 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
     if (!title.trim()) return;
 
     setIsSaving(true);
-    setErrorMsg(null);
+    setActionError(null);
     try {
       const supabase = createClient();
-      const { session } = await verifyClientSession({ supabase });
-      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsSaving(false); return; }
+      const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
+      if (!session?.user) { setActionError('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsSaving(false); return; }
       const parsedPrice = Number(price) || 0;
       const payload = {
         title: title.trim(),
@@ -121,26 +128,26 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
 
       if (error) {
         await handleProtectedRpcAuthFailure(error, supabase);
-        setErrorMsg(error.message || 'تعذر حفظ الكورس');
+        setActionError(error.message || 'تعذر حفظ الكورس');
       } else if (data) {
-        setCourses((prev) => (editingCourse ? prev.map((c) => (c.id === data.id ? data : c)) : [data, ...prev]));
+        await queryClient.invalidateQueries({ queryKey: ['admin-courses-list'] });
         onSelectCourse(data);
         setIsModalOpen(false);
       }
-    } catch { setErrorMsg('حدث خطأ أثناء حفظ الكورس'); }
+    } catch { setActionError('حدث خطأ أثناء حفظ الكورس'); }
     setIsSaving(false);
   };
 
   const handleDeleteCourse = async (courseId: string) => {
-    setErrorMsg(null);
+    setActionError(null);
     try {
       const supabase = createClient();
-      const { session } = await verifyClientSession({ supabase });
-      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
+      const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
+      if (!session?.user) { setActionError('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
       const { error } = await supabase.from('courses').update({ deleted_at: new Date().toISOString() }).eq('id', courseId);
-      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setErrorMsg(error.message || 'تعذر حذف الكورس'); return; }
-      setCourses((prev) => prev.filter((c) => c.id !== courseId));
-    } catch { setErrorMsg('حدث خطأ أثناء حذف الكورس'); }
+      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setActionError(error.message || 'تعذر حذف الكورس'); return; }
+      await queryClient.invalidateQueries({ queryKey: ['admin-courses-list'] });
+    } catch { setActionError('حدث خطأ أثناء حذف الكورس'); }
   };
 
   return (
@@ -152,7 +159,7 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
           <span>قائمة الكورسات التعليمية</span>
         </h2>
         <div className="flex items-center gap-2">
-          <button type="button" onClick={fetchCourses} className="p-2 rounded-xl border border-slate-200 dark:border-teal-500/20 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#071719]" title="تحديث">
+          <button type="button" onClick={() => refetch()} className="p-2 rounded-xl border border-slate-200 dark:border-teal-500/20 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#071719]" title="تحديث">
             <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
           </button>
           <button type="button" onClick={openCreateModal} className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs sm:text-sm font-bold shadow-sm hover:bg-bio-deep dark:hover:bg-emerald-500 transition active:scale-95">
@@ -171,7 +178,7 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
           <p className="text-xs text-slate-500 mt-1">ابدأ بإضافة أول كورس للعلوم أو العلوم المتكاملة عبر الزر أعلاه</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 min-[540px]:grid-cols-2 lg:grid-cols-3 gap-3">
           {courses.map((c) => (
             <CourseCard key={c.id} course={c} isSelected={selectedCourseId === c.id} onSelect={() => onSelectCourse(c)} onEdit={() => openEditModal(c)} onDelete={() => handleDeleteCourse(c.id)} />
           ))}

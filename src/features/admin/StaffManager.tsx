@@ -134,7 +134,7 @@ export function StaffManager() {
         <div>
           <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-bio-teal dark:text-emerald-400" />
-            <span>إدارة حسابات المساعدين والصلاحيات (super_admin)</span>
+            <span>إدارة حسابات المساعدين والصلاحيات</span>
           </h2>
           <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">
             خاص بالأستاذ عمار رزق: إضافة المساعدين وتحديد الصلاحيات الدقيقة لكل مساعد

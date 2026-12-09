@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import {
   X, Download, FileText, ChevronRight, ChevronLeft, ExternalLink, Maximize2, Minimize2, CheckCircle2,
 } from 'lucide-react';
-import { openPdfExternally, downloadPdfFile, resolveAuthorizedPdfUrl } from '@/lib/utils/pdf-actions';
+import { openPdfExternally, downloadPdfFile, resolveAuthorizedPdfUrl, isDirectMediaUrl } from '@/lib/utils/pdf-actions';
 
 interface PdfViewerModalProps {
   title: string;
@@ -20,14 +20,15 @@ export function PdfViewerModal({ title, pagesCount, fileUrl, onClose, onNotify }
   const [localBanner, setLocalBanner] = useState<string | null>(null);
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
 
-  const hasDirectInput = Boolean(
-    fileUrl && (/^https?:\/\//i.test(fileUrl) || (fileUrl.startsWith('/') && fileUrl !== '/#' && !fileUrl.startsWith('//')))
-  );
-  const activeDirectUrl = hasDirectInput ? fileUrl! : resolvedUrl;
+  const hasDirectInput = Boolean(fileUrl && !fileUrl.startsWith('//') && isDirectMediaUrl(fileUrl));
+  const activeDirectUrl = hasDirectInput ? fileUrl!.trim() : resolvedUrl;
 
   useEffect(() => {
     let cancelled = false;
-    if (!fileUrl || fileUrl === '#' || hasDirectInput) { setResolvedUrl(null); return; }
+    if (!fileUrl || fileUrl.trim().startsWith('#') || fileUrl.trim().startsWith('/#') || hasDirectInput) {
+      setResolvedUrl(null);
+      return;
+    }
     resolveAuthorizedPdfUrl(fileUrl).then((res) => {
       if (cancelled) return;
       if (res.url) setResolvedUrl(res.url);

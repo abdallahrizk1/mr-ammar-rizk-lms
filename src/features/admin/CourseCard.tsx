@@ -42,7 +42,7 @@ export function CourseCard({
             )}
             {c.is_bundle && (
               <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                كورس شامل (Bundle)
+                كورس شامل
               </span>
             )}
           </div>

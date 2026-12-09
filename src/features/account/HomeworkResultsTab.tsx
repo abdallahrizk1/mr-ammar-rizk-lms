@@ -25,7 +25,7 @@ export function HomeworkResultsTab({ homeworkResults }: HomeworkResultsTabProps)
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-emerald-300 flex items-center gap-2">
             <BookOpen className="h-4 w-4 text-bio-teal dark:text-emerald-400" />
-            <span>نتائج الواجبات الدراسية (Homework)</span>
+            <span>نتائج الواجبات الدراسية</span>
           </h2>
           <span className="rounded-full bg-slate-100 dark:bg-[#071719] px-2.5 py-0.5 text-xs font-bold text-slate-600 dark:text-teal-300">
             {homeworkResults.length} واجبات

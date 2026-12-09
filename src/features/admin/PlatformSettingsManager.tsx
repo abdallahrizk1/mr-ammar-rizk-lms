@@ -95,7 +95,7 @@ export function PlatformSettingsManager() {
           <span>إعدادات المنصة وطرق الدفع والدعم الفني</span>
         </h2>
         <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">
-          تعديل أرقام فودافون كاش، عنوان إنستا باي، واتساب الدعم، ووضع الصيانة مباشرة في الداتابيز
+          تعديل أرقام فودافون كاش، عنوان إنستا باي، واتساب الدعم، ووضع الصيانة مباشرة للمنصة
         </p>
       </div>
 
@@ -130,12 +130,17 @@ export function PlatformSettingsManager() {
               dir="ltr"
               required
             />
+            {vodafoneCash.trim() === '01000000000' && (
+              <p className="mt-1 text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                تنبيه: رقم فودافون كاش الحالي افتراضي، يرجى استبداله برقم المحفظة الفعلي قبل استقبال المدفوعات.
+              </p>
+            )}
           </div>
 
           <div>
             <label className="text-xs font-bold mb-1.5 flex items-center gap-1.5 text-slate-800 dark:text-slate-200">
               <CreditCard className="h-3.5 w-3.5 text-bio-teal dark:text-emerald-400" />
-              <span>عنوان أو رقم حساب إنستا باي (InstaPay Handle / IPA) *</span>
+              <span>عنوان أو رقم حساب إنستا باي *</span>
             </label>
             <input
               type="text"
@@ -162,6 +167,11 @@ export function PlatformSettingsManager() {
               dir="ltr"
               required
             />
+            {(supportWhatsapp.replace(/\D/g, '') === '201000000000' || supportWhatsapp.replace(/\D/g, '') === '01000000000') && (
+              <p className="mt-1 text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                تنبيه: الرقم الحالي افتراضي ولن يظهر زر التواصل للطلاب في صفحة المساعدة حتى تستبدله برقم واتساب حقيقي.
+              </p>
+            )}
           </div>
 
           <div>
@@ -181,7 +191,7 @@ export function PlatformSettingsManager() {
             <div className="flex items-start gap-2.5">
               <Wrench className="h-4 w-4 text-amber-500 mt-0.5 shrink-0" />
               <div>
-                <div className="text-xs font-bold text-slate-900 dark:text-white">وضع الصيانة المؤقت للمنصة (Maintenance Mode)</div>
+                <div className="text-xs font-bold text-slate-900 dark:text-white">وضع الصيانة المؤقت للمنصة</div>
                 <div className="text-[11px] text-slate-500 dark:text-teal-200/60">عند التفعيل يظهر تنبيه صيانة للطلاب لحين انتهاء التحديثات</div>
               </div>
             </div>
@@ -200,7 +210,7 @@ export function PlatformSettingsManager() {
             className="flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs font-bold shadow hover:bg-bio-deep disabled:opacity-50"
           >
             <Save className="h-4 w-4" />
-            <span>{isSaving ? 'جارٍ الحفظ...' : 'حفظ الإعدادات في Supabase'}</span>
+            <span>{isSaving ? 'جارٍ الحفظ...' : 'حفظ إعدادات المنصة'}</span>
           </button>
         </form>
       )}

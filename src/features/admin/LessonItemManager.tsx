@@ -62,7 +62,7 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
     setIsLoading(true); setErrorMsg(null);
     try {
       const supabase = createClient();
-      const { session } = await verifyClientSession({ supabase });
+      const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
       if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsLoading(false); return; }
       const [itemsRes, examsRes] = await Promise.all([
         supabase.rpc('admin_get_lesson_items_with_paths', { p_lesson_id: lesson.id }),
@@ -98,7 +98,7 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
     setIsSaving(true); setErrorMsg(null);
     try {
       const supabase = createClient();
-      const { session } = await verifyClientSession({ supabase });
+      const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
       if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsSaving(false); return; }
 
       const isExamItem = itemType === 'quiz' || itemType === 'homework';
@@ -158,7 +158,7 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
     setErrorMsg(null);
     try {
       const supabase = createClient();
-      const { session } = await verifyClientSession({ supabase });
+      const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
       if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
       const { error } = await supabase.from('lesson_items').update({ deleted_at: new Date().toISOString() }).eq('id', id);
       if (error) { await handleProtectedRpcAuthFailure(error, supabase); setErrorMsg(error.message || 'تعذر حذف العنصر'); return; }

@@ -28,7 +28,7 @@ export function CourseCard({ course }: CourseCardProps) {
               </span>
               {course.isComprehensive && (
                 <span className="rounded-full bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 px-1.5 py-0.2 text-[9px] font-black">
-                  الكورس الشامل الموحد
+                  كورس شامل
                 </span>
               )}
               {course.isTemporary && (

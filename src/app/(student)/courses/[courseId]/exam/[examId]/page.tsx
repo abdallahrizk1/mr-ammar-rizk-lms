@@ -3,7 +3,7 @@
 import React, { useState, useEffect, use } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, ChevronRight, ChevronLeft, CheckSquare, AlertCircle } from 'lucide-react';
 import { ExamTimer } from '@/features/exams/ExamTimer';
 import { QuestionCard } from '@/features/exams/QuestionCard';
@@ -12,9 +12,10 @@ import { ExamResultModal } from '@/features/exams/ExamResultModal';
 import { UnansweredWarningModal } from '@/features/exams/UnansweredWarningModal';
 import { ExamSubmissionResult } from '@/features/exams/exams-types';
 import { submitServerExamAttempt } from '@/features/exams/exam-submitter';
+import { fetchStudentExamSession, type StudentExamSessionPayload } from '@/features/exams/exam-session-loader';
 import { ExamQuestion } from '@/lib/data/exam-types';
 import { createClient } from '@/lib/supabase/client';
-import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { verifyClientSession } from '@/lib/supabase/client-session';
 import { recordExamSubmission, removeMistakeByQuestionId } from '@/lib/utils/student-storage';
 import { AnswerReviewModal } from '@/features/account/AnswerReviewModal';
 
@@ -57,52 +58,49 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
 
   const storageKey = attemptId ? `lms_exam_answers_${attemptId}` : `lms_exam_draft_${examId}`;
 
-  useEffect(() => {
-    const initExam = async () => {
-      setIsLoading(true);
-      setErrorMessage('');
-      setSubmitError('');
-      if (!examId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(examId)) {
-        setErrorMessage('معرّف الامتحان غير صحيح'); setIsLoading(false); return;
+  const isValidExamUuid = Boolean(
+    examId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(examId)
+  );
+
+  const examSessionQuery = useQuery<StudentExamSessionPayload>({
+    queryKey: ['student-exam-session', examId, retakeNonce],
+    enabled: isValidExamUuid,
+    staleTime: 15_000,
+    gcTime: 15_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+    queryFn: async () => {
+      const supabase = createClient();
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) {
+        return { attemptId: null, remainingSeconds: 20 * 60, exam_title: null, passingScorePercent: 50, questions: [], errorMessage: 'يجب تسجيل الدخول أولاً لأداء الامتحان', unauthenticated: true };
       }
-      try {
-        const supabase = createClient();
-        const { session } = await verifyClientSession({ supabase });
-        if (!session?.user) {
-          router.replace(loginRedirectUrl);
-          setErrorMessage('يجب تسجيل الدخول أولاً لأداء الامتحان');
-          setIsLoading(false);
-          return;
-        }
-        const [{ data, error }, examMetaRes] = await Promise.all([
-          supabase.rpc('start_or_resume_exam', { p_exam_id: examId }),
-          supabase.from('exams').select('pass_percentage').eq('id', examId).maybeSingle(),
-        ]);
-        if (error || !data) {
-          if (error && (await handleProtectedRpcAuthFailure(error, supabase))) router.replace(loginRedirectUrl);
-          setErrorMessage(error?.message || 'تعذر بدء الامتحان، يرجى التأكد من فتح المحاضرة');
-          setIsLoading(false);
-          return;
-        }
-        if (typeof examMetaRes.data?.pass_percentage === 'number') {
-          setPassingScorePercent(examMetaRes.data.pass_percentage);
-        }
-        setAttemptId(data.attempt_id);
-        if (typeof data.remaining_seconds === 'number') setRemainingSeconds(data.remaining_seconds);
-        if (data.exam_title) setServerTitle(data.exam_title);
-        if (Array.isArray(data.questions) && data.questions.length > 0) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          setQuestions(data.questions.map((q: any, idx: number) => ({
-            id: q.id, questionNumber: idx + 1, questionText: q.question_text || 'انظر السؤال وحدد الإجابة الصحيحة:',
-            imageUrl: q.image_url, points: q.points || 1,
-            diagramTitle: undefined, choices: ['( أ )', '( ب )', '( ج )', '( د )'],
-          })));
-        } else { setErrorMessage('لم يتم إضافة أسئلة لهذا الامتحان بعد'); }
-      } catch { setErrorMessage('حدث خطأ في الاتصال بالسيرفر'); }
+      return fetchStudentExamSession(examId, supabase);
+    },
+  });
+
+  useEffect(() => {
+    if (!isValidExamUuid) {
+      setErrorMessage('معرّف الامتحان غير صحيح');
       setIsLoading(false);
-    };
-    if (examId) initExam();
-  }, [examId, loginRedirectUrl, router, retakeNonce]);
+      return;
+    }
+    if (examSessionQuery.isPending) {
+      setIsLoading(true);
+      return;
+    }
+    const res = examSessionQuery.data;
+    if (res) {
+      if (res.unauthenticated) router.replace(loginRedirectUrl);
+      setAttemptId(res.attemptId);
+      setRemainingSeconds(res.remainingSeconds);
+      setServerTitle(res.exam_title);
+      setPassingScorePercent(res.passingScorePercent);
+      setQuestions(res.questions);
+      setErrorMessage(res.errorMessage);
+    }
+    setIsLoading(false);
+  }, [isValidExamUuid, examSessionQuery.isPending, examSessionQuery.data, loginRedirectUrl, router]);
 
   useEffect(() => {
     try {

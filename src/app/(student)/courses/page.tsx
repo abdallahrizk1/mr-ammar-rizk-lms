@@ -11,7 +11,7 @@ import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supaba
 import { formatGradeLevel } from '@/lib/utils/grades';
 
 export default function StudentCoursesPage() {
-  const [filter, setFilter] = useState<CoursesFilterType>('my_courses');
+  const [selectedFilter, setSelectedFilter] = useState<CoursesFilterType | null>(null);
 
   const { data: coursesList = [], isLoading } = useQuery<CourseItem[]>({
     queryKey: ['student-courses-list'],
@@ -55,6 +55,11 @@ export default function StudentCoursesPage() {
     refetchOnWindowFocus: false,
   });
 
+  const hasEnrolledCourses = coursesList.some(
+    (c) => c.isEnrolled && (c.isComprehensive || !c.hiddenInMyCourses)
+  );
+  const filter: CoursesFilterType = selectedFilter ?? (isLoading ? 'my_courses' : hasEnrolledCourses ? 'my_courses' : 'all');
+
   const filteredCourses = coursesList.filter((course) => {
     if (filter === 'my_courses') {
       if (!course.isEnrolled) return false;
@@ -95,7 +100,7 @@ export default function StudentCoursesPage() {
             <button
               key={btn.id}
               type="button"
-              onClick={() => setFilter(btn.id)}
+              onClick={() => setSelectedFilter(btn.id)}
               className={`rounded-xl px-3 py-1.5 text-xs font-bold transition active:scale-95 ${
                 filter === btn.id
                   ? 'bg-bio-teal text-white dark:bg-emerald-600 shadow-sm'

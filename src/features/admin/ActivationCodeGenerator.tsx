@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Download, Sparkles, Key, AlertCircle } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { PaginationControls } from '@/components/ui/PaginationControls';
@@ -35,73 +36,87 @@ function sanitizeCsvCell(raw: string): string {
 }
 
 export function ActivationCodeGenerator() {
-  const [courses, setCourses] = useState<AdminCourse[]>([]);
-  const [codes, setCodes] = useState<CodeItem[]>([]);
-  const [totalCodes, setTotalCodes] = useState(0);
+  const queryClient = useQueryClient();
   const [currentPage, setCurrentPage] = useState(1);
   const [selectedCourseId, setSelectedCourseId] = useState('');
-  const [quantity, setQuantity] = useState('50');
+  const [quantity, setQuantity] = useState('10');
   const [isGenerating, setIsGenerating] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState('');
+  const [actionErrorMsg, setActionErrorMsg] = useState('');
 
-  const fetchCoursesAndCodes = async (page = currentPage) => {
-    setIsLoading(true);
-    setErrorMsg('');
-    try {
-      const supabase = createClient();
-      const { session } = await verifyClientSession({ supabase });
-      if (!session?.user) { setIsLoading(false); return; }
+  const { data, isLoading } = useQuery<{
+    courses: AdminCourse[];
+    codes: CodeItem[];
+    totalCodes: number;
+    error: string;
+  }>({
+    queryKey: ['admin-activation-codes', currentPage],
+    queryFn: async () => {
+      try {
+        const supabase = createClient();
+        const { session } = await verifyClientSession({ supabase });
+        if (!session?.user) return { courses: [], codes: [], totalCodes: 0, error: '' };
 
-      const from = (page - 1) * PAGE_SIZE;
-      const to = from + PAGE_SIZE - 1;
-      const [coursesRes, codesRes] = await Promise.all([
-        supabase.from('courses').select('*').is('deleted_at', null).order('title'),
-        supabase
-          .from('activation_codes')
-          .select('id, code, course_id, price_amount, is_used, used_by, created_at, courses(title)', { count: 'exact' })
-          .is('deleted_at', null)
-          .order('created_at', { ascending: false })
-          .range(from, to),
-      ]);
+        const from = (currentPage - 1) * PAGE_SIZE;
+        const to = from + PAGE_SIZE - 1;
+        const [coursesRes, codesRes] = await Promise.all([
+          supabase.from('courses').select('*').is('deleted_at', null).order('title'),
+          supabase
+            .from('activation_codes')
+            .select('id, code, course_id, price_amount, is_used, used_by, created_at, courses(title)', { count: 'exact' })
+            .is('deleted_at', null)
+            .order('created_at', { ascending: false })
+            .range(from, to),
+        ]);
 
-      const err = coursesRes.error || codesRes.error;
-      if (err) {
-        await handleProtectedRpcAuthFailure(err, supabase);
-        setErrorMsg(err.message || 'تعذر تحميل الأكواد');
-      } else {
-        if (coursesRes.data) {
-          setCourses(coursesRes.data);
-          if (coursesRes.data.length > 0 && !selectedCourseId) setSelectedCourseId(coursesRes.data[0].id);
+        const err = coursesRes.error || codesRes.error;
+        if (err) {
+          await handleProtectedRpcAuthFailure(err, supabase);
+          return { courses: [], codes: [], totalCodes: 0, error: err.message || 'تعذر تحميل الأكواد' };
         }
-        if (codesRes.data) {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          setCodes(codesRes.data.map((c: any) => ({
-            id: c.id, code: c.code, course_id: c.course_id, price_amount: c.price_amount,
-            is_used: c.is_used, used_by: c.used_by, created_at: c.created_at,
-            course_title: c.courses?.title || 'كورس العلوم والعلوم المتكاملة',
-          })));
-          setTotalCodes(codesRes.count ?? codesRes.data.length);
-        }
+
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const mappedCodes: CodeItem[] = (codesRes.data || []).map((c: any) => ({
+          id: c.id,
+          code: c.code,
+          course_id: c.course_id,
+          price_amount: c.price_amount,
+          is_used: c.is_used,
+          used_by: c.used_by,
+          created_at: c.created_at,
+          course_title: c.courses?.title || 'كورس العلوم والعلوم المتكاملة',
+        }));
+
+        return {
+          courses: coursesRes.data || [],
+          codes: mappedCodes,
+          totalCodes: codesRes.count ?? mappedCodes.length,
+          error: '',
+        };
+      } catch {
+        return { courses: [], codes: [], totalCodes: 0, error: 'تعذر الاتصال بالسيرفر' };
       }
-    } catch {
-      setErrorMsg('تعذر الاتصال بالسيرفر');
-    }
-    setIsLoading(false);
-  };
+    },
+    staleTime: 60 * 1000,
+    gcTime: 5 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
 
-  useEffect(() => { fetchCoursesAndCodes(currentPage); }, [currentPage]);
+  const courses = data?.courses || [];
+  const codes = data?.codes || [];
+  const totalCodes = data?.totalCodes || 0;
+  const activeCourseId = selectedCourseId || courses[0]?.id || '';
+  const errorMsg = actionErrorMsg || data?.error || '';
 
   const handleGenerateCodes = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedCourseId) return;
+    if (!activeCourseId) return;
 
     const count = Math.min(500, Math.max(1, Number(quantity) || 10));
-    const targetCourse = courses.find((c) => c.id === selectedCourseId);
+    const targetCourse = courses.find((c) => c.id === activeCourseId);
     const priceAmount = Number(targetCourse?.price ?? 0);
 
     setIsGenerating(true);
-    setErrorMsg('');
+    setActionErrorMsg('');
     try {
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase });
@@ -113,19 +128,19 @@ export function ActivationCodeGenerator() {
         const code = `AMMAR-${generateCryptoCodeSegment(5)}-${generateCryptoCodeSegment(5)}`;
         if (seen.has(code)) continue;
         seen.add(code);
-        newCodesPayload.push({ code, course_id: selectedCourseId, price_amount: priceAmount, is_used: false, created_by: session.user.id });
+        newCodesPayload.push({ code, course_id: activeCourseId, price_amount: priceAmount, is_used: false, created_by: session.user.id });
       }
 
       const { error } = await supabase.from('activation_codes').insert(newCodesPayload);
       if (error) {
         await handleProtectedRpcAuthFailure(error, supabase);
-        setErrorMsg(error.message || 'تعذر توليد الأكواد');
+        setActionErrorMsg(error.message || 'تعذر توليد الأكواد');
       } else {
         setCurrentPage(1);
-        await fetchCoursesAndCodes(1);
+        await queryClient.invalidateQueries({ queryKey: ['admin-activation-codes'] });
       }
     } catch {
-      setErrorMsg('حدث خطأ أثناء توليد الأكواد');
+      setActionErrorMsg('حدث خطأ أثناء توليد الأكواد');
     }
     setIsGenerating(false);
   };
@@ -153,7 +168,7 @@ export function ActivationCodeGenerator() {
       <div>
         <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
           <Key className="h-5 w-5 text-bio-teal dark:text-emerald-400" />
-          <span>مولّد أكواد الشحن والتفعيل للسناتر (Activation Codes)</span>
+          <span>مولّد أكواد الشحن والتفعيل للسناتر</span>
         </h3>
         <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">
           توليد مجموعات أكواد عشوائية مشفرة للسنتر والمكتبات مع التصدير الآمن لملف Excel
@@ -169,7 +184,7 @@ export function ActivationCodeGenerator() {
       <form onSubmit={handleGenerateCodes} className="rounded-2xl border p-4 bg-slate-50 dark:bg-[#071719] dark:border-teal-500/20 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">اختر الكورس المطلوب *</label>
-          <select value={selectedCourseId} onChange={(e) => setSelectedCourseId(e.target.value)} className="w-full rounded-xl border border-slate-300 p-2.5 text-xs dark:bg-[#091D20] dark:border-teal-500/30">
+          <select value={activeCourseId} onChange={(e) => setSelectedCourseId(e.target.value)} className="w-full rounded-xl border border-slate-300 p-2.5 text-xs dark:bg-[#091D20] dark:border-teal-500/30">
             {courses.map((c) => <option key={c.id} value={c.id}>{c.title} ({c.price} ج.م)</option>)}
           </select>
         </div>
@@ -177,8 +192,8 @@ export function ActivationCodeGenerator() {
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">عدد الأكواد المطلوب توليدها</label>
           <input type="number" min="1" max="500" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="w-full rounded-xl border border-slate-300 p-2.5 text-xs dark:bg-[#091D20] dark:border-teal-500/30 text-left" dir="ltr" />
         </div>
-        <button type="submit" disabled={isGenerating || !selectedCourseId} className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs font-bold shadow hover:bg-bio-deep disabled:opacity-50">
-          <Sparkles className="h-4 w-4" /><span>{isGenerating ? 'جارٍ التوليد في الداتابيز...' : 'توليد وحفظ الأكواد ⚡'}</span>
+        <button type="submit" disabled={isGenerating || !activeCourseId} className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs font-bold shadow hover:bg-bio-deep disabled:opacity-50">
+          <Sparkles className="h-4 w-4" /><span>{isGenerating ? 'جارٍ توليد وحفظ الأكواد...' : 'توليد وحفظ الأكواد ⚡'}</span>
         </button>
       </form>
 

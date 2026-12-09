@@ -16,14 +16,19 @@ export function LectureSolutionsBlock({ lecture, onPlayVideo, onOpenPdf, onNotif
   const quizUnlocked = Boolean(lecture.quiz.isPassed || lecture.solution.quizSolutionUnlocked);
   const homeworkUnlocked = Boolean(lecture.homework.isSubmitted || lecture.homework.isPassed || lecture.solution.homeworkSolutionUnlocked);
 
+  const hasValidTarget = (itemOrUrl?: string) => {
+    const t = (itemOrUrl || '').trim();
+    return Boolean(t && !t.startsWith('#') && !t.startsWith('/#'));
+  };
+
   const handleExternal = (title: string, pages: number, itemOrUrl?: string) => {
-    if (itemOrUrl && itemOrUrl !== '#') { onOpenPdf(title, pages, itemOrUrl, 'external'); return; }
+    if (hasValidTarget(itemOrUrl)) { onOpenPdf(title, pages, itemOrUrl, 'external'); return; }
     openPdfExternally(title, pages);
     if (onNotify) onNotify(`تم فتح "${title}" في نافذة خارجية مستقلة 📄`);
   };
 
   const handleDownload = (title: string, pages: number, itemOrUrl?: string) => {
-    if (itemOrUrl && itemOrUrl !== '#') { onOpenPdf(title, pages, itemOrUrl, 'download'); return; }
+    if (hasValidTarget(itemOrUrl)) { onOpenPdf(title, pages, itemOrUrl, 'download'); return; }
     downloadPdfFile(title, pages);
     if (onNotify) onNotify(`جاري تحميل "${title}" إلى جهازك بنجاح ✅`);
   };

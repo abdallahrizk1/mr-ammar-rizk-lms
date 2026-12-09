@@ -29,7 +29,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     const checkAuth = async () => {
       try {
         const supabase = createClient();
-        const sessionPromise = verifyClientSession({ supabase });
+        const sessionPromise = verifyClientSession({ supabase, verifyTtlMs: 60_000 });
         const timeoutPromise = new Promise<{ user: null; session: null; transientError: boolean }>((resolve) =>
           setTimeout(() => resolve({ user: null, session: null, transientError: true }), 4000)
         );
@@ -103,34 +103,52 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, [router, isLoginPage]);
 
   useEffect(() => {
-    if (isLoginPage || !user?.id) return;
+    if (isLoginPage || !user?.id || typeof window === 'undefined') return;
 
-    try {
-      const supabase = createClient();
-      const channel = supabase.channel('platform_presence', {
-        config: { presence: { key: user.id } },
-      });
+    const supabase = createClient();
+    let activeChannel: ReturnType<typeof supabase.channel> | null = null;
 
-      channel
-        .on('presence', { event: 'sync' }, () => {
-          const state = channel.presenceState();
-          const count = Math.max(1, Object.keys(state).length);
+    const connectPresence = () => {
+      if (activeChannel || document.visibilityState === 'hidden') return;
+      try {
+        const ch = supabase.channel('platform_presence', {
+          config: { presence: { key: user.id } },
+        });
+        activeChannel = ch;
+        ch.on('presence', { event: 'sync' }, () => {
+          const count = Math.max(1, Object.keys(ch.presenceState()).length);
           setOnlineCount(count);
-          if (typeof window !== 'undefined') {
-            (window as unknown as { __lmsOnlineCount?: number }).__lmsOnlineCount = count;
-            window.dispatchEvent(new CustomEvent('lms:presence-count', { detail: count }));
-          }
-        })
-        .subscribe(async (status: string) => {
-          if (status === 'SUBSCRIBED') {
-            await channel.track({ online_at: new Date().toISOString(), role: user.role || 'staff' });
+        }).subscribe(async (status: string) => {
+          if (status === 'SUBSCRIBED' && activeChannel === ch) {
+            await ch.track({ online_at: new Date().toISOString(), role: user.role || 'staff' });
           }
         });
+      } catch {}
+    };
 
-      return () => {
-        supabase.removeChannel(channel);
-      };
-    } catch {}
+    const disconnectPresence = () => {
+      if (!activeChannel) return;
+      const ch = activeChannel;
+      activeChannel = null;
+      try {
+        supabase.removeChannel(ch);
+      } catch {}
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') disconnectPresence();
+      else connectPresence();
+    };
+
+    connectPresence();
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', disconnectPresence);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', disconnectPresence);
+      disconnectPresence();
+    };
   }, [isLoginPage, user?.id, user?.role]);
 
   if (isLoginPage) {

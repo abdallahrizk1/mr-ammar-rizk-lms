@@ -79,7 +79,7 @@ export function CourseModal({
           </div>
 
           <div>
-            <label className="block text-xs font-bold mb-1">رابط صورة الغلاف (Thumbnail URL)</label>
+            <label className="block text-xs font-bold mb-1">رابط صورة الغلاف</label>
             <input type="text" value={bannerImageUrl} onChange={(e) => setBannerImageUrl(e.target.value)} placeholder="https://... أو /images/teacher-circle.png" className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm dark:bg-[#071719] dark:border-teal-500/30 text-left" dir="ltr" />
           </div>
 
@@ -118,11 +118,11 @@ export function CourseModal({
           <div className="space-y-2 rounded-xl bg-slate-50 dark:bg-[#071719] p-3 border border-slate-200 dark:border-teal-500/20">
             <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
               <input type="checkbox" checked={isBundle} onChange={(e) => setIsBundle(e.target.checked)} className="h-4 w-4 rounded accent-bio-teal" />
-              <span>كورس شامل موحد (Bundle يربط أبواب سابقة)</span>
+              <span>كورس شامل (باقة تضم أكثر من باب)</span>
             </label>
             <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
               <input type="checkbox" checked={isSuggested} onChange={(e) => setIsSuggested(e.target.checked)} className="h-4 w-4 rounded accent-bio-teal" />
-              <span>كورس مقترح مميز في الواجهة (Suggested)</span>
+              <span>كورس مقترح ومميز في الصفحة الرئيسية</span>
             </label>
             <label className="flex items-center gap-2 text-xs font-bold cursor-pointer">
               <input type="checkbox" checked={isPublished} onChange={(e) => setIsPublished(e.target.checked)} className="h-4 w-4 rounded accent-bio-teal" />

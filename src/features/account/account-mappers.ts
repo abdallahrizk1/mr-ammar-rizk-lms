@@ -27,6 +27,8 @@ export interface AccountDataBundle {
   homeworkResults: ExamResultSummary[];
   watchHistory: WatchHistoryItem[];
   mistakes: StudentMistakeItem[];
+  hasUnrevealedQuizMistakes?: boolean;
+  hasUnrevealedHomeworkMistakes?: boolean;
 }
 
 export const DEFAULT_PROFILE: StudentProfile = {
@@ -94,4 +96,84 @@ export async function fetchAttemptReview(attemptId: string): Promise<{ questions
   });
 
   return { questions, studentAnswers };
+}
+
+const MISTAKE_CHOICE_LETTERS = ['( أ )', '( ب )', '( ج )', '( د )'];
+
+export function formatMistakeChoice(idx?: number | null, choices?: string[]): string {
+  if (idx === undefined || idx === null || idx < 0 || idx >= 4) return '—';
+  const letter = MISTAKE_CHOICE_LETTERS[idx];
+  const raw = choices?.[idx] || '';
+  const cleaned = raw.replace(/^(\s*(\(\s*[أ-يa-dA-D]\s*\)|[أ-يa-dA-D][\.\-\:\)]|\([A-D]\))\s*)+/gi, '').trim();
+  return cleaned.length > 0 ? `${letter} ${cleaned}` : letter;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function fetchRawAttemptReview(attemptId: string): Promise<{ data: any; error: string | null }> {
+  try {
+    const supabase = createClient();
+    const { session } = await verifyClientSession({ supabase });
+    if (!session?.user) {
+      return { data: null, error: 'يرجى تسجيل الدخول لمراجعة نموذج الإجابة' };
+    }
+    const { data, error } = await supabase.rpc('review_submitted_attempt', { p_attempt_id: attemptId });
+    if (error || !data) {
+      const isAuthFail = error ? await handleProtectedRpcAuthFailure(error, supabase) : false;
+      return {
+        data: null,
+        error: isAuthFail ? 'انتهت جلستك، يرجى إعادة تسجيل الدخول' : (error?.message || 'تعذر جلب نموذج الإجابة'),
+      };
+    }
+    return { data, error: null };
+  } catch {
+    return { data: null, error: 'حدث خطأ أثناء تحميل نموذج الإجابة' };
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function summarizeExamAttempts(rows: any[]) {
+  const quizResults: ExamResultSummary[] = [];
+  const homeworkResults: ExamResultSummary[] = [];
+  let quizzesPassedCount = 0;
+  const passedExamIds = new Set<string>();
+  const failedWithMistakesByExam = new Map<string, 'quiz' | 'homework'>();
+
+  for (const row of rows) {
+    const examType: 'quiz' | 'homework' = row.exams?.exam_type === 'homework' ? 'homework' : 'quiz';
+    if (row.exam_id) {
+      if (row.passed === true) passedExamIds.add(row.exam_id);
+      else if (Number(row.correct_answers_count || 0) < Number(row.total_questions || 0)) {
+        failedWithMistakesByExam.set(row.exam_id, examType);
+      }
+    }
+    const summary: ExamResultSummary = {
+      id: row.id,
+      examName: row.exams?.title || 'امتحان',
+      totalQuestions: row.total_questions || 0,
+      score: Math.round(Number(row.score) || 0),
+      percentage: Math.round(Number(row.score_percentage) || 0),
+      solvedCount: row.solved_questions || 0,
+      correctCount: row.correct_answers_count || 0,
+      startTime: row.started_at ? new Date(row.started_at).toLocaleDateString('ar-EG') : 'اليوم',
+      endTime: row.submitted_at ? new Date(row.submitted_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '',
+      questions: [],
+      studentAnswers: {},
+    };
+    if (examType === 'homework') homeworkResults.push(summary);
+    else {
+      quizResults.push(summary);
+      if (row.passed === true) quizzesPassedCount += 1;
+    }
+  }
+
+  let hasUnrevealedQuizMistakes = false;
+  let hasUnrevealedHomeworkMistakes = false;
+  failedWithMistakesByExam.forEach((type, id) => {
+    if (!passedExamIds.has(id)) {
+      if (type === 'homework') hasUnrevealedHomeworkMistakes = true;
+      else hasUnrevealedQuizMistakes = true;
+    }
+  });
+
+  return { quizResults, homeworkResults, quizzesPassedCount, hasUnrevealedQuizMistakes, hasUnrevealedHomeworkMistakes };
 }

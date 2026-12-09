@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { Plus, FileCheck2, Trash2, Clock } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { PaginationControls } from '@/components/ui/PaginationControls';
@@ -16,12 +17,9 @@ interface ZeroTypingExamBuilderProps {
 }
 
 export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypingExamBuilderProps) {
-  const [exams, setExams] = useState<AdminExam[]>([]);
-  const [lessons, setLessons] = useState<AdminLesson[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const queryClient = useQueryClient();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
-  const [totalExams, setTotalExams] = useState(0);
 
   const [title, setTitle] = useState('');
   const [examType, setExamType] = useState<'quiz' | 'homework'>('quiz');
@@ -32,52 +30,65 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
   const [allowReviewBeforePass, setAllowReviewBeforePass] = useState(false);
   const [shuffleQuestions, setShuffleQuestions] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const fetchExamsAndLessons = async (page = currentPage) => {
-    setIsLoading(true);
-    setErrorMsg(null);
-    try {
-      const supabase = createClient();
-      const { session } = await verifyClientSession({ supabase });
-      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsLoading(false); return; }
-      const from = (page - 1) * PAGE_SIZE;
-      const to = from + PAGE_SIZE - 1;
-      const [examsRes, lessonsRes] = await Promise.all([
-        supabase.from('exams').select('*', { count: 'exact' }).is('deleted_at', null).order('created_at', { ascending: false }).range(from, to),
-        supabase.from('lessons').select('id, title, module_id, sort_order, required_pass_percentage, publish_at').is('deleted_at', null).limit(100),
-      ]);
-
-      const err = examsRes.error || lessonsRes.error;
-      if (err) {
-        await handleProtectedRpcAuthFailure(err, supabase);
-        setErrorMsg(err.message || 'تعذر تحميل الامتحانات');
-      } else {
-        if (examsRes.data) {
-          setExams(examsRes.data);
-          setTotalExams(examsRes.count ?? examsRes.data.length);
-          if (examsRes.data.length > 0 && !selectedExamId) onSelectExam(examsRes.data[0]);
+  const { data: queryResult, isLoading } = useQuery<{
+    exams: AdminExam[];
+    lessons: AdminLesson[];
+    totalExams: number;
+    error: string | null;
+  }>({
+    queryKey: ['admin-exams-list', currentPage],
+    queryFn: async () => {
+      try {
+        const supabase = createClient();
+        const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
+        if (!session?.user) return { exams: [], lessons: [], totalExams: 0, error: 'انتهت الجلسة، يرجى إعادة تسجيل الدخول' };
+        const from = (currentPage - 1) * PAGE_SIZE;
+        const to = from + PAGE_SIZE - 1;
+        const [examsRes, lessonsRes] = await Promise.all([
+          supabase.from('exams').select('*', { count: 'exact' }).is('deleted_at', null).order('created_at', { ascending: false }).range(from, to),
+          supabase.from('lessons').select('id, title, module_id, sort_order, required_pass_percentage, publish_at').is('deleted_at', null).limit(100),
+        ]);
+        const err = examsRes.error || lessonsRes.error;
+        if (err) {
+          await handleProtectedRpcAuthFailure(err, supabase);
+          return { exams: [], lessons: [], totalExams: 0, error: err.message || 'تعذر تحميل الامتحانات' };
         }
-        if (lessonsRes.data) setLessons(lessonsRes.data);
+        return {
+          exams: examsRes.data || [],
+          lessons: lessonsRes.data || [],
+          totalExams: examsRes.count ?? (examsRes.data?.length || 0),
+          error: null,
+        };
+      } catch {
+        return { exams: [], lessons: [], totalExams: 0, error: 'حدث خطأ في الاتصال بالسيرفر' };
       }
-    } catch { setErrorMsg('حدث خطأ في الاتصال بالسيرفر'); }
-    setIsLoading(false);
-  };
+    },
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const exams = queryResult?.exams || [];
+  const lessons = queryResult?.lessons || [];
+  const totalExams = queryResult?.totalExams || 0;
+  const errorMsg = actionError ?? queryResult?.error ?? null;
 
   useEffect(() => {
-    fetchExamsAndLessons(currentPage);
-  }, [currentPage]);
+    if (exams.length > 0 && !selectedExamId) onSelectExam(exams[0]);
+  }, [exams, selectedExamId, onSelectExam]);
 
   const handleCreateExam = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !selectedLessonId) return;
 
     setIsSaving(true);
-    setErrorMsg(null);
+    setActionError(null);
     try {
       const supabase = createClient();
-      const { session } = await verifyClientSession({ supabase });
-      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsSaving(false); return; }
+      const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
+      if (!session?.user) { setActionError('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsSaving(false); return; }
       const parsedMax = maxAttempts.trim() ? Math.max(1, Math.round(Number(maxAttempts))) : null;
       const { data, error } = await supabase
         .from('exams')
@@ -96,7 +107,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
 
       if (error) {
         await handleProtectedRpcAuthFailure(error, supabase);
-        setErrorMsg(error.message || 'تعذر إنشاء الامتحان');
+        setActionError(error.message || 'تعذر إنشاء الامتحان');
       } else if (data) {
         const { error: itemErr } = await supabase.from('lesson_items').insert({
           lesson_id: selectedLessonId,
@@ -107,33 +118,31 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
         });
         if (itemErr) {
           await handleProtectedRpcAuthFailure(itemErr, supabase);
-          setErrorMsg(itemErr.message || 'تم إنشاء الامتحان ولكن تعذر ربطه بعناصر المحاضرة');
+          setActionError(itemErr.message || 'تم إنشاء الامتحان ولكن تعذر ربطه بعناصر المحاضرة');
         }
-        setExams((prev) => [data, ...prev]);
-        setTotalExams((t) => t + 1);
+        await queryClient.invalidateQueries({ queryKey: ['admin-exams-list'] });
         onSelectExam(data);
         setTitle('');
         setMaxAttempts('');
         setAllowReviewBeforePass(false);
         setIsModalOpen(false);
       }
-    } catch { setErrorMsg('حدث خطأ أثناء إنشاء الامتحان'); }
+    } catch { setActionError('حدث خطأ أثناء إنشاء الامتحان'); }
     setIsSaving(false);
   };
 
   const handleDeleteExam = async (id: string) => {
-    setErrorMsg(null);
+    setActionError(null);
     try {
       const supabase = createClient();
-      const { session } = await verifyClientSession({ supabase });
-      if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
+      const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
+      if (!session?.user) { setActionError('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
       const nowIso = new Date().toISOString();
       const { error } = await supabase.from('exams').update({ deleted_at: nowIso }).eq('id', id);
-      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setErrorMsg(error.message || 'تعذر حذف الامتحان'); return; }
+      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setActionError(error.message || 'تعذر حذف الامتحان'); return; }
       await supabase.from('lesson_items').update({ deleted_at: nowIso }).eq('exam_id', id).is('deleted_at', null);
-      setExams((prev) => prev.filter((e) => e.id !== id));
-      setTotalExams((t) => Math.max(0, t - 1));
-    } catch { setErrorMsg('حدث خطأ أثناء الحذف'); }
+      await queryClient.invalidateQueries({ queryKey: ['admin-exams-list'] });
+    } catch { setActionError('حدث خطأ أثناء الحذف'); }
   };
 
   return (

@@ -40,3 +40,5 @@ scripts/
 .agents/
 skills-lock.json
 *.bak
+.vinext/
+.cloudflare/

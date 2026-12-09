@@ -12,10 +12,13 @@ export function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function isDirectMediaUrl(url?: string | null): boolean {
+export function isDirectMediaUrl(url?: string | null): boolean {
   if (!url) return false;
   const trimmed = url.trim();
-  return /^https?:\/\//i.test(trimmed) || (trimmed.startsWith('/') && trimmed !== '/#' && !trimmed.startsWith('//'));
+  if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('/#') || trimmed.startsWith('//')) {
+    return false;
+  }
+  return /^https?:\/\//i.test(trimmed) || trimmed.startsWith('/');
 }
 
 export function buildPrintableDocumentHtml(title: string, pagesCount: number): string {
@@ -83,7 +86,7 @@ export async function resolveAuthorizedPdfUrl(
   supabaseOverride?: any
 ): Promise<{ url: string | null; isFallback: boolean; error?: string }> {
   const trimmed = (rawUrlOrId || '').trim();
-  if (!trimmed || trimmed === '#') return { url: null, isFallback: true };
+  if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('/#')) return { url: null, isFallback: true };
   if (isDirectMediaUrl(trimmed)) return { url: trimmed, isFallback: false };
   const cached = pdfUrlCache.get(trimmed);
   if (cached && cached.expiresAt > Date.now()) return { url: cached.url, isFallback: false };

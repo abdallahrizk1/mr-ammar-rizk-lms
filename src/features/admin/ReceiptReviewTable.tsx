@@ -116,7 +116,7 @@ export function ReceiptReviewTable() {
             مراجعة إيصالات فودافون كاش وإنستا باي
           </h3>
           <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">
-            الإيصالات المعلقة (pending_review) تتطلب الموافقة والتفعيل النهائي
+            الإيصالات قيد المراجعة تتطلب الموافقة والتفعيل النهائي
           </p>
         </div>
         <button

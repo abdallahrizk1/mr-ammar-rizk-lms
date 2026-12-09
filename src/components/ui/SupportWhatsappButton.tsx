@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { MessageSquare } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 
 function formatSupportWhatsapp(raw?: string | null): string | null {
@@ -13,31 +14,26 @@ function formatSupportWhatsapp(raw?: string | null): string | null {
 }
 
 export function SupportWhatsappButton({ label = 'تواصل مباشر مع الدعم الفني عبر واتساب' }: { label?: string }) {
-  const [waNumber, setWaNumber] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    const supabase = createClient();
-    supabase
-      .from('platform_settings')
-      .select('support_whatsapp')
-      .limit(1)
-      .maybeSingle()
-      .then(({ data }: { data: { support_whatsapp?: string | null } | null }) => {
-        if (!active) return;
-        setWaNumber(formatSupportWhatsapp(data?.support_whatsapp));
-        setLoaded(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const { data: waNumber = null, isLoading } = useQuery<string | null>({
+    queryKey: ['platform-support-whatsapp'],
+    queryFn: async () => {
+      const supabase = createClient();
+      const { data } = await supabase
+        .from('platform_settings')
+        .select('support_whatsapp')
+        .limit(1)
+        .maybeSingle();
+      return formatSupportWhatsapp(data?.support_whatsapp);
+    },
+    staleTime: 5 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
 
   if (!waNumber) {
     return (
       <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-center text-xs font-semibold text-amber-700 dark:text-amber-300">
-        {loaded
+        {!isLoading
           ? 'رقم واتساب الدعم الفني غير مضبوط حالياً — يرجى التواصل مع إدارة المنصة.'
           : 'جارٍ تحميل بيانات التواصل مع الدعم الفني...'}
       </div>

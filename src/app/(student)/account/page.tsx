@@ -164,6 +164,8 @@ function AccountPageContent() {
             <MistakesBankTab
               mistakes={mistakes}
               onMistakesUpdated={handleMistakesUpdated}
+              hasUnrevealedQuizMistakes={bundle.hasUnrevealedQuizMistakes}
+              hasUnrevealedHomeworkMistakes={bundle.hasUnrevealedHomeworkMistakes}
             />
           )}
         </>

@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { X, CheckCircle2, XCircle, ChevronRight, ChevronLeft, ExternalLink, Download, Maximize2, Minimize2, AlertTriangle, ZoomIn } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { ExamResultSummary } from '@/lib/data/exam-types';
 import { openPdfExternally, downloadPdfFile } from '@/lib/utils/pdf-actions';
-import { createClient } from '@/lib/supabase/client';
-import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { fetchRawAttemptReview } from './account-mappers';
 import { ImageLightboxModal } from '@/components/ui/ImageLightboxModal';
 
 interface AnswerReviewModalProps {
@@ -25,41 +25,27 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
-  const [isLoading, setIsLoading] = useState(true);
-  const [reviewData, setReviewData] = useState<any>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
   const effectiveAttemptId = attemptId || result?.id;
+  const isValidAttemptUuid = Boolean(
+    effectiveAttemptId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(effectiveAttemptId)
+  );
   const title = examName || result?.examName || 'مراجعة نموذج الإجابة';
 
-  useEffect(() => {
-    const fetchReview = async () => {
-      if (!effectiveAttemptId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(effectiveAttemptId)) {
-        setIsLoading(false);
-        return;
-      }
-      try {
-        const supabase = createClient();
-        const { session } = await verifyClientSession({ supabase });
-        if (!session?.user) {
-          setErrorMsg('يرجى تسجيل الدخول لمراجعة نموذج الإجابة');
-          return;
-        }
-        const { data, error } = await supabase.rpc('review_submitted_attempt', { p_attempt_id: effectiveAttemptId });
-        if (error || !data) {
-          const isAuthFail = error ? await handleProtectedRpcAuthFailure(error, supabase) : false;
-          setErrorMsg(isAuthFail ? 'انتهت جلستك، يرجى إعادة تسجيل الدخول' : (error?.message || 'تعذر جلب نموذج الإجابة'));
-        } else {
-          setReviewData(data);
-        }
-      } catch {
-        setErrorMsg('حدث خطأ أثناء تحميل نموذج الإجابة');
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    fetchReview();
-  }, [effectiveAttemptId]);
+  const { data: reviewQueryResult, isLoading } = useQuery<{
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    data: any;
+    error: string | null;
+  }>({
+    queryKey: ['attempt-review', effectiveAttemptId],
+    enabled: isValidAttemptUuid,
+    queryFn: () => fetchRawAttemptReview(effectiveAttemptId!),
+    staleTime: 5 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  const reviewData = reviewQueryResult?.data ?? null;
+  const errorMsg = reviewQueryResult?.error ?? null;
 
   const showBanner = (msg: string) => {
     setBannerMsg(msg);

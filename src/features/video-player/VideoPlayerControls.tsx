@@ -120,20 +120,20 @@ export function VideoPlayerControls({
           <div className="flex items-center gap-0.5 sm:gap-1.5 shrink min-w-0">
             <button
               type="button" onClick={() => { onTogglePlay(); onUserInteraction?.(); }}
-              className="relative flex h-7 w-7 sm:h-8 sm:w-8 md:h-9 md:w-9 items-center justify-center rounded-lg sm:rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition active:scale-95 shadow-sm shrink-0 after:absolute after:-inset-1.5 after:content-['']"
+              className="relative flex h-7 w-7 min-[360px]:h-10 min-[360px]:w-10 sm:h-8 sm:w-8 md:h-9 md:w-9 items-center justify-center rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition active:scale-95 shadow-sm shrink-0"
               aria-label={isEnded ? 'إعادة التشغيل' : isPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
             >
-              {isEnded ? <RotateCcw className="h-3.5 w-3.5 sm:h-4 sm:w-4 stroke-[2.5]" /> : isPlaying ? <Pause className="h-3.5 w-3.5 sm:h-4 sm:w-4 fill-current" /> : <Play className="h-3.5 w-3.5 sm:h-4 sm:w-4 fill-current ml-0.5" />}
+              {isEnded ? <RotateCcw className="h-4 w-4 stroke-[2.5]" /> : isPlaying ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current ml-0.5" />}
             </button>
-            <button type="button" onClick={() => { onSkip(-10); onUserInteraction?.(); }} className="relative flex items-center gap-0.5 rounded-lg px-1 sm:px-1.5 py-1.5 text-[9px] sm:text-[11px] font-bold text-white/90 hover:bg-white/15 transition active:scale-95 shrink-0" title="إرجاع 10 ثواني">
+            <button type="button" onClick={() => { onSkip(-10); onUserInteraction?.(); }} className="relative flex h-7 min-[360px]:h-10 sm:h-8 items-center justify-center gap-0.5 rounded-lg px-1 sm:px-1.5 text-[9px] sm:text-[11px] font-bold text-white/90 hover:bg-white/15 transition active:scale-95 shrink-0" title="إرجاع 10 ثواني">
               <RotateCcw className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" /><span>-10s</span>
             </button>
-            <button type="button" onClick={() => { onSkip(10); onUserInteraction?.(); }} className="relative flex items-center gap-0.5 rounded-lg px-1 sm:px-1.5 py-1.5 text-[9px] sm:text-[11px] font-bold text-white/90 hover:bg-white/15 transition active:scale-95 shrink-0" title="تقديم 10 ثواني">
+            <button type="button" onClick={() => { onSkip(10); onUserInteraction?.(); }} className="relative flex h-7 min-[360px]:h-10 sm:h-8 items-center justify-center gap-0.5 rounded-lg px-1 sm:px-1.5 text-[9px] sm:text-[11px] font-bold text-white/90 hover:bg-white/15 transition active:scale-95 shrink-0" title="تقديم 10 ثواني">
               <RotateCw className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" /><span>+10s</span>
             </button>
             <div className="flex items-center gap-0.5 shrink-0">
-              <button type="button" onClick={() => { onToggleMute(); onUserInteraction?.(); }} className="relative rounded-lg p-1 sm:p-1.5 text-white/90 hover:bg-white/15 transition active:scale-95 shrink-0" aria-label={isMuted ? 'تشغيل الصوت' : 'كتم الصوت'}>
-                {isMuted || volume === 0 ? <VolumeX className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-rose-400" /> : <Volume2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
+              <button type="button" onClick={() => { onToggleMute(); onUserInteraction?.(); }} className="relative flex h-7 w-7 min-[360px]:h-10 min-[360px]:w-9 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-white/90 hover:bg-white/15 transition active:scale-95 shrink-0" aria-label={isMuted ? 'تشغيل الصوت' : 'كتم الصوت'}>
+                {isMuted || volume === 0 ? <VolumeX className="h-4 w-4 text-rose-400" /> : <Volume2 className="h-4 w-4" />}
               </button>
               {!isAppleTouch && (
                 <input
@@ -154,10 +154,10 @@ export function VideoPlayerControls({
             <div className="relative block">
               <button
                 type="button" onClick={(e) => { e.stopPropagation(); onUserInteraction?.(); setOpenMenu(openMenu === 'speed' ? null : 'speed'); }}
-                className="inline-flex h-7 sm:h-8 items-center gap-0.5 rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-1.5 sm:px-2 py-1 text-[9px] sm:text-xs font-bold transition active:scale-95 shrink-0"
+                className="inline-flex h-7 min-[360px]:h-10 sm:h-8 items-center justify-center gap-0.5 rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-1.5 sm:px-2 py-1 text-[9px] sm:text-xs font-bold transition active:scale-95 shrink-0"
                 aria-label="سرعة التشغيل"
               >
-                <Gauge className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-emerald-400 shrink-0" /><span>{playbackRate}x</span>
+                <Gauge className="hidden sm:inline h-3.5 w-3.5 text-emerald-400 shrink-0" /><span>{playbackRate}x</span>
               </button>
               {openMenu === 'speed' && (
                 <div onClick={(e) => e.stopPropagation()} className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 w-28 rounded-xl border border-teal-500/30 bg-[#091D20]/95 p-1.5 shadow-2xl backdrop-blur-md z-50 max-h-32 sm:max-h-52 overflow-y-auto">
@@ -175,10 +175,10 @@ export function VideoPlayerControls({
               <div className="relative block">
                 <button
                   type="button" onClick={(e) => { e.stopPropagation(); onUserInteraction?.(); setOpenMenu(openMenu === 'quality' ? null : 'quality'); }}
-                  className="inline-flex h-7 sm:h-8 items-center gap-0.5 rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-1.5 sm:px-2 py-1 text-[9px] sm:text-xs font-bold transition active:scale-95 shrink-0"
+                  className="inline-flex h-7 min-[360px]:h-10 sm:h-8 items-center justify-center gap-0.5 rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 px-1.5 sm:px-2 py-1 text-[9px] sm:text-xs font-bold transition active:scale-95 shrink-0"
                   aria-label="جودة الفيديو"
                 >
-                  <Settings className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-amber-400 shrink-0" /><span>{activeQualityBadge}</span>
+                  <Settings className="hidden sm:inline h-3.5 w-3.5 text-amber-400 shrink-0" /><span>{activeQualityBadge}</span>
                 </button>
                 {openMenu === 'quality' && (
                   <div onClick={(e) => e.stopPropagation()} className="absolute bottom-full mb-1.5 right-0 sm:right-auto sm:left-1/2 sm:-translate-x-1/2 w-36 rounded-xl border border-teal-500/30 bg-[#091D20]/95 p-1.5 shadow-2xl backdrop-blur-md z-50 max-h-32 sm:max-h-52 overflow-y-auto">
@@ -195,10 +195,10 @@ export function VideoPlayerControls({
 
             <button
               type="button" onClick={() => { onToggleFullscreen(); onUserInteraction?.(); }}
-              className="relative flex h-7 w-7 sm:h-8 sm:w-8 md:h-9 md:w-9 items-center justify-center rounded-lg sm:rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 transition active:scale-95 shrink-0 after:absolute after:-inset-1.5 after:content-['']"
+              className="relative flex h-7 w-7 min-[360px]:h-10 min-[360px]:w-10 sm:h-8 sm:w-8 md:h-9 md:w-9 items-center justify-center rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 transition active:scale-95 shrink-0"
               aria-label={isFullscreen ? 'تصغير الشاشة' : 'ملء الشاشة'}
             >
-              {isFullscreen ? <Minimize2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <Maximize2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
+              {isFullscreen ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
             </button>
           </div>
         </div>
