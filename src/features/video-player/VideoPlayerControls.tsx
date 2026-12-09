@@ -152,6 +152,7 @@ export function VideoPlayerControls({
           <div className="relative flex items-center gap-1 sm:gap-1.5 shrink-0">
             <VideoSettingsMenu
               isOpen={openMenu === 'settings'}
+              isFullscreen={isFullscreen}
               onToggleOpen={() => setOpenMenu((prev) => (prev === 'settings' ? null : 'settings'))}
               onClose={() => setOpenMenu(null)}
               playbackRate={playbackRate}

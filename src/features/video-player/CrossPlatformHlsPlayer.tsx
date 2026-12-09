@@ -11,20 +11,21 @@ import { useWatchProgressSync, applyPitchAndSpeed } from './useWatchProgressSync
 export interface CrossPlatformHlsPlayerProps {
   lessonId: string; itemId?: string; courseId?: string; manifestUrl: string; title?: string;
   studentName?: string; studentPhone?: string; showWatermark?: boolean;
-  onLessonComplete?: (lessonId: string, watchedSeconds?: number) => void;
-  onRefreshManifest?: () => Promise<string | null>;
+  onLessonComplete?: (lessonId: string, watchedSeconds?: number) => void; onRefreshManifest?: () => Promise<string | null>;
 }
-
 type IOSHTMLVideoElement = HTMLVideoElement & { webkitEnterFullscreen?: () => void; webkitExitFullscreen?: () => void; };
 type WebkitFsDoc = Document & { webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => Promise<void> | void };
 type WebkitFsEl = HTMLDivElement & { webkitRequestFullscreen?: () => Promise<void> | void };
 const unlockScreen = () => { (screen.orientation as { unlock?: () => void } | undefined)?.unlock?.(); };
 const lockLandscape = () => (screen.orientation as { lock?: (m: string) => Promise<void> } | undefined)?.lock?.('landscape')?.catch(() => {});
-
 const enablePitch = (v: HTMLVideoElement | null) => {
   if (!v) return;
   const el = v as HTMLVideoElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean; mozPreservesPitch?: boolean };
-  el.preservesPitch = true; el.webkitPreservesPitch = true; el.mozPreservesPitch = true;
+  el.preservesPitch = el.webkitPreservesPitch = el.mozPreservesPitch = true;
+};
+const isBufferedAt = (v: HTMLVideoElement | null, sec: number) => {
+  for (let i = 0; v?.buffered && i < v.buffered.length; i++) if (sec >= v.buffered.start(i) && sec <= v.buffered.end(i)) return true;
+  return false;
 };
 
 function CrossPlatformHlsPlayerInner({
@@ -34,30 +35,23 @@ function CrossPlatformHlsPlayerInner({
   const containerRef = useRef<HTMLDivElement | null>(null); const videoRef = useRef<IOSHTMLVideoElement | null>(null);
   const targetSeekTimeRef = useRef<number>(0); const lastSeekTimestampRef = useRef<number>(0);
   const hideTimerRef = useRef<NodeJS.Timeout | null>(null); const bufferingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const controlsVisibleRef = useRef<boolean>(true); const isScrubbingRef = useRef<boolean>(false);
-
+  const skipCommitTimerRef = useRef<NodeJS.Timeout | null>(null); const controlsVisibleRef = useRef<boolean>(true); const isScrubbingRef = useRef<boolean>(false);
   const [isPlaying, setIsPlaying] = useState<boolean>(false); const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [currentTime, setCurrentTime] = useState<number>(0); const [duration, setDuration] = useState<number>(0);
   const [bufferedEnd, setBufferedEnd] = useState<number>(0); const [isBuffering, setIsBuffering] = useState<boolean>(false);
-  const [areControlsVisible, setAreControlsVisible] = useState<boolean>(true);
-  controlsVisibleRef.current = areControlsVisible;
-
+  const [areControlsVisible, setAreControlsVisible] = useState<boolean>(true); controlsVisibleRef.current = areControlsVisible;
   const { initialSavedSeconds, hasRestoredPositionRef, completionSentRef, playbackRate, playbackRateRef, volume, isMuted, restorePositionAndPrefsOnMetadata, savePositionToStorage, checkCompletionMilestone, syncToDatabase, handlePlaybackRateChange, handleVolumeChange, toggleMute } = useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, duration, onLessonComplete });
   const { quality, autoQualityHeight, qualityOptions, handleQualityChange, handleNativeVideoErrorOrStall, resetNetworkRetries } = useHlsEngine({ videoRef, manifestUrl, lessonId, itemId, initialSavedSeconds, playbackRateRef, onDurationResolved: setDuration, onRefreshManifest });
-
   useEffect(() => { setDuration(0); setIsPlaying(false); setBufferedEnd(0); setCurrentTime(initialSavedSeconds > 0 ? initialSavedSeconds : 0); }, [lessonId, manifestUrl, initialSavedSeconds]);
   useEffect(() => {
     if (!isFullscreen || typeof document === 'undefined') return;
     const prevOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = prevOverflow; };
   }, [isFullscreen]);
-
   const resetHideTimer = useCallback(() => {
-    setAreControlsVisible(true);
-    if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
+    setAreControlsVisible(true); if (hideTimerRef.current) clearTimeout(hideTimerRef.current);
     if (isPlaying && !isScrubbingRef.current) hideTimerRef.current = setTimeout(() => setAreControlsVisible(false), 4000);
   }, [isPlaying]);
-
   const toggleControlsVisibility = useCallback(() => {
     if (!isPlaying) { setAreControlsVisible(true); return; }
     if (controlsVisibleRef.current) { if (hideTimerRef.current) clearTimeout(hideTimerRef.current); setAreControlsVisible(false); } else resetHideTimer();
@@ -87,7 +81,7 @@ function CrossPlatformHlsPlayerInner({
 
   useEffect(() => {
     if (!isPlaying) { setAreControlsVisible(true); if (hideTimerRef.current) clearTimeout(hideTimerRef.current); } else resetHideTimer();
-    return () => { if (hideTimerRef.current) clearTimeout(hideTimerRef.current); if (bufferingTimeoutRef.current) clearTimeout(bufferingTimeoutRef.current); };
+    return () => { if (hideTimerRef.current) clearTimeout(hideTimerRef.current); if (bufferingTimeoutRef.current) clearTimeout(bufferingTimeoutRef.current); if (skipCommitTimerRef.current) clearTimeout(skipCommitTimerRef.current); };
   }, [isPlaying, resetHideTimer]);
 
   useEffect(() => {
@@ -111,6 +105,7 @@ function CrossPlatformHlsPlayerInner({
   }, [completionSentRef, currentTime, duration, playbackRateRef]);
 
   const handleSeek = useCallback((newTimeSec: number) => {
+    if (skipCommitTimerRef.current) { clearTimeout(skipCommitTimerRef.current); skipCommitTimerRef.current = null; }
     const clamped = Math.max(0, duration > 0 ? Math.min(duration, newTimeSec) : Math.max(0, newTimeSec));
     targetSeekTimeRef.current = clamped; lastSeekTimestampRef.current = Date.now();
     clearBuffering(); setCurrentTime(clamped); const video = videoRef.current;
@@ -121,9 +116,14 @@ function CrossPlatformHlsPlayerInner({
   }, [checkCompletionMilestone, clearBuffering, duration, hasRestoredPositionRef, savePositionToStorage]);
 
   const handleSkip = useCallback((deltaSec: number) => {
-    const base = Date.now() - lastSeekTimestampRef.current < 650 ? targetSeekTimeRef.current : (videoRef.current?.currentTime ?? currentTime);
-    handleSeek(base + deltaSec);
-  }, [currentTime, handleSeek]);
+    const now = Date.now(); const isRapidTap = now - lastSeekTimestampRef.current < 650;
+    const base = isRapidTap ? targetSeekTimeRef.current : (videoRef.current?.currentTime ?? currentTime);
+    const clamped = Math.max(0, duration > 0 ? Math.min(duration, base + deltaSec) : Math.max(0, base + deltaSec));
+    if (isBufferedAt(videoRef.current, clamped) || !isRapidTap) { handleSeek(clamped); return; }
+    targetSeekTimeRef.current = clamped; lastSeekTimestampRef.current = now; setCurrentTime(clamped);
+    if (skipCommitTimerRef.current) clearTimeout(skipCommitTimerRef.current);
+    skipCommitTimerRef.current = setTimeout(() => { skipCommitTimerRef.current = null; handleSeek(targetSeekTimeRef.current); }, 180);
+  }, [currentTime, duration, handleSeek]);
 
   const { ripple, handleVideoPointerDown, handleVideoAreaClick } = useVideoGestures({ controlsVisibleRef, resetHideTimer, toggleControlsVisibility, togglePlay, handleSkip });
 

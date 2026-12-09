@@ -11,6 +11,8 @@ export const BACKOFF_DELAYS_MS = [2000, 4000, 8000, 15000, 15000, 15000, 15000, 
 export const HLS_MEMORY_SAFE_CONFIG = {
   backBufferLength: 30, maxBufferLength: 30, maxMaxBufferLength: 60,
   maxBufferSize: 25 * 1000 * 1000, maxBufferHole: 0.5, capLevelToPlayerSize: true, enableWorker: true,
+  progressive: true, startFragPrefetch: true, lowLatencyMode: false,
+  maxStarvationDelay: 2, maxLoadingDelay: 2, abrBandWidthFactor: 0.8, abrBandWidthUpFactor: 0.6,
   fragLoadingMaxRetry: 8, fragLoadingRetryDelay: 1000, fragLoadingMaxRetryTimeout: 64000,
   fragLoadingTimeOut: 60000, levelLoadingTimeOut: 30000,
   manifestLoadingMaxRetry: 6, levelLoadingMaxRetry: 6,

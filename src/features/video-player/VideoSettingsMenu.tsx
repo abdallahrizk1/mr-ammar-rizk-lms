@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Settings, Gauge, SlidersHorizontal, Volume2, VolumeX, Check } from 'lucide-react';
+import { Settings, Gauge, SlidersHorizontal, Volume2, VolumeX, Check, X } from 'lucide-react';
 
 export interface VideoSettingsMenuProps {
   isOpen: boolean;
+  isFullscreen?: boolean;
   onToggleOpen: () => void;
   onClose: () => void;
   playbackRate: number;
@@ -25,7 +26,7 @@ export interface VideoSettingsMenuProps {
 type SettingsTab = 'speed' | 'quality' | 'audio';
 
 export function VideoSettingsMenu({
-  isOpen, onToggleOpen, onClose, playbackRate, speedOptions, onPlaybackRateChange,
+  isOpen, isFullscreen = false, onToggleOpen, onClose, playbackRate, speedOptions, onPlaybackRateChange,
   quality, qualityOptions, autoQualityHeight, onQualityChange,
   isMuted, volume, isAppleTouch, onToggleMute, onVolumeChange, onUserInteraction,
 }: VideoSettingsMenuProps) {
@@ -57,47 +58,68 @@ export function VideoSettingsMenu({
       </button>
 
       {isOpen && (
-        <div
-          dir="rtl"
-          onClick={(e) => e.stopPropagation()}
-          className="absolute bottom-full mb-1.5 right-0 w-48 sm:w-56 rounded-xl border border-teal-500/30 bg-[#091D20]/95 shadow-2xl backdrop-blur-md z-50 max-h-[140px] sm:max-h-[260px] overflow-y-auto"
-        >
-          <div className="sticky top-0 z-10 flex items-center gap-1 border-b border-white/10 bg-[#091D20] p-1.5">
-            <button
-              type="button"
-              onClick={() => { setActiveTab('speed'); onUserInteraction?.(); }}
-              className={`flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[10px] sm:text-[11px] font-bold transition ${
-                activeTab === 'speed' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              <Gauge className="h-3 w-3 shrink-0" />
-              <span>السرعة</span>
-            </button>
-            {showQuality && (
+        <>
+          {!isFullscreen && (
+            <div
+              className="fixed inset-0 z-[75] bg-black/50 sm:hidden"
+              onClick={(e) => { e.stopPropagation(); onClose(); onUserInteraction?.(); }}
+            />
+          )}
+          <div
+            dir="rtl"
+            onClick={(e) => e.stopPropagation()}
+            className={
+              isFullscreen
+                ? 'absolute bottom-full mb-1.5 right-0 w-52 sm:w-56 flex flex-col rounded-xl border border-teal-500/30 bg-[#091D20]/95 shadow-2xl backdrop-blur-md z-50 max-h-[140px] sm:max-h-[260px] overflow-y-auto'
+                : 'fixed inset-x-3 bottom-3 z-[80] max-h-[60dvh] flex flex-col rounded-2xl border border-teal-500/35 bg-[#091D20]/98 shadow-2xl backdrop-blur-md overflow-hidden sm:absolute sm:inset-auto sm:bottom-full sm:mb-1.5 sm:right-0 sm:w-56 sm:rounded-xl sm:z-50 sm:max-h-[260px]'
+            }
+          >
+            <div className="shrink-0 flex items-center gap-1 border-b border-white/10 bg-[#091D20] p-1.5">
               <button
                 type="button"
-                onClick={() => { setActiveTab('quality'); onUserInteraction?.(); }}
-                className={`flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[10px] sm:text-[11px] font-bold transition ${
-                  activeTab === 'quality' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                onClick={() => { setActiveTab('speed'); onUserInteraction?.(); }}
+                className={`flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 sm:py-1 text-[11px] font-bold transition ${
+                  activeTab === 'speed' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:bg-white/10'
                 }`}
               >
-                <SlidersHorizontal className="h-3 w-3 shrink-0" />
-                <span>الجودة</span>
+                <Gauge className="h-3 w-3 shrink-0" />
+                <span>السرعة</span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => { setActiveTab('audio'); onUserInteraction?.(); }}
-              className={`flex min-[420px]:hidden flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-bold transition ${
-                activeTab === 'audio' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:bg-white/10'
-              }`}
-            >
-              {isMuted || volume === 0 ? <VolumeX className="h-3 w-3 shrink-0" /> : <Volume2 className="h-3 w-3 shrink-0" />}
-              <span>الصوت</span>
-            </button>
-          </div>
+              {showQuality && (
+                <button
+                  type="button"
+                  onClick={() => { setActiveTab('quality'); onUserInteraction?.(); }}
+                  className={`flex flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 sm:py-1 text-[11px] font-bold transition ${
+                    activeTab === 'quality' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                  }`}
+                >
+                  <SlidersHorizontal className="h-3 w-3 shrink-0" />
+                  <span>الجودة</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => { setActiveTab('audio'); onUserInteraction?.(); }}
+                className={`flex min-[420px]:hidden flex-1 items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-bold transition ${
+                  activeTab === 'audio' ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                {isMuted || volume === 0 ? <VolumeX className="h-3 w-3 shrink-0" /> : <Volume2 className="h-3 w-3 shrink-0" />}
+                <span>الصوت</span>
+              </button>
+              {!isFullscreen && (
+                <button
+                  type="button"
+                  onClick={() => { onClose(); onUserInteraction?.(); }}
+                  aria-label="إغلاق الإعدادات"
+                  className="sm:hidden flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 hover:bg-white/10 hover:text-white transition"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
 
-          <div className="p-1.5 space-y-0.5">
+            <div className="flex-1 min-h-0 overflow-y-auto p-1.5 space-y-0.5">
             {activeTab === 'speed' && speedOptions.map((rate) => (
               <button
                 key={rate}
@@ -176,7 +198,8 @@ export function VideoSettingsMenu({
               </div>
             )}
           </div>
-        </div>
+          </div>
+        </>
       )}
     </div>
   );
