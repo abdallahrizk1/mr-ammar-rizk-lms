@@ -14,6 +14,7 @@ import { PLATFORM_GRADES, EDUCATION_TYPES, EGYPTIAN_GOVERNORATES, type FullRegis
 import { DEFAULT_GRADE_LEVEL } from '@/lib/utils/grades';
 import { RegisterSuccessCard } from './RegisterSuccessCard';
 import { RegisterStepIndicator } from './RegisterStepIndicator';
+import { AuthSelectField } from './AuthSelectField';
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() || '';
 
@@ -134,8 +135,7 @@ export function MultiStepRegisterForm() {
 
   if (isSuccess) return <RegisterSuccessCard fullName={formData.fullName} />;
 
-  const inputClass = 'w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 sm:py-2.5 text-base sm:text-sm text-slate-900 placeholder-slate-400 focus:border-bio-teal focus:outline-none focus:ring-1 focus:ring-bio-teal dark:border-teal-500/30 dark:bg-[#071719] dark:text-white dark:placeholder-slate-400 dark:focus:border-emerald-400 dark:focus:ring-1 dark:focus:ring-emerald-400/40';
-  const optClass = 'bg-white dark:bg-[#071719] text-slate-900 dark:text-white';
+  const inputClass = 'w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 py-2 sm:py-2.5 text-base sm:text-sm text-slate-900 placeholder-slate-400 focus:border-bio-teal focus:outline-none focus:ring-2 focus:ring-bio-teal/20 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white dark:placeholder-slate-400 dark:focus:border-emerald-400 dark:focus:ring-emerald-400/25';
 
   return (
     <div dir="rtl" className="mx-auto w-full max-w-md sm:max-w-lg rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-6 text-slate-900 shadow-lg dark:border-teal-500/25 dark:bg-[#0D2628] dark:shadow-2xl dark:shadow-black/50 dark:text-white transition-colors">
@@ -172,35 +172,38 @@ export function MultiStepRegisterForm() {
         )}
 
         {step === 2 && (
-          <div className="space-y-2.5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">الصف الدراسي *</label>
-                <select value={formData.gradeId} onChange={(e) => updateField('gradeId', e.target.value)} className={inputClass}>
-                  {PLATFORM_GRADES.map((g) => <option key={g.value} value={g.value} className={optClass}>{g.label}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">نوع التعليم *</label>
-                <select value={formData.educationType} onChange={(e) => updateField('educationType', e.target.value)} className={inputClass}>
-                  {EDUCATION_TYPES.map((t) => <option key={t.value} value={t.value} className={optClass}>{t.label}</option>)}
-                </select>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">المحافظة *</label>
-                <select value={formData.governorate} onChange={(e) => updateField('governorate', e.target.value)} className={inputClass}>
-                  {EGYPTIAN_GOVERNORATES.map((gov) => <option key={gov} value={gov} className={optClass}>{gov}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">النوع *</label>
-                <select value={formData.gender} onChange={(e) => updateField('gender', e.target.value)} className={inputClass}>
-                  <option value="male" className={optClass}>ذكر</option>
-                  <option value="female" className={optClass}>أنثى</option>
-                </select>
-              </div>
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <AuthSelectField
+                id="reg-grade"
+                label="الصف الدراسي *"
+                value={formData.gradeId}
+                options={PLATFORM_GRADES}
+                onChange={(val) => updateField('gradeId', val)}
+                className="sm:col-span-2"
+              />
+              <AuthSelectField
+                id="reg-education-type"
+                label="نوع التعليم *"
+                value={formData.educationType}
+                options={EDUCATION_TYPES}
+                onChange={(val) => updateField('educationType', val)}
+              />
+              <AuthSelectField
+                id="reg-gender"
+                label="النوع *"
+                value={formData.gender}
+                options={[{ value: 'male', label: 'ذكر' }, { value: 'female', label: 'أنثى' }]}
+                onChange={(val) => updateField('gender', val)}
+              />
+              <AuthSelectField
+                id="reg-governorate"
+                label="المحافظة *"
+                value={formData.governorate}
+                options={EGYPTIAN_GOVERNORATES.map((gov) => ({ value: gov, label: gov }))}
+                onChange={(val) => updateField('governorate', val)}
+                className="sm:col-span-2"
+              />
             </div>
             <div>
               <label className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">رقم هاتف ولي الأمر (ممنوع تطابقه مع الطالب) *</label>

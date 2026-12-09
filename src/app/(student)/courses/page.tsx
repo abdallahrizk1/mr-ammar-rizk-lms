@@ -52,7 +52,6 @@ export default function StudentCoursesPage() {
     },
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: false,
   });
 
   const hasEnrolledCourses = coursesList.some(

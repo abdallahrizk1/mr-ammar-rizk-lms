@@ -382,6 +382,11 @@ test('Account Loader & Mappers runtime: unauthenticated, revoked, or mid-flight 
     if (spec === '@/lib/utils/student-storage') return studentStorageMod;
     if (spec === '@/lib/utils/grades') return gradesMod;
     if (spec === '@/features/courses/course-tree-mapper') return { mapTreeDataToModules: (rows) => rows || [] };
+    if (spec === '@/features/courses/course-exam-meta-hydrator') {
+      return transpileTsModule('src/features/courses/course-exam-meta-hydrator.ts', (s) =>
+        s === '@/lib/utils/student-storage' ? studentStorageMod : s.startsWith('@/lib/data/') ? {} : require(s)
+      );
+    }
     if (spec === '@/lib/utils/course-enrollment' || spec === '@/features/courses/course-enrollment') {
       return transpileTsModule('src/lib/utils/course-enrollment.ts', (s) => (s.startsWith('@/lib/data/') ? {} : require(s)));
     }

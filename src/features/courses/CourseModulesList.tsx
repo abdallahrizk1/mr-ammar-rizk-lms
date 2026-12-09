@@ -4,6 +4,7 @@ import React from 'react';
 import { BookOpen, Layers } from 'lucide-react';
 import type { CourseItem, CourseModule, LectureMaterials } from '@/lib/data/courses-types';
 import { LectureItem } from '@/features/courses/LectureItem';
+import type { ExamReviewRequest } from '@/features/courses/course-exam-meta-hydrator';
 
 interface CourseModulesListProps {
   course: CourseItem;
@@ -13,6 +14,8 @@ interface CourseModulesListProps {
   onPlayVideo: (hlsUrl: string, title: string, lessonId: string) => void;
   onOpenPdf: (title: string, pagesCount: number, itemOrUrl?: string, mode?: 'view' | 'external' | 'download') => void;
   onOpenQuizModal: (lec: LectureMaterials) => void;
+  onReviewExam: (req: ExamReviewRequest) => void;
+  reviewLoadingExamId?: string | null;
   onNotify: (msg: string) => void;
 }
 
@@ -24,6 +27,8 @@ export function CourseModulesList({
   onPlayVideo,
   onOpenPdf,
   onOpenQuizModal,
+  onReviewExam,
+  reviewLoadingExamId,
   onNotify,
 }: CourseModulesListProps) {
   if (modules.length === 0) {
@@ -58,6 +63,8 @@ export function CourseModulesList({
                 onPlayVideo={onPlayVideo}
                 onOpenPdf={onOpenPdf}
                 onOpenQuizModal={onOpenQuizModal}
+                onReviewExam={onReviewExam}
+                reviewLoadingExamId={reviewLoadingExamId}
                 onNotify={onNotify}
                 lockedLabel={
                   !isAuthenticated

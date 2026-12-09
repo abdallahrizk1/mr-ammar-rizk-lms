@@ -617,8 +617,9 @@ test('Review Fixes: solution mapper isolation, R2 URL normalization + valid WebP
   assert.ok(read('features', 'admin', 'ZeroTypingExamBuilder.tsx').includes(".eq('exam_id', id)"));
   assert.ok(read('features', 'admin', 'AuditLogsAndTrashBin.tsx').includes("item.type === 'exam'") && read('features', 'admin', 'AuditLogsAndTrashBin.tsx').includes(".eq('exam_id', item.id)"));
   assert.ok(read('features', 'courses', 'LectureSolutionsBlock.tsx').includes('homework.isPassed'));
-  assert.ok(read('app', '(student)', 'courses', '[courseId]', 'page.tsx').includes('prevGlobalLecture'));
-  assert.ok(read('app', '(student)', 'courses', '[courseId]', 'page.tsx').includes('homework.isPassed'));
+  assert.ok(read('app', '(student)', 'courses', '[courseId]', 'page.tsx').includes('computeDynamicCourseModules'));
+  assert.ok(read('features', 'courses', 'course-exam-meta-hydrator.ts').includes('prevGlobalLecture'));
+  assert.ok(read('features', 'courses', 'course-exam-meta-hydrator.ts').includes('homework.isPassed'));
   assert.ok(read('features', 'video-player', 'useHlsEngine.ts').includes('resolveAuthorizedMediaUrlAction(candidateItemId)'));
   assert.ok(read('features', 'courses', 'PdfViewerModal.tsx').includes("!fileUrl.startsWith('//')"));
 
@@ -627,6 +628,9 @@ test('Review Fixes: solution mapper isolation, R2 URL normalization + valid WebP
     if (spec === '@/app/actions/upload-actions') {
       return { resolveAuthorizedMediaUrlAction: async () => ({ success: true, url: '//evil.example.com/phish.pdf' }) };
     }
+    if (spec === '@/lib/supabase/client') return { createClient: () => ({}) };
+    if (spec === '@/lib/supabase/client-session') return { verifyClientSession: async () => ({ session: null }), handleProtectedRpcAuthFailure: async () => false };
+    if (spec === '@/lib/utils/youtube-url') return { extractYouTubeVideoId: () => null };
     return require(spec);
   });
   const blockedDirect = await mediaResolverMod.resolveCoursePdfUrl('//evil.example.com/phish.pdf', () => {});

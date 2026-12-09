@@ -2,6 +2,7 @@ import type { CourseItem, CourseModule } from '@/lib/data/courses-types';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { mapTreeDataToModules } from '@/features/courses/course-tree-mapper';
+import { hydrateMissingExamAttemptsMeta } from '@/features/courses/course-exam-meta-hydrator';
 import { formatGradeLevel } from '@/lib/utils/grades';
 import {
   buildActiveEnrollmentMap,
@@ -125,7 +126,11 @@ export async function loadCourseDetailTree(courseId: string): Promise<CourseDeta
   if (bundleRes.error) {
     if (await handleProtectedRpcAuthFailure(bundleRes.error, supabase)) return loadGuestCourseDetailFallback(supabase, courseId);
   } else if (bundleRes.data?.kind === 'bundle_v2') {
-    return parseBundlePayload(bundleRes.data);
+    const parsed = parseBundlePayload(bundleRes.data);
+    if (parsed.course) {
+      parsed.rawModules = await hydrateMissingExamAttemptsMeta(supabase, session.user.id, parsed.rawModules);
+    }
+    return parsed;
   }
 
   const { data: c, error: courseError } = await supabase.from('courses').select('*').eq('id', courseId).is('deleted_at', null).maybeSingle();
@@ -151,7 +156,9 @@ export async function loadCourseDetailTree(courseId: string): Promise<CourseDeta
     buildCourseModuleMap((linksRes.data || []) as CourseModuleLink[]),
     buildActiveEnrollmentMap((enrollmentsRes.data || []) as EnrollmentRecord[], Date.now(), new Set((rejectedRes.data || []).map((r: { id: string }) => r.id)))
   );
-  const rawModules = Array.isArray(treeRes.data) ? mapTreeDataToModules(treeRes.data) : [];
+  const rawModules = Array.isArray(treeRes.data)
+    ? await hydrateMissingExamAttemptsMeta(supabase, session.user.id, mapTreeDataToModules(treeRes.data))
+    : [];
   const hasStaffOrServerUnlock = rawModules.some((m) => m.lectures.some((l) => l.isUnlocked));
   const rawCompleted = (Array.isArray(completionsRes.data) ? completionsRes.data : []).map((row: { lesson_id?: string }) => row.lesson_id || '');
   const built = buildCourseItem(c, rawModules, { ...access, hasContentAccess: access.hasContentAccess || hasStaffOrServerUnlock }, rawCompleted);

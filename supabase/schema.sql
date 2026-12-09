@@ -1817,6 +1817,16 @@ BEGIN
                     'best_percentage', (
                       SELECT MAX(ea.score_percentage) FROM public.exam_attempts ea
                       WHERE ea.exam_id = e.id AND ea.student_id = v_student_id AND ea.status = 'submitted' AND ea.passed = true
+                    ),
+                    'max_attempts', e.max_attempts,
+                    'student_attempts_count', (
+                      SELECT COUNT(*)::INT FROM public.exam_attempts ea
+                      WHERE ea.exam_id = e.id AND ea.student_id = v_student_id AND ea.status IN ('submitted', 'expired_submitted')
+                    ),
+                    'best_attempt_id', (
+                      SELECT ea.id FROM public.exam_attempts ea
+                      WHERE ea.exam_id = e.id AND ea.student_id = v_student_id AND ea.status IN ('submitted', 'expired_submitted')
+                      ORDER BY ea.passed DESC, ea.score_percentage DESC NULLS LAST, ea.submitted_at DESC LIMIT 1
                     )
                   )
                   FROM public.exams e

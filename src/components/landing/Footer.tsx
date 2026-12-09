@@ -2,7 +2,9 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Facebook, Instagram, Youtube, ShieldCheck } from 'lucide-react';
+import { Facebook, Instagram, Youtube, ShieldCheck, Code2, ArrowUpRight } from 'lucide-react';
+
+const DEVELOPER_LINK: string | null = null;
 
 export function Footer() {
   return (
@@ -101,15 +103,41 @@ export function Footer() {
                 <span>جميع الحقوق محفوظة © {new Date().getFullYear()} لمنصة الأستاذ عمار رزق</span>
               </div>
 
-              {/* Ultra Clean Developer Credit Badge */}
-              <div
-                className="inline-flex flex-wrap max-w-full items-center gap-1 sm:gap-1.5 rounded-lg border border-slate-200 dark:border-teal-500/20 bg-slate-50 dark:bg-[#071719] px-2 sm:px-2.5 py-0.5 font-mono text-[10px] sm:text-[11px] text-slate-600 dark:text-slate-300 shadow-sm"
-                dir="ltr"
-              >
-                <span>{'<Developed by="'}</span>
-                <span className="font-bold text-[#134647] dark:text-[#34D399]">Abdallah Rizk</span>
-                <span>{'" andPowered=true />'}</span>
-              </div>
+              {/* Refined Developer Credit Badge */}
+              {(() => {
+                const badgeContent = (
+                  <>
+                    <span className="flex h-5 w-5 items-center justify-center rounded-full bg-bio-teal/10 text-bio-teal dark:bg-emerald-500/15 dark:text-emerald-400 transition-transform duration-200 group-hover:scale-105">
+                      <Code2 className="h-3 w-3" />
+                    </span>
+                    <span className="font-medium text-slate-500 dark:text-slate-400">Developed by</span>
+                    <span className="font-extrabold text-[#134647] dark:text-[#34D399] tracking-tight">
+                      Abdallah Rizk
+                    </span>
+                    {DEVELOPER_LINK && (
+                      <ArrowUpRight className="h-3 w-3 text-slate-400 group-hover:text-bio-teal dark:group-hover:text-emerald-400 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                    )}
+                  </>
+                );
+                const badgeClass =
+                  'group inline-flex flex-wrap max-w-full items-center gap-1.5 rounded-full border border-slate-200/90 dark:border-teal-500/25 bg-gradient-to-r from-slate-50 to-white dark:from-[#071719] dark:to-[#091D20] px-3 py-1 text-[11px] sm:text-xs shadow-sm transition-all duration-200 hover:border-bio-teal/40 dark:hover:border-emerald-400/40 hover:shadow-md cursor-pointer select-none';
+
+                return DEVELOPER_LINK ? (
+                  <a
+                    href={DEVELOPER_LINK}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className={badgeClass}
+                    dir="ltr"
+                  >
+                    {badgeContent}
+                  </a>
+                ) : (
+                  <div className={badgeClass} dir="ltr">
+                    {badgeContent}
+                  </div>
+                );
+              })()}
 
               <div>
                 <Link

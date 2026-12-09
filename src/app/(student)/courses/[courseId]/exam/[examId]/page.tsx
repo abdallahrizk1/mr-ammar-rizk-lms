@@ -42,6 +42,8 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
   const [remainingSeconds, setRemainingSeconds] = useState(20 * 60);
   const [passingScorePercent, setPassingScorePercent] = useState<number>(50);
+  const [maxAttempts, setMaxAttempts] = useState<number | null>(null);
+  const [previousAttemptsCount, setPreviousAttemptsCount] = useState<number>(0);
   const [serverTitle, setServerTitle] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
@@ -73,7 +75,7 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase });
       if (!session?.user) {
-        return { attemptId: null, remainingSeconds: 20 * 60, exam_title: null, passingScorePercent: 50, questions: [], errorMessage: 'يجب تسجيل الدخول أولاً لأداء الامتحان', unauthenticated: true };
+        return { attemptId: null, remainingSeconds: 20 * 60, exam_title: null, passingScorePercent: 50, maxAttempts: null, previousAttemptsCount: 0, questions: [], errorMessage: 'يجب تسجيل الدخول أولاً لأداء الامتحان', unauthenticated: true };
       }
       return fetchStudentExamSession(examId, supabase);
     },
@@ -96,6 +98,8 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
       setRemainingSeconds(res.remainingSeconds);
       setServerTitle(res.exam_title);
       setPassingScorePercent(res.passingScorePercent);
+      setMaxAttempts(res.maxAttempts ?? null);
+      setPreviousAttemptsCount(res.previousAttemptsCount ?? 0);
       setQuestions(res.questions);
       setErrorMessage(res.errorMessage);
     }
@@ -174,7 +178,7 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
       } catch {}
       const resolvedTitle = serverTitle || examTitle;
       const result: ExamSubmissionResult = { attemptId, totalQuestions: questions.length, solvedCount: solved, correctCount: correct, score, percentage: pct, isPassed: passed, passingScorePercent };
-      recordExamSubmission({ examId, courseId, isHomework, score, total: questions.length, percentage: pct, isPassed: passed, examTitle: resolvedTitle, submittedAt: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) });
+      recordExamSubmission({ examId, attemptId, attemptsUsed: previousAttemptsCount + 1, courseId, isHomework, score, total: questions.length, percentage: pct, isPassed: passed, examTitle: resolvedTitle, submittedAt: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) });
       setWrongCount(questions.length - correct);
       setSubmissionResult(result);
       try { localStorage.removeItem(storageKey); localStorage.removeItem(`lms_exam_draft_${examId}`); } catch {}
@@ -226,7 +230,7 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
         <div className="lg:col-span-4"><QuestionNavigator questions={questions} currentIndex={currentIndex} answers={answers} flagged={flagged} onSelectIndex={(idx) => setCurrentIndex(idx)} onToggleFlag={handleToggleFlag} /></div>
       </div>
       {warningCounts && <UnansweredWarningModal unansweredCount={warningCounts.unanswered} flaggedCount={warningCounts.flagged} onCancel={() => setWarningCounts(null)} onConfirm={executeFinalSubmit} />}
-      {submissionResult && <ExamResultModal courseId={courseId} examTitle={displayTitle} result={submissionResult} wrongCount={wrongCount} onRetake={() => { try { localStorage.removeItem(`lms_exam_draft_${examId}`); } catch {} setAttemptId(null); setAnswers({}); setFlagged({}); setSubmissionResult(null); setWrongCount(0); setShowReviewModal(false); setSubmitError(''); setCurrentIndex(0); setRetakeNonce((n) => n + 1); }} onViewAnswers={() => setShowReviewModal(true)} />}
+      {submissionResult && <ExamResultModal courseId={courseId} examTitle={displayTitle} result={submissionResult} wrongCount={wrongCount} canRetake={maxAttempts === null || (previousAttemptsCount + 1) < maxAttempts} onRetake={() => { try { localStorage.removeItem(`lms_exam_draft_${examId}`); } catch {} setAttemptId(null); setAnswers({}); setFlagged({}); setSubmissionResult(null); setWrongCount(0); setShowReviewModal(false); setSubmitError(''); setCurrentIndex(0); setRetakeNonce((n) => n + 1); }} onViewAnswers={() => setShowReviewModal(true)} />}
       {showReviewModal && attemptId && <AnswerReviewModal attemptId={attemptId} examName={displayTitle} onClose={() => setShowReviewModal(false)} />}
     </div>
   );

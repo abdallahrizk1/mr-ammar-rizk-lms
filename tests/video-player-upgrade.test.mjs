@@ -18,6 +18,7 @@ test('Video Player Architecture: All 5 modular files exist and each is strictly 
     'useWatchProgressSync.ts',
     'useVideoGestures.ts',
     'VideoPlayerControls.tsx',
+    'VideoSettingsMenu.tsx',
     'CrossPlatformHlsPlayer.tsx',
     'DoubleTapRippleOverlay.tsx',
   ];

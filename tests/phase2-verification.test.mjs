@@ -158,14 +158,16 @@ test('Forum Page: Implements 3 tabs and Voice Note player', () => {
 // 9. Sequential 50% Lock verification
 test('Sequential 50% Lock: Course details page dynamically unlocks next lecture based on 50% quiz and homework submission', () => {
   const courseDetailFile = path.join(srcDir, 'app', '(student)', 'courses', '[courseId]', 'page.tsx');
+  const hydratorFile = path.join(srcDir, 'features', 'courses', 'course-exam-meta-hydrator.ts');
   assert.ok(fs.existsSync(courseDetailFile), 'Course detail page must exist');
   const content = fs.readFileSync(courseDetailFile, 'utf8');
+  const hydratorContent = fs.readFileSync(hydratorFile, 'utf8');
   assert.ok(
-    content.includes('prev.quiz.isPassed') && content.includes('prev.homework.isSubmitted'),
+    content.includes('computeDynamicCourseModules') && hydratorContent.includes('prev.quiz.isPassed') && hydratorContent.includes('prev.homework.isSubmitted'),
     'Course detail page must enforce sequential lock requiring quiz pass and homework submit'
   );
   assert.ok(
-    content.includes('getStoredExamSubmissions'),
+    content.includes('getStoredExamSubmissions') && hydratorContent.includes('getStoredExamSubmissions'),
     'Course detail page must read actual exam submissions from storage'
   );
 });
@@ -276,10 +278,12 @@ test('In-App Notifications: Zero native window.alert or window.confirm calls in 
 // 17. Video Player Controls & Playback
 test('Video Player Controls: Seek bar, speed (with 1.75x), skip buttons, volume, fullscreen, and HH:MM:SS formatVideoTime', () => {
   const controlsFile = path.join(srcDir, 'features', 'video-player', 'VideoPlayerControls.tsx');
+  const settingsFile = path.join(srcDir, 'features', 'video-player', 'VideoSettingsMenu.tsx');
   const playerFile = path.join(srcDir, 'features', 'video-player', 'CrossPlatformHlsPlayer.tsx');
   const engineFile = path.join(srcDir, 'features', 'video-player', 'useHlsEngine.ts');
   const syncFile = path.join(srcDir, 'features', 'video-player', 'useWatchProgressSync.ts');
   const controlsContent = fs.readFileSync(controlsFile, 'utf8');
+  const settingsContent = fs.readFileSync(settingsFile, 'utf8');
   const playerContent = fs.readFileSync(playerFile, 'utf8');
   const engineContent = fs.readFileSync(engineFile, 'utf8');
   const syncContent = fs.readFileSync(syncFile, 'utf8');
@@ -305,7 +309,8 @@ test('Video Player Controls: Seek bar, speed (with 1.75x), skip buttons, volume,
   assert.ok(playerContent.includes('muted={isMuted}'), 'Must bind muted={isMuted} on <video> element');
   assert.ok(playerContent.includes('fullscreenchange'), 'Must sync fullscreen state on Escape key');
   assert.ok(controlsContent.includes('flex-nowrap'), 'Controls row must not wrap');
-  assert.ok(controlsContent.includes('left-1/2 -translate-x-1/2'), 'Speed menu must be centered above button');
+  assert.ok(controlsContent.includes('VideoSettingsMenu'), 'Controls must use unified VideoSettingsMenu');
+  assert.ok(settingsContent.includes('max-h-[140px] sm:max-h-[260px] overflow-y-auto'), 'VideoSettingsMenu must constrain dropdown height inside 16:9 mobile viewport');
   assert.ok(controlsContent.includes('fixed inset-0 z-40 bg-transparent'), 'Must render click-outside backdrop for open popups');
   assert.ok(playerContent.includes('playsInline') && playerContent.includes('webkit-playsinline'), 'Video element must support iOS inline playback');
   assert.ok(playerContent.includes('webkitEnterFullscreen'), 'Video player must support iOS Safari fullscreen fallback');
@@ -325,12 +330,14 @@ test('Video Player Controls: Seek bar, speed (with 1.75x), skip buttons, volume,
 // 18. Video Player Mobile Responsiveness & YouTube Gestures
 test('Video Player Mobile Responsiveness & YouTube Gestures: 320px–768px fit, Mobile Speed/Quality Visibility & Memory Ceiling', () => {
   const controlsFile = path.join(srcDir, 'features', 'video-player', 'VideoPlayerControls.tsx');
+  const settingsFile = path.join(srcDir, 'features', 'video-player', 'VideoSettingsMenu.tsx');
   const playerFile = path.join(srcDir, 'features', 'video-player', 'CrossPlatformHlsPlayer.tsx');
   const engineFile = path.join(srcDir, 'features', 'video-player', 'useHlsEngine.ts');
   const gesturesFile = path.join(srcDir, 'features', 'video-player', 'useVideoGestures.ts');
   const rippleFile = path.join(srcDir, 'features', 'video-player', 'DoubleTapRippleOverlay.tsx');
 
   const controlsContent = fs.readFileSync(controlsFile, 'utf8');
+  const settingsContent = fs.readFileSync(settingsFile, 'utf8');
   const playerContent = fs.readFileSync(playerFile, 'utf8');
   const engineContent = fs.readFileSync(engineFile, 'utf8');
   const gesturesContent = fs.readFileSync(gesturesFile, 'utf8');
@@ -339,8 +346,9 @@ test('Video Player Mobile Responsiveness & YouTube Gestures: 320px–768px fit, 
   // 1. Mobile compact classes preventing horizontal clipping on 320px-425px & popover containment
   assert.ok(controlsContent.includes('gap-0.5') && controlsContent.includes('h-7'), 'Controls must use compact sizes (h-7, gap-0.5) for narrow viewports');
   assert.ok(controlsContent.includes('text-[9px]'), 'Controls must use ultra-compact 9px text for narrow viewports');
+  assert.ok(controlsContent.includes('hidden min-[420px]:flex'), 'Direct inline audio bar must hide below 420px to prevent 320px overlap');
   assert.ok(controlsContent.includes('hidden lg:block'), 'Volume slider must be hidden below lg to avoid clipping at 768px with open sidebar');
-  assert.ok(controlsContent.includes('max-h-32'), 'Speed and quality popups must be constrained on mobile (max-h-32) to prevent clipping in 16:9 frame');
+  assert.ok(settingsContent.includes('max-h-[140px] sm:max-h-[260px] overflow-y-auto'), 'Unified settings popup must constrain height on 320px mobile to prevent clipping in 16:9 frame');
 
   // 2. YouTube double tap gestures & single-tap touch visibility toggle
   assert.ok(playerContent.includes('touch-manipulation'), 'Player container must specify touch-manipulation to eliminate mobile double-tap zoom delay');
