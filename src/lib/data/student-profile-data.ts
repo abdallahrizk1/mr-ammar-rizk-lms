@@ -29,11 +29,12 @@ export interface EnrolledCourseItem {
 
 export interface InvoiceItem {
   id: string;
+  referenceNumber?: string;
   courseTitle: string;
   amount: string;
-  method: 'كود سنتر' | 'فودافون كاش' | 'إنستا باي';
+  method: 'كود سنتر' | 'فودافون كاش' | 'إنستا باي' | 'مجاني';
   date: string;
-  status: 'مفعل نهائياً' | 'تفعيل مؤقت قيد المراجعة';
+  status: 'مفعل نهائياً' | 'تفعيل مؤقت قيد المراجعة' | 'مرفوض';
 }
 
 export interface LoginSessionItem {

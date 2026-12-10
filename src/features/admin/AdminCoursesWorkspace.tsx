@@ -19,6 +19,16 @@ export function AdminCoursesWorkspace() {
     });
   }, []);
 
+  const handleCourseDeleted = useCallback((deletedId: string) => {
+    setSelectedCourse((prevCourse) => {
+      if (prevCourse?.id === deletedId) {
+        setSelectedLesson(null);
+        return null;
+      }
+      return prevCourse;
+    });
+  }, []);
+
   return (
     <div className="space-y-6" dir="rtl">
       <div>
@@ -33,6 +43,7 @@ export function AdminCoursesWorkspace() {
       <CourseBuilder
         selectedCourseId={selectedCourse?.id}
         onSelectCourse={handleSelectCourse}
+        onCourseDeleted={handleCourseDeleted}
       />
 
       {selectedCourse && (

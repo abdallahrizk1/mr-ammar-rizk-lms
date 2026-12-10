@@ -7,7 +7,9 @@ import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { PaginationControls } from '@/components/ui/PaginationControls';
 import { formatEducationType, formatGradeShort } from '@/lib/utils/grades';
+import { normalizeDigits } from '@/lib/utils/input-normalizer';
 import { StudentDetailModal } from './StudentDetailModal';
+import { StudentMobileCards } from './StudentMobileCards';
 
 const PAGE_SIZE = 20;
 
@@ -68,7 +70,7 @@ export function StudentManager() {
         .is('deleted_at', null)
         .order('created_at', { ascending: false });
 
-      const safeSearch = debouncedQuery.replace(/[,().%*\\'"`;:_]/g, '').trim();
+      const safeSearch = normalizeDigits(debouncedQuery).replace(/[,().%*\\'"`;:_]/g, '').trim();
       if (safeSearch) {
         query = query.or(`full_name.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,parent_phone.ilike.%${safeSearch}%`);
       }
@@ -115,25 +117,16 @@ export function StudentManager() {
     students.forEach((s) => {
       const statusLabel = s.review_status === 'suspended' ? 'موقوف' : s.is_verified_by_admin ? 'موثق ومعتمد' : 'بانتظار المراجعة';
       csv += [
-        sanitizeCsvCell(s.full_name),
-        sanitizeCsvCell(s.phone),
-        sanitizeCsvCell(s.parent_phone),
-        sanitizeCsvCell(formatGradeShort(s.grade_level)),
-        sanitizeCsvCell(formatEducationType(s.education_type)),
-        sanitizeCsvCell(s.governorate),
-        sanitizeCsvCell(statusLabel),
-        sanitizeCsvCell(s.created_at.split('T')[0] || ''),
+        sanitizeCsvCell(s.full_name), sanitizeCsvCell(s.phone), sanitizeCsvCell(s.parent_phone),
+        sanitizeCsvCell(formatGradeShort(s.grade_level)), sanitizeCsvCell(formatEducationType(s.education_type)),
+        sanitizeCsvCell(s.governorate), sanitizeCsvCell(statusLabel), sanitizeCsvCell(s.created_at.split('T')[0] || ''),
       ].join(',') + '\n';
     });
-
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `كشف_طلاب_منصة_عمار_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    link.href = url; link.setAttribute('download', `كشف_طلاب_منصة_عمار_${Date.now()}.csv`);
+    document.body.appendChild(link); link.click(); document.body.removeChild(link);
     setTimeout(() => URL.revokeObjectURL(url), 5000);
   };
 
@@ -166,8 +159,8 @@ export function StudentManager() {
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="ابحث باسم الطالب، رقم هاتف الطالب، أو رقم ولي الأمر..."
-          className="w-full rounded-xl border border-slate-300 bg-slate-50 dark:bg-[#071719] dark:border-teal-500/30 pl-3.5 pr-10 py-2.5 text-xs sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-bio-teal"
+          placeholder="ابحث بالاسم أو هاتف الطالب/ولي الأمر..."
+          className="w-full rounded-xl border border-slate-300 bg-slate-50 dark:bg-[#071719] dark:border-teal-500/30 pl-3.5 pr-10 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-bio-teal"
         />
         <Search className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
       </div>
@@ -177,7 +170,13 @@ export function StudentManager() {
       ) : students.length === 0 ? (
         <div className="p-8 text-center text-xs text-slate-400">لا يوجد طلاب مطابقين للبحث</div>
       ) : (
-        <div className="overflow-x-auto">
+        <>
+        <StudentMobileCards
+          students={students}
+          onToggleVerification={toggleVerification}
+          onSelectStudent={setSelectedStudent}
+        />
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-right text-xs">
             <thead className="bg-slate-50 dark:bg-[#071719] text-slate-600 dark:text-teal-300 border-b">
               <tr>
@@ -230,6 +229,7 @@ export function StudentManager() {
             </tbody>
           </table>
         </div>
+        </>
       )}
 
       <PaginationControls currentPage={currentPage} totalItems={totalStudents} pageSize={PAGE_SIZE} onPageChange={setCurrentPage} itemLabel="طالب" />

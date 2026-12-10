@@ -194,9 +194,16 @@ export async function resolveAuthorizedMediaUrlAction(
     if (!itemId || !UUID_RE.test(itemId)) return { success: false, error: 'معرف المحتوى غير صالح' };
     const supabase = await createServerSupabase();
     const { data, error } = await supabase.rpc('get_authorized_lesson_item_content', { p_item_id: itemId });
-    if (error || !data?.r2_path_or_url) return { success: false, error: error?.message || 'المحتوى غير متاح أو مقفول' };
+    if (error || !data) return { success: false, error: error?.message || 'المحتوى غير متاح أو مقفول' };
 
-    const rawUrl = String(data.r2_path_or_url).trim();
+    const rawUrl = String(data.r2_path_or_url || '').trim();
+    const isPdfType = data.item_type === 'pdf' || data.item_type === 'solution_pdf';
+    if (!rawUrl || rawUrl.startsWith('#') || rawUrl === '/#') {
+      if (isPdfType) {
+        return { success: true, url: '', title: data.title, itemType: data.item_type, videoProvider: data.video_provider };
+      }
+      return { success: false, error: 'رابط المحتوى غير مرفق بعد' };
+    }
     if (data.video_provider === 'youtube_unlisted') {
       return { success: true, url: rawUrl, title: data.title, itemType: data.item_type, videoProvider: 'youtube_unlisted' };
     }

@@ -1,8 +1,9 @@
 'use client';
 
-import React from 'react';
-import { MessageCircle, Clock, CheckCircle2, User } from 'lucide-react';
+import React, { useState } from 'react';
+import { MessageCircle, Clock, CheckCircle2, User, ZoomIn } from 'lucide-react';
 import { ForumPostItem } from '@/lib/data/forum-data';
+import { ImageLightboxModal } from '@/components/ui/ImageLightboxModal';
 import { ForumVoiceNotePlayer } from './ForumVoiceNotePlayer';
 
 interface ForumPostCardProps {
@@ -11,6 +12,7 @@ interface ForumPostCardProps {
 
 export function ForumPostCard({ post }: ForumPostCardProps) {
   const isAnswered = post.status === 'answered';
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20] space-y-3" dir="rtl">
@@ -60,15 +62,19 @@ export function ForumPostCard({ post }: ForumPostCardProps) {
         </p>
 
         {post.questionImageUrl && (
-          <div className="rounded-xl border border-slate-200 dark:border-teal-500/20 bg-slate-50 dark:bg-[#071719] p-2 max-w-sm">
-            <span className="text-[10px] font-bold text-slate-400 block mb-1">
-              📷 صورة مرفقة:
-            </span>
+          <div className="rounded-xl border border-slate-200 dark:border-teal-500/20 bg-slate-50 dark:bg-[#071719] p-2 max-w-sm space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold text-slate-400">📷 صورة مرفقة:</span>
+              <button type="button" onClick={() => setLightboxUrl(post.questionImageUrl!)} className="inline-flex items-center gap-1 rounded-lg bg-slate-900/80 hover:bg-slate-900 dark:bg-emerald-600 text-white px-2 py-0.5 text-[10px] font-bold transition">
+                <ZoomIn className="h-3 w-3" /><span>تكبير الصورة</span>
+              </button>
+            </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={post.questionImageUrl}
               alt="صورة السؤال"
-              className="rounded-lg object-contain max-h-48 w-full"
+              onClick={() => setLightboxUrl(post.questionImageUrl!)}
+              className="rounded-lg object-contain max-h-48 w-full cursor-zoom-in"
             />
           </div>
         )}
@@ -90,12 +96,18 @@ export function ForumPostCard({ post }: ForumPostCardProps) {
           )}
 
           {post.replyImageUrl && (
-            <div className="rounded-xl border border-bio-teal/20 bg-white dark:bg-[#091D20] p-2 max-w-sm">
+            <div className="rounded-xl border border-bio-teal/20 bg-white dark:bg-[#091D20] p-2 max-w-sm space-y-1.5">
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setLightboxUrl(post.replyImageUrl!)} className="inline-flex items-center gap-1 rounded-lg bg-slate-900/80 hover:bg-slate-900 dark:bg-emerald-600 text-white px-2 py-0.5 text-[10px] font-bold transition">
+                  <ZoomIn className="h-3 w-3" /><span>تكبير الصورة</span>
+                </button>
+              </div>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={post.replyImageUrl}
                 alt="صورة توضيحية من المدرس"
-                className="rounded-lg object-contain max-h-52 w-full"
+                onClick={() => setLightboxUrl(post.replyImageUrl!)}
+                className="rounded-lg object-contain max-h-52 w-full cursor-zoom-in"
               />
             </div>
           )}
@@ -106,6 +118,10 @@ export function ForumPostCard({ post }: ForumPostCardProps) {
             </div>
           )}
         </div>
+      )}
+
+      {lightboxUrl && (
+        <ImageLightboxModal imageUrl={lightboxUrl} onClose={() => setLightboxUrl(null)} />
       )}
     </div>
   );

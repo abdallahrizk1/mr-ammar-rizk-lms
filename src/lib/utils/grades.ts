@@ -1,6 +1,6 @@
 /**
  * Shared curriculum grade levels and education track definitions.
- * Platform serves 3rd Prep (العلوم) and 1st Secondary (العلوم المتكاملة).
+ * Platform serves 3rd Prep (العلوم) and 1st–3rd Secondary (العلوم المتكاملة والأحياء).
  */
 
 export interface GradeOption {
@@ -27,6 +27,18 @@ export const PLATFORM_GRADES: readonly GradeOption[] = [
     shortLabel: 'أولى ثانوي (علوم متكاملة)',
     subject: 'العلوم المتكاملة',
   },
+  {
+    value: '2',
+    label: 'الصف الثاني الثانوي (الأحياء)',
+    shortLabel: 'تانية ثانوي (أحياء)',
+    subject: 'الأحياء',
+  },
+  {
+    value: '3',
+    label: 'الصف الثالث الثانوي (الأحياء)',
+    shortLabel: 'تالتة ثانوي (أحياء)',
+    subject: 'الأحياء',
+  },
 ] as const;
 
 export const EDUCATION_TRACK_OPTIONS = [
@@ -39,6 +51,8 @@ export const LANDING_COURSE_FILTERS = [
   { id: 'all', label: 'الكل' },
   { id: 'prep_3', label: 'تالتة إعدادي (علوم)' },
   { id: '1', label: 'أولى ثانوي (علوم متكاملة)' },
+  { id: '2', label: 'تانية ثانوي (أحياء)' },
+  { id: '3', label: 'تالتة ثانوي (أحياء)' },
   { id: 'free', label: 'مجاني' },
 ] as const;
 
@@ -46,9 +60,9 @@ export function formatGradeLevel(gradeLevel?: string | number | null): string {
   const val = String(gradeLevel ?? '').trim();
   if (val === 'prep_3') return 'الصف الثالث الإعدادي (العلوم)';
   if (val === '1') return 'الصف الأول الثانوي (العلوم المتكاملة)';
-  if (val === 'all') return 'الصف الثالث الإعدادي والأول الثانوي';
-  if (val === '2') return 'الصف الثاني الثانوي';
-  if (val === '3') return 'الصف الثالث الثانوي';
+  if (val === 'all') return 'جميع الصفوف الدراسية';
+  if (val === '2') return 'الصف الثاني الثانوي (الأحياء)';
+  if (val === '3') return 'الصف الثالث الثانوي (الأحياء)';
   return 'الصف الأول الثانوي (العلوم المتكاملة)';
 }
 
@@ -56,9 +70,9 @@ export function formatGradeShort(gradeLevel?: string | number | null): string {
   const val = String(gradeLevel ?? '').trim();
   if (val === 'prep_3') return 'تالتة إعدادي (علوم)';
   if (val === '1') return 'أولى ثانوي (علوم متكاملة)';
-  if (val === 'all') return 'تالتة إعدادي وأولى ثانوي';
-  if (val === '2') return 'تانية ثانوي';
-  if (val === '3') return 'تالتة ثانوي';
+  if (val === 'all') return 'جميع الصفوف';
+  if (val === '2') return 'تانية ثانوي (أحياء)';
+  if (val === '3') return 'تالتة ثانوي (أحياء)';
   return 'أولى ثانوي (علوم متكاملة)';
 }
 

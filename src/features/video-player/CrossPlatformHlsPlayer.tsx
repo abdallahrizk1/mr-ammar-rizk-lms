@@ -21,7 +21,7 @@ const lockLandscape = () => (screen.orientation as { lock?: (m: string) => Promi
 const enablePitch = (v: HTMLVideoElement | null) => {
   if (!v) return;
   const el = v as HTMLVideoElement & { preservesPitch?: boolean; webkitPreservesPitch?: boolean; mozPreservesPitch?: boolean };
-  el.preservesPitch = el.webkitPreservesPitch = el.mozPreservesPitch = true;
+  el.preservesPitch = true; el.webkitPreservesPitch = true; el.mozPreservesPitch = true;
 };
 const isBufferedAt = (v: HTMLVideoElement | null, sec: number) => {
   for (let i = 0; v?.buffered && i < v.buffered.length; i++) if (sec >= v.buffered.start(i) && sec <= v.buffered.end(i)) return true;

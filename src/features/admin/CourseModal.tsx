@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { PLATFORM_GRADES } from '@/lib/utils/grades';
 import type { AdminCourse } from './admin-types';
 
 interface CourseModalProps {
@@ -70,44 +71,43 @@ export function CourseModal({
         <form onSubmit={onSave} className="space-y-3.5">
           <div>
             <label className="block text-xs font-bold mb-1">اسم الكورس *</label>
-            <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثال: الكورس الشامل - العلوم المتكاملة (أولى ثانوي)" className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm dark:bg-[#071719] dark:border-teal-500/30" required />
+            <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثال: الكورس الشامل - العلوم المتكاملة (أولى ثانوي)" className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-base sm:text-sm dark:bg-[#071719] dark:border-teal-500/30" required />
           </div>
 
           <div>
             <label className="block text-xs font-bold mb-1">الوصف التفصيلي</label>
-            <textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="وصف محتويات الكورس وأهم النقاط..." rows={2} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm dark:bg-[#071719] dark:border-teal-500/30" />
+            <textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="وصف محتويات الكورس وأهم النقاط..." rows={2} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-base sm:text-sm dark:bg-[#071719] dark:border-teal-500/30" />
           </div>
 
           <div>
             <label className="block text-xs font-bold mb-1">رابط صورة الغلاف</label>
-            <input type="text" value={bannerImageUrl} onChange={(e) => setBannerImageUrl(e.target.value)} placeholder="https://... أو /images/teacher-circle.png" className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm dark:bg-[#071719] dark:border-teal-500/30 text-left" dir="ltr" />
+            <input type="text" value={bannerImageUrl} onChange={(e) => setBannerImageUrl(e.target.value)} placeholder="https://... أو /images/teacher-circle.png" className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-base sm:text-sm dark:bg-[#071719] dark:border-teal-500/30 text-left" dir="ltr" />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold mb-1">السعر (ج.م) *</label>
-              <input type="number" value={price} onChange={(e) => setPrice(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm dark:bg-[#071719] dark:border-teal-500/30 text-left" dir="ltr" required />
+              <input type="number" value={price} onChange={(e) => setPrice(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-base sm:text-sm dark:bg-[#071719] dark:border-teal-500/30 text-left" dir="ltr" required />
             </div>
             <div>
               <label className="block text-xs font-bold mb-1">مدة الصلاحية (أيام) *</label>
-              <input type="number" value={validityDays} onChange={(e) => setValidityDays(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-xs sm:text-sm dark:bg-[#071719] dark:border-teal-500/30 text-left" dir="ltr" required />
+              <input type="number" value={validityDays} onChange={(e) => setValidityDays(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-base sm:text-sm dark:bg-[#071719] dark:border-teal-500/30 text-left" dir="ltr" required />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold mb-1">الصف الدراسي</label>
-              <select value={gradeLevel} onChange={(e) => setGradeLevel(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs dark:bg-[#071719] dark:border-teal-500/30">
-                <option value="prep_3">الصف الثالث الإعدادي (العلوم)</option>
-                <option value="1">الصف الأول الثانوي (العلوم المتكاملة)</option>
-                {gradeLevel === '2' && <option value="2">الصف الثاني الثانوي</option>}
-                {gradeLevel === '3' && <option value="3">الصف الثالث الثانوي</option>}
-                <option value="all">الصفين (تالتة إعدادي وأولى ثانوي)</option>
+              <select value={gradeLevel} onChange={(e) => setGradeLevel(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-base sm:text-xs dark:bg-[#071719] dark:border-teal-500/30">
+                {PLATFORM_GRADES.map((g) => (
+                  <option key={g.value} value={g.value}>{g.label}</option>
+                ))}
+                <option value="all">جميع الصفوف الدراسية</option>
               </select>
             </div>
             <div>
               <label className="block text-xs font-bold mb-1">نوع التعليم</label>
-              <select value={educationType} onChange={(e) => setEducationType(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs dark:bg-[#071719] dark:border-teal-500/30">
+              <select value={educationType} onChange={(e) => setEducationType(e.target.value)} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-base sm:text-xs dark:bg-[#071719] dark:border-teal-500/30">
                 <option value="general">عام</option>
                 <option value="azhar">أزهري</option>
                 <option value="languages">لغات</option>

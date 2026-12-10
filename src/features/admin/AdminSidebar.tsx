@@ -36,6 +36,7 @@ export function AdminSidebar({ user, className = '', onItemClick }: AdminSidebar
               key={item.href}
               href={item.href}
               prefetch={false}
+              aria-current={isActive ? 'page' : undefined}
               onClick={onItemClick}
               className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition ${
                 isActive

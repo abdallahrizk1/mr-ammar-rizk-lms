@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession } from '@/lib/supabase/client-session';
 import { AdminTopNavbar } from '@/features/admin/AdminTopNavbar';
 import { AdminSidebar } from '@/features/admin/AdminSidebar';
+import { AdminSessionProvider } from '@/features/admin/AdminSessionContext';
 import type { AdminUserSession } from '@/features/admin/admin-types';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -197,7 +198,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         )}
 
         <main className="flex-1 min-w-0">
-          {children}
+          <AdminSessionProvider user={user}>{children}</AdminSessionProvider>
         </main>
       </div>
     </div>

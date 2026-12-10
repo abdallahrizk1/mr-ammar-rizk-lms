@@ -155,8 +155,8 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
       for (const mod of modules) {
         for (const lec of mod.lectures) {
           if (lec.id === targetId && lec.isUnlocked) { void handlePlayVideo(lec.video.hlsUrl, lec.video.title, lec.id); return; }
-          if (hasCourseAccess && lec.isUnlocked && `${lec.id}-sol-q` === targetId && (lec.quiz.isPassed || lec.solution.quizSolutionUnlocked)) { void handlePlayVideo(lec.solution.quizVideoUrl, lec.solution.quizVideoTitle, `${lec.id}-sol-q`); return; }
-          if (hasCourseAccess && lec.isUnlocked && `${lec.id}-sol-hw` === targetId && (lec.homework.isSubmitted || lec.solution.homeworkSolutionUnlocked)) { void handlePlayVideo(lec.solution.homeworkVideoUrl, lec.solution.homeworkVideoTitle, `${lec.id}-sol-hw`); return; }
+          if (hasCourseAccess && lec.isUnlocked && `${lec.id}-sol-q` === targetId && (lec.quiz.isPassed || lec.solution.quizSolutionUnlocked) && lec.solution.quizVideoUrl) { void handlePlayVideo(lec.solution.quizVideoUrl, lec.solution.quizVideoTitle, `${lec.id}-sol-q`); return; }
+          if (hasCourseAccess && lec.isUnlocked && `${lec.id}-sol-hw` === targetId && (lec.homework.isSubmitted || lec.homework.isPassed || lec.solution.homeworkSolutionUnlocked) && lec.solution.homeworkVideoUrl) { void handlePlayVideo(lec.solution.homeworkVideoUrl, lec.solution.homeworkVideoTitle, `${lec.id}-sol-hw`); return; }
         }
       }
     } catch {}
@@ -219,7 +219,7 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
             onOpenQuizModal={(lec) => setActiveQuizLecture(lec)}
             onReviewExam={handleReviewExam}
             reviewLoadingExamId={reviewLoadingExamId}
-            onNotify={(msg) => showToast(msg)}
+            onNotify={(msg) => showToast(msg, undefined, msg.includes('🔒') ? 'warning' : 'success')}
           />
         </>
       )}

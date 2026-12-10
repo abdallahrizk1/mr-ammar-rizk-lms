@@ -118,13 +118,19 @@ export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
           quizVideoProvider: solVideos.quizMatch?.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2',
           quizPdfTitle: solPdfs.quizMatch?.title || 'ملف نموذج إجابة الكويز',
           quizPdfUrl: solPdfs.quizMatch?.item_id || '',
-          quizSolutionUnlocked: Boolean(solVideos.quizMatch?.is_item_unlocked || solPdfs.quizMatch?.is_item_unlocked),
+          quizSolutionUnlocked: Boolean(
+            (solVideos.quizMatch?.is_item_unlocked && solVideos.quizMatch?.unlock_after_exam_id) ||
+            (solPdfs.quizMatch?.is_item_unlocked && solPdfs.quizMatch?.unlock_after_exam_id)
+          ),
           homeworkVideoTitle: solVideos.hwMatch?.title || 'فيديو حل الواجب',
           homeworkVideoUrl: solVideos.hwMatch?.item_id || '',
           homeworkVideoProvider: solVideos.hwMatch?.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2',
           homeworkPdfTitle: solPdfs.hwMatch?.title || 'ملف نموذج إجابة الواجب',
           homeworkPdfUrl: solPdfs.hwMatch?.item_id || '',
-          homeworkSolutionUnlocked: Boolean(solVideos.hwMatch?.is_item_unlocked || solPdfs.hwMatch?.is_item_unlocked),
+          homeworkSolutionUnlocked: Boolean(
+            (solVideos.hwMatch?.is_item_unlocked && solVideos.hwMatch?.unlock_after_exam_id) ||
+            (solPdfs.hwMatch?.is_item_unlocked && solPdfs.hwMatch?.unlock_after_exam_id)
+          ),
         },
       } as LectureMaterials;
     }),

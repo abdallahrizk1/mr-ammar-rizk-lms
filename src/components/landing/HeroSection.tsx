@@ -10,10 +10,10 @@ export function HeroSection() {
         <div className="grid grid-cols-1 items-center gap-4 lg:grid-cols-12 lg:gap-6">
           <div className="lg:col-span-7 text-right">
             <h1 className="text-xl sm:text-2xl lg:text-3xl font-black leading-snug tracking-tight">
-              منصتك للعلوم والعلوم المتكاملة
+              منصتك للعلوم والأحياء والعلوم المتكاملة
             </h1>
             <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-teal-100/90 max-w-lg">
-              سواء كنت في الصف الثالث الإعدادي (العلوم) أو الصف الأول الثانوي (العلوم المتكاملة) — عام أو أزهري أو لغات، هنا ستجد الشرح التفاعلي والتدريبات وبنك الأخطاء للتفوق الكامل.
+              سواء كنت في الصف الثالث الإعدادي (العلوم) أو المرحلة الثانوية (العلوم المتكاملة والأحياء 1 و 2 و 3 ثانوي) — عام أو أزهري أو لغات، هنا ستجد الشرح التفاعلي والتدريبات وبنك الأخطاء للتفوق الكامل.
             </p>
             <div className="mt-3 sm:mt-4">
               <Link

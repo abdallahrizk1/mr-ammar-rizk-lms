@@ -44,7 +44,7 @@ export default function RootLayout({
             attribute="class"
             defaultTheme="light"
             enableSystem
-            disableTransitionOnChange={false}
+            disableTransitionOnChange={true}
           >
             <InAppBrowserBanner />
             {children}

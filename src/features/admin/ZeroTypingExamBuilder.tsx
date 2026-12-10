@@ -8,6 +8,7 @@ import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supaba
 import { PaginationControls } from '@/components/ui/PaginationControls';
 import type { AdminExam, AdminLesson } from './admin-types';
 import { CreateExamModal } from './CreateExamModal';
+import { AdminConfirmDeleteModal } from './AdminConfirmDeleteModal';
 
 const PAGE_SIZE = 12;
 
@@ -31,6 +32,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
   const [shuffleQuestions, setShuffleQuestions] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<AdminExam | null>(null);
 
   const { data: queryResult, isLoading } = useQuery<{
     exams: AdminExam[];
@@ -130,7 +132,8 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
     setIsSaving(false);
   };
 
-  const handleDeleteExam = async (id: string) => {
+  const executeDeleteExam = async (id: string) => {
+    setPendingDelete(null);
     setActionError(null);
     try {
       const supabase = createClient();
@@ -140,7 +143,10 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
       const { error } = await supabase.from('exams').update({ deleted_at: nowIso }).eq('id', id);
       if (error) { await handleProtectedRpcAuthFailure(error, supabase); setActionError(error.message || 'تعذر حذف الامتحان'); return; }
       await supabase.from('lesson_items').update({ deleted_at: nowIso }).eq('exam_id', id).is('deleted_at', null);
-      await queryClient.invalidateQueries({ queryKey: ['admin-exams-list'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-exams-list'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-audit-logs-trash'] }),
+      ]);
     } catch { setActionError('حدث خطأ أثناء الحذف'); }
   };
 
@@ -186,7 +192,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
                 </div>
                 <div className="mt-4 pt-2.5 border-t border-slate-100 dark:border-teal-500/10 flex items-center justify-between text-xs">
                   <span className="text-[11px] text-slate-500">نسبة النجاح: {ex.pass_percentage}% {ex.max_attempts ? `• ${ex.max_attempts} محاولة` : ''}</span>
-                  <button type="button" onClick={(e) => { e.stopPropagation(); handleDeleteExam(ex.id); }} className="p-1 rounded-lg text-slate-400 hover:text-rose-500 transition"><Trash2 className="h-4 w-4" /></button>
+                  <button type="button" onClick={(e) => { e.stopPropagation(); setPendingDelete(ex); }} className="p-1 rounded-lg text-slate-400 hover:text-rose-500 transition"><Trash2 className="h-4 w-4" /></button>
                 </div>
               </div>
             );
@@ -219,6 +225,15 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
         setShuffleQuestions={setShuffleQuestions}
         isSaving={isSaving}
       />
+
+      {pendingDelete && (
+        <AdminConfirmDeleteModal
+          title="تأكيد حذف الامتحان / الواجب"
+          itemName={pendingDelete.title}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => executeDeleteExam(pendingDelete.id)}
+        />
+      )}
     </div>
   );
 }

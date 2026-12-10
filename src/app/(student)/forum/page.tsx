@@ -44,12 +44,12 @@ export default function StudentForumPage() {
   const MAX_DAILY_QUESTIONS = 5;
   const remainingToday = Math.max(0, MAX_DAILY_QUESTIONS - todayQuestionsCount);
 
-  const handleAddNewQuestion = async (data: { title: string; text: string; imageUrl?: string; imageBlobUrl?: string }) => {
+  const handleAddNewQuestion = async (data: { title: string; text: string; imageUrl?: string; imageBlobUrl?: string }): Promise<{ ok: boolean; error?: string }> => {
     try {
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase });
       const user = session?.user;
-      if (!user) { setIsModalOpen(false); router.replace('/login?redirect=/forum'); return; }
+      if (!user) { setIsModalOpen(false); router.replace('/login?redirect=/forum'); return { ok: false, error: 'يرجى تسجيل الدخول أولاً' }; }
 
       const img = data.imageUrl || data.imageBlobUrl;
       const cleanImg = img && !img.startsWith('blob:') ? img : null;
@@ -69,17 +69,19 @@ export default function StudentForumPage() {
         setCurrentPage(1);
         setSuccessToast('تم إرسال سؤالك العلمي بنجاح، وسيقوم مستر عمار بالرد قريباً ✅');
         setTimeout(() => setSuccessToast(''), 4500);
+        return { ok: true };
       } else {
-        if (await handleProtectedRpcAuthFailure(error, supabase)) { setIsModalOpen(false); router.replace('/login?redirect=/forum'); return; }
+        if (await handleProtectedRpcAuthFailure(error, supabase)) { setIsModalOpen(false); router.replace('/login?redirect=/forum'); return { ok: false, error: 'انتهت جلستك، يرجى إعادة تسجيل الدخول' }; }
         const msg = error.message?.includes('FORUM_RATE_LIMIT')
           ? 'لقد استنفدت الحد المسموح (5 أسئلة خلال 24 ساعة)'
-          : (error.message || 'تعذر إرسال السؤال، يرجى المحاولة لاحقاً');
-        setErrorToast(msg);
-        setTimeout(() => setErrorToast(''), 4500);
+          : (error.message || 'تعذر إرسال السؤال، يرجى المحاولة لاحقاً').replace(/^[A-Z0-9_]+:\s*/, '');
+        return { ok: false, error: msg };
       }
     } catch {
-      setErrorToast('حدث خطأ في الاتصال بالخادم، يرجى المحاولة مجدداً');
+      const msg = 'حدث خطأ في الاتصال بالخادم، يرجى المحاولة مجدداً';
+      setErrorToast(msg);
       setTimeout(() => setErrorToast(''), 4500);
+      return { ok: false, error: msg };
     }
   };
 

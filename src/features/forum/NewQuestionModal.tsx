@@ -4,11 +4,12 @@ import React, { useState } from 'react';
 import { X, Send, ImagePlus, AlertCircle, FileCheck, Loader2 } from 'lucide-react';
 import { compressImageToWebp } from '@/lib/utils/image-compression';
 import { uploadValidatedWebpAction } from '@/app/actions/upload-actions';
+import { cleanupOrphanForumUploadAction } from '@/app/actions/payment-receipt-actions';
 
 interface NewQuestionModalProps {
   remainingQuestionsToday: number;
   maxDailyQuestions: number;
-  onSubmit: (data: { title: string; text: string; imageUrl?: string; imageBlobUrl?: string }) => Promise<void> | void;
+  onSubmit: (data: { title: string; text: string; imageUrl?: string; imageBlobUrl?: string }) => Promise<{ ok: boolean; error?: string } | void> | void;
   onClose: () => void;
 }
 
@@ -23,6 +24,7 @@ export function NewQuestionModal({
   const [isCompressing, setIsCompressing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const isLimitReached = remainingQuestionsToday <= 0;
 
   const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -43,6 +45,10 @@ export function NewQuestionModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
+    if (isLimitReached) {
+      setErrorMsg(`لقد استنفدت الحد المسموح (${maxDailyQuestions} أسئلة خلال 24 ساعة).`);
+      return;
+    }
 
     const trimmed = text.trim();
     if (!trimmed) {
@@ -54,6 +60,7 @@ export function NewQuestionModal({
     setErrorMsg('');
 
     let finalImageUrl: string | undefined = undefined;
+    let uploadedFileKey: string | undefined = undefined;
 
     if (imageFile) {
       try {
@@ -64,6 +71,7 @@ export function NewQuestionModal({
 
         if (uploadRes.success && (uploadRes.publicUrl || uploadRes.fileKey)) {
           finalImageUrl = uploadRes.publicUrl || uploadRes.fileKey;
+          uploadedFileKey = uploadRes.fileKey;
         } else {
           setErrorMsg(
             uploadRes.error ||
@@ -82,12 +90,16 @@ export function NewQuestionModal({
     const titleSnippet = trimmed.slice(0, 45) + (trimmed.length > 45 ? '...' : '');
 
     try {
-      await onSubmit({
+      const res = await onSubmit({
         title: titleSnippet,
         text: trimmed,
         imageUrl: finalImageUrl,
         imageBlobUrl: finalImageUrl,
       });
+      if (res && res.ok === false) {
+        if (uploadedFileKey) void cleanupOrphanForumUploadAction(uploadedFileKey);
+        setErrorMsg(res.error || 'تعذر إرسال السؤال، يرجى المحاولة لاحقاً');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -108,6 +120,7 @@ export function NewQuestionModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="إغلاق نافذة السؤال الجديد"
             className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-[#071719] transition"
           >
             <X className="h-5 w-5" />
@@ -115,30 +128,43 @@ export function NewQuestionModal({
         </div>
 
         <form onSubmit={handleSubmit} className="p-4 sm:p-5 overflow-y-auto space-y-3.5">
+          {isLimitReached && (
+            <div className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs font-bold text-amber-700 dark:text-amber-300">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>لقد استنفدت الحد اليومي المسموح ({maxDailyQuestions} أسئلة خلال 24 ساعة). يمكنك طرح أسئلة جديدة فور انتهاء المدة.</span>
+            </div>
+          )}
+
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <label htmlFor="forum-question-text" className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
               نص السؤال
             </label>
             <textarea
+              id="forum-question-text"
+              name="questionText"
               rows={4}
+              disabled={isLimitReached}
               value={text}
               onChange={(e) => {
                 setText(e.target.value);
                 setErrorMsg('');
               }}
               placeholder="اكتب سؤالك العلمي بوضوح لمستر عمار رزق..."
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-base sm:text-sm text-slate-900 placeholder-slate-400 focus:border-bio-teal focus:outline-none dark:border-teal-500/30 dark:bg-[#071719] dark:text-white resize-none"
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-base sm:text-sm text-slate-900 placeholder-slate-400 focus:border-bio-teal focus:outline-none disabled:opacity-50 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white resize-none"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <label htmlFor="forum-question-image" className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
               إدراج صورة
             </label>
-            <label className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 dark:border-teal-500/30 bg-slate-50 dark:bg-[#071719] p-3 cursor-pointer hover:bg-slate-100 dark:hover:bg-[#0d2628] transition text-xs text-slate-600 dark:text-teal-200/70">
+            <label htmlFor="forum-question-image" className={`flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 dark:border-teal-500/30 bg-slate-50 dark:bg-[#071719] p-3 text-xs text-slate-600 dark:text-teal-200/70 transition ${isLimitReached ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer hover:bg-slate-100 dark:hover:bg-[#0d2628]'}`}>
               <input
+                id="forum-question-image"
+                name="questionImage"
                 type="file"
                 accept="image/*"
+                disabled={isLimitReached}
                 onChange={handleImageSelect}
                 className="hidden"
               />
@@ -175,7 +201,7 @@ export function NewQuestionModal({
 
             <button
               type="submit"
-              disabled={isCompressing || isSubmitting || !text.trim()}
+              disabled={isLimitReached || isCompressing || isSubmitting || !text.trim()}
               className="inline-flex items-center gap-1.5 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-4 py-2 text-xs font-bold shadow-sm disabled:opacity-40 transition active:scale-95"
             >
               {isSubmitting ? (

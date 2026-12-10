@@ -64,7 +64,7 @@ export function AvailableCoursesSection() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 mb-3 sm:mb-4">
           <div>
             <h2 className="text-base sm:text-lg lg:text-xl font-extrabold text-slate-900 dark:text-emerald-300">
-              كورساتنا المتاحة للعلوم والعلوم المتكاملة 🔬
+              كورساتنا المتاحة للعلوم والأحياء 🔬
             </h2>
             <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">
               اختر صفك الدراسي وابدأ التعلم بأعلى معايير الفهم والتطبيق

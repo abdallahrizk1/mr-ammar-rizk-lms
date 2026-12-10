@@ -23,7 +23,7 @@ export function StudentProfileCard({ profile }: StudentProfileCardProps) {
               </h1>
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] sm:text-xs font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/40">
                 <Calendar className="h-3 w-3" />
-                عضو منذ {profile.memberSince} • {profile.memberDate}
+                عضو منذ {profile.memberDate}
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-teal-200/70 mt-0.5">

@@ -3,7 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Lock, Phone, ShieldCheck, AlertCircle, Eye, EyeOff, GraduationCap } from 'lucide-react';
+import { useTheme } from 'next-themes';
+import { Lock, Phone, ShieldCheck, AlertCircle, Eye, EyeOff, GraduationCap, Sun, Moon } from 'lucide-react';
 import { normalizePhoneNumber, sanitizePhoneInput, normalizeDigits } from '@/lib/utils/input-normalizer';
 import { signInStaffAction } from '@/app/actions/auth-actions';
 import { createClient } from '@/lib/supabase/client';
@@ -37,6 +38,8 @@ function resolveSafeAdminRedirect(): string {
 
 export function AdminLoginForm() {
   const router = useRouter();
+  const { theme, setTheme, resolvedTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -44,10 +47,13 @@ export function AdminLoginForm() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
+    setMounted(true);
     try {
       localStorage.removeItem('lms_admin_login_lockout_until');
     } catch {}
   }, []);
+
+  const isDark = mounted ? resolvedTheme === 'dark' || theme === 'dark' : false;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,7 +105,15 @@ export function AdminLoginForm() {
   };
 
   return (
-    <div dir="rtl" className="mx-auto w-full max-w-md rounded-3xl border border-slate-200/90 bg-white p-6 sm:p-8 text-slate-900 shadow-xl dark:border-teal-500/25 dark:bg-[#0D2628] dark:text-white transition-colors">
+    <div dir="rtl" className="relative mx-auto w-full max-w-md rounded-3xl border border-slate-200/90 bg-white p-6 sm:p-8 text-slate-900 shadow-xl dark:border-teal-500/25 dark:bg-[#0D2628] dark:text-white transition-colors">
+      <button
+        type="button"
+        onClick={() => setTheme(isDark ? 'light' : 'dark')}
+        aria-label="تبديل المظهر الليلي والنهاري"
+        className="absolute top-4 left-4 p-2 rounded-xl border border-slate-200/80 dark:border-teal-500/25 text-slate-600 dark:text-amber-400 hover:bg-slate-100 dark:hover:bg-[#071719] transition"
+      >
+        {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+      </button>
       <div className="mb-6 text-center">
         <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-teal-500/15 text-teal-600 dark:bg-emerald-500/20 dark:text-emerald-400 shadow-inner">
           <GraduationCap className="h-7 w-7" />
@@ -127,11 +141,12 @@ export function AdminLoginForm() {
               id="admin-phone"
               type="tel"
               inputMode="numeric"
+              autoComplete="tel"
               dir="ltr"
               value={phone}
               onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
               placeholder="012XXXXXXXX"
-              className="w-full rounded-xl border border-slate-300 bg-white pl-3.5 pr-10 py-2.5 text-xs sm:text-sm text-slate-900 placeholder-slate-400 text-left focus:border-bio-teal focus:outline-none focus:ring-1 focus:ring-bio-teal disabled:opacity-50 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white dark:placeholder-slate-400"
+              className="w-full rounded-xl border border-slate-300 bg-white pl-3.5 pr-10 py-2.5 text-base sm:text-sm text-slate-900 placeholder-slate-400 text-left focus:border-bio-teal focus:outline-none focus:ring-1 focus:ring-bio-teal disabled:opacity-50 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white dark:placeholder-slate-400"
             />
             <Phone className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
           </div>
@@ -145,16 +160,18 @@ export function AdminLoginForm() {
             <input
               id="admin-password"
               type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
               dir="ltr"
               value={password}
               onChange={(e) => setPassword(normalizeDigits(e.target.value))}
               placeholder="••••••••"
-              className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-10 py-2.5 text-xs sm:text-sm text-slate-900 placeholder-slate-400 text-left focus:border-bio-teal focus:outline-none focus:ring-1 focus:ring-bio-teal disabled:opacity-50 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white dark:placeholder-slate-400"
+              className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-10 py-2.5 text-base sm:text-sm text-slate-900 placeholder-slate-400 text-left focus:border-bio-teal focus:outline-none focus:ring-1 focus:ring-bio-teal disabled:opacity-50 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white dark:placeholder-slate-400"
             />
             <Lock className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
             <button
               type="button"
               onClick={() => setShowPassword((p) => !p)}
+              aria-label={showPassword ? 'إخفاء كلمة السر' : 'إظهار كلمة السر'}
               className="absolute left-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
             >
               {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

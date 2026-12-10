@@ -4,6 +4,7 @@ import { HeroSection } from '@/components/landing/HeroSection';
 import { WhyJoinUsSection } from '@/components/landing/WhyJoinUsSection';
 import { AvailableCoursesSection } from '@/components/landing/AvailableCoursesSection';
 import { Footer } from '@/components/landing/Footer';
+import { SupportWhatsappButton } from '@/components/ui/SupportWhatsappButton';
 
 export default function HomePage() {
   return (
@@ -20,6 +21,10 @@ export default function HomePage() {
 
         {/* 4. Available Courses (Matching Image 3) */}
         <AvailableCoursesSection />
+
+        <div className="mx-auto max-w-md px-4 pb-6 empty:hidden" dir="rtl">
+          <SupportWhatsappButton hideWhenUnconfigured />
+        </div>
       </main>
 
       {/* 5. Footer (Matching Image 4) */}

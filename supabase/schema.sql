@@ -10,8 +10,9 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 DO $$ BEGIN
-  CREATE TYPE public.payment_method AS ENUM ('vodafone_cash', 'instapay', 'center_code');
+  CREATE TYPE public.payment_method AS ENUM ('vodafone_cash', 'instapay', 'center_code', 'free');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+ALTER TYPE public.payment_method ADD VALUE IF NOT EXISTS 'free';
 
 DO $$ BEGIN
   CREATE TYPE public.payment_status AS ENUM ('pending_review', 'approved', 'rejected');
@@ -572,7 +573,7 @@ BEGIN
     )
     WHERE id = NEW.id;
 
-    IF TG_OP = 'UPDATE' THEN
+    IF TG_OP = 'UPDATE' AND auth.uid() IS NOT NULL THEN
       INSERT INTO public.audit_logs (actor_id, action_type, target_id, details)
       VALUES (
         auth.uid(),
@@ -590,6 +591,36 @@ DROP TRIGGER IF EXISTS trg_sync_profile_role_to_jwt ON public.profiles;
 CREATE TRIGGER trg_sync_profile_role_to_jwt
 AFTER INSERT OR UPDATE OF role, permissions ON public.profiles
 FOR EACH ROW EXECUTE FUNCTION public.sync_profile_role_to_auth_metadata();
+
+CREATE OR REPLACE FUNCTION public.write_profile_status_audit_log(
+  p_actor_id UUID,
+  p_target_id UUID,
+  p_review_status TEXT,
+  p_deleted_at TIMESTAMPTZ,
+  p_instant_activation_banned BOOLEAN
+)
+RETURNS VOID
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+BEGIN
+  IF pg_trigger_depth() = 0 THEN
+    RAISE EXCEPTION 'FORBIDDEN_DIRECT_CALL';
+  END IF;
+  INSERT INTO public.audit_logs (actor_id, action_type, target_id, details)
+  VALUES (
+    p_actor_id,
+    'PROFILE_STATUS_UPDATED',
+    p_target_id,
+    jsonb_build_object(
+      'review_status', p_review_status,
+      'deleted_at', p_deleted_at,
+      'instant_activation_banned', p_instant_activation_banned
+    )
+  );
+END;
+$$;
 
 CREATE OR REPLACE FUNCTION public.protect_profile_sensitive_columns()
 RETURNS TRIGGER LANGUAGE plpgsql SET search_path = public AS $$
@@ -637,8 +668,13 @@ BEGIN
     END IF;
 
     IF (NEW.deleted_at IS DISTINCT FROM OLD.deleted_at) OR (NEW.review_status IS DISTINCT FROM OLD.review_status) OR (NEW.instant_activation_banned IS DISTINCT FROM OLD.instant_activation_banned) THEN
-      INSERT INTO public.audit_logs (actor_id, action_type, target_id, details)
-      VALUES (auth.uid(), 'PROFILE_STATUS_UPDATED', NEW.id, jsonb_build_object('review_status', NEW.review_status, 'deleted_at', NEW.deleted_at, 'instant_activation_banned', NEW.instant_activation_banned));
+      PERFORM public.write_profile_status_audit_log(
+        auth.uid(),
+        NEW.id,
+        NEW.review_status,
+        NEW.deleted_at,
+        NEW.instant_activation_banned
+      );
     END IF;
   END IF;
 
@@ -868,6 +904,9 @@ BEGIN
       UPDATE public.profiles
       SET instant_activation_banned = true
       WHERE id = NEW.student_id;
+
+      INSERT INTO public.student_invoices (student_id, course_id, payment_method, amount, reference_number, status)
+      VALUES (NEW.student_id, NEW.course_id, NEW.payment_method, NEW.amount, NEW.reference_number, 'rejected');
 
       INSERT INTO public.notifications (title, body, target_type, target_student_id)
       VALUES ('تم رفض إيصال التحويل ⚠️', 'تم إيقاف التفعيل المؤقت للكورس لعدم صحة بيانات الإيصال المرفوع.', 'student', NEW.student_id);
@@ -1418,16 +1457,16 @@ USING (
 DROP POLICY IF EXISTS "notifications_admin" ON public.notifications;
 DROP POLICY IF EXISTS "notifications_admin_insert" ON public.notifications;
 CREATE POLICY "notifications_admin_insert" ON public.notifications FOR INSERT TO authenticated
-WITH CHECK ((SELECT public.has_admin_permission('manage_students')) OR (SELECT public.has_admin_permission('manage_settings')));
+WITH CHECK ((SELECT public.has_admin_permission('manage_settings')));
 
 DROP POLICY IF EXISTS "notifications_admin_update" ON public.notifications;
 CREATE POLICY "notifications_admin_update" ON public.notifications FOR UPDATE TO authenticated
-USING ((SELECT public.has_admin_permission('manage_students')) OR (SELECT public.has_admin_permission('manage_settings')))
-WITH CHECK ((SELECT public.has_admin_permission('manage_students')) OR (SELECT public.has_admin_permission('manage_settings')));
+USING ((SELECT public.has_admin_permission('manage_settings')))
+WITH CHECK ((SELECT public.has_admin_permission('manage_settings')));
 
 DROP POLICY IF EXISTS "notifications_admin_delete" ON public.notifications;
 CREATE POLICY "notifications_admin_delete" ON public.notifications FOR DELETE TO authenticated
-USING ((SELECT public.has_admin_permission('manage_students')) OR (SELECT public.has_admin_permission('manage_settings')));
+USING ((SELECT public.has_admin_permission('manage_settings')));
 
 DROP POLICY IF EXISTS "audit_admins_only" ON public.audit_logs;
 CREATE POLICY "audit_admins_only" ON public.audit_logs FOR SELECT TO authenticated
@@ -1485,41 +1524,62 @@ BEGIN
         )
       )
   LOOP
-    WITH ordered_lessons AS (
+    WITH RECURSIVE ordered_lessons AS (
       SELECT
         l2.id AS lesson_id,
         l2.publish_at,
-        ROW_NUMBER() OVER (ORDER BY cmm2.sort_order ASC, l2.sort_order ASC) AS global_seq,
-        LAG(l2.id) OVER (ORDER BY cmm2.sort_order ASC, l2.sort_order ASC) AS prev_lesson_id,
-        LAG(COALESCE(l2.required_pass_percentage, 50)) OVER (ORDER BY cmm2.sort_order ASC, l2.sort_order ASC) AS prev_req_pct
+        COALESCE(l2.required_pass_percentage, 50) AS required_pass_percentage,
+        EXISTS (
+          SELECT 1 FROM public.manual_lesson_unlocks mlu
+          WHERE mlu.student_id = p_student_id AND mlu.lesson_id = l2.id
+        ) AS has_manual_unlock,
+        ROW_NUMBER() OVER (ORDER BY cmm2.sort_order ASC, cmm2.module_id ASC, l2.sort_order ASC, l2.id ASC) AS global_seq
       FROM public.course_modules_map cmm2
       JOIN public.modules m2 ON m2.id = cmm2.module_id AND m2.deleted_at IS NULL
       JOIN public.lessons l2 ON l2.module_id = m2.id AND l2.deleted_at IS NULL
       WHERE cmm2.course_id = v_course_id
-    )
-    SELECT
-      CASE
-        WHEN ol.publish_at IS NOT NULL AND ol.publish_at > NOW() THEN false
-        WHEN ol.global_seq = 1 THEN true
-        WHEN NOT EXISTS (
-          SELECT 1 FROM public.exams req_exam
-          WHERE req_exam.lesson_id = ol.prev_lesson_id
-            AND req_exam.exam_type IN ('quiz', 'homework')
-            AND req_exam.deleted_at IS NULL
+    ),
+    lesson_chain AS (
+      SELECT
+        ol.lesson_id,
+        ol.global_seq,
+        ol.required_pass_percentage,
+        (ol.has_manual_unlock OR ol.publish_at IS NULL OR ol.publish_at <= NOW()) AS is_unlocked
+      FROM ordered_lessons ol
+      WHERE ol.global_seq = 1
+      UNION ALL
+      SELECT
+        ol.lesson_id,
+        ol.global_seq,
+        ol.required_pass_percentage,
+        (
+          ol.has_manual_unlock
+          OR (
+            (ol.publish_at IS NULL OR ol.publish_at <= NOW())
+            AND lc.is_unlocked
             AND NOT EXISTS (
-              SELECT 1 FROM public.exam_attempts ea
-              WHERE ea.exam_id = req_exam.id
-                AND ea.student_id = p_student_id
-                AND ea.status = 'submitted'
-                AND ea.passed = true
-                AND ea.score_percentage >= GREATEST(ol.prev_req_pct, COALESCE(req_exam.pass_percentage, 50))
+              SELECT 1 FROM public.exams req_exam
+              WHERE req_exam.lesson_id = lc.lesson_id
+                AND req_exam.exam_type IN ('quiz', 'homework')
+                AND req_exam.deleted_at IS NULL
+                AND NOT EXISTS (
+                  SELECT 1 FROM public.exam_attempts ea
+                  WHERE ea.exam_id = req_exam.id
+                    AND ea.student_id = p_student_id
+                    AND ea.status = 'submitted'
+                    AND ea.passed = true
+                    AND ea.score_percentage >= GREATEST(lc.required_pass_percentage, COALESCE(req_exam.pass_percentage, 50))
+                )
             )
-        ) THEN true
-        ELSE false
-      END
+          )
+        ) AS is_unlocked
+      FROM lesson_chain lc
+      JOIN ordered_lessons ol ON ol.global_seq = lc.global_seq + 1
+    )
+    SELECT lc.is_unlocked
     INTO v_is_unlocked
-    FROM ordered_lessons ol
-    WHERE ol.lesson_id = p_lesson_id;
+    FROM lesson_chain lc
+    WHERE lc.lesson_id = p_lesson_id;
 
     IF v_is_unlocked THEN
       RETURN true;
@@ -1556,7 +1616,7 @@ BEGIN
       SELECT jsonb_agg(course_item ORDER BY course_item.enrolled_at DESC)
       FROM (
         SELECT
-          c.id, c.title, c.thumbnail_url, c.is_bundle, ce.status AS enrollment_status, ce.enrolled_at, ce.expires_at, ce.is_temporary_activation,
+          c.id, c.title, c.grade_level, c.thumbnail_url, c.is_bundle, ce.status AS enrollment_status, ce.enrolled_at, ce.expires_at, ce.is_temporary_activation,
           (
             SELECT COUNT(DISTINCT l_c.id)::INT
             FROM public.course_modules_map cmm_c
@@ -1729,41 +1789,60 @@ BEGIN
   ) OR public.has_admin_permission('manage_courses')
   INTO v_is_enrolled;
 
-  WITH ordered_lessons AS (
+  WITH RECURSIVE ordered_lessons AS (
     SELECT
       cmm.module_id, m.title AS module_title, cmm.sort_order AS module_order,
       l.id AS lesson_id, l.title AS lesson_title, l.sort_order AS lesson_order, l.publish_at,
       COALESCE(l.required_pass_percentage, 50) AS required_pass_percentage,
-      ROW_NUMBER() OVER (ORDER BY cmm.sort_order ASC, l.sort_order ASC) AS global_seq,
-      LAG(l.id) OVER (ORDER BY cmm.sort_order ASC, l.sort_order ASC) AS prev_lesson_id,
-      LAG(COALESCE(l.required_pass_percentage, 50)) OVER (ORDER BY cmm.sort_order ASC, l.sort_order ASC) AS prev_required_pass_pct
+      EXISTS (
+        SELECT 1 FROM public.manual_lesson_unlocks mlu
+        WHERE mlu.student_id = v_student_id AND mlu.lesson_id = l.id
+      ) AS has_manual_unlock,
+      ROW_NUMBER() OVER (ORDER BY cmm.sort_order ASC, cmm.module_id ASC, l.sort_order ASC, l.id ASC) AS global_seq
     FROM public.course_modules_map cmm
     JOIN public.modules m ON m.id = cmm.module_id AND m.deleted_at IS NULL
     JOIN public.lessons l ON l.module_id = m.id AND l.deleted_at IS NULL
     WHERE cmm.course_id = p_course_id
   ),
   evaluated_lessons AS (
-    SELECT ol.*,
+    SELECT
+      ol.module_id, ol.module_title, ol.module_order,
+      ol.lesson_id, ol.lesson_title, ol.lesson_order, ol.publish_at,
+      ol.required_pass_percentage, ol.has_manual_unlock, ol.global_seq,
       CASE
         WHEN public.has_admin_permission('manage_courses') THEN true
         WHEN NOT v_is_enrolled THEN false
-        WHEN ol.publish_at IS NOT NULL AND ol.publish_at > NOW() AND NOT EXISTS (SELECT 1 FROM public.manual_lesson_unlocks mlu WHERE mlu.student_id = v_student_id AND mlu.lesson_id = ol.lesson_id) THEN false
-        WHEN EXISTS (SELECT 1 FROM public.manual_lesson_unlocks mlu WHERE mlu.student_id = v_student_id AND mlu.lesson_id = ol.lesson_id) THEN true
-        WHEN ol.global_seq = 1 THEN true
-        WHEN NOT EXISTS (
+        WHEN ol.has_manual_unlock THEN true
+        WHEN ol.publish_at IS NOT NULL AND ol.publish_at > NOW() THEN false
+        ELSE true
+      END AS is_lesson_unlocked
+    FROM ordered_lessons ol
+    WHERE ol.global_seq = 1
+    UNION ALL
+    SELECT
+      ol.module_id, ol.module_title, ol.module_order,
+      ol.lesson_id, ol.lesson_title, ol.lesson_order, ol.publish_at,
+      ol.required_pass_percentage, ol.has_manual_unlock, ol.global_seq,
+      CASE
+        WHEN public.has_admin_permission('manage_courses') THEN true
+        WHEN NOT v_is_enrolled THEN false
+        WHEN ol.has_manual_unlock THEN true
+        WHEN ol.publish_at IS NOT NULL AND ol.publish_at > NOW() THEN false
+        WHEN el_prev.is_lesson_unlocked AND NOT EXISTS (
           SELECT 1 FROM public.exams req_exam
-          WHERE req_exam.lesson_id = ol.prev_lesson_id AND req_exam.exam_type IN ('quiz', 'homework') AND req_exam.deleted_at IS NULL
+          WHERE req_exam.lesson_id = el_prev.lesson_id AND req_exam.exam_type IN ('quiz', 'homework') AND req_exam.deleted_at IS NULL
             AND NOT EXISTS (
               SELECT 1 FROM public.exam_attempts ea
               WHERE ea.exam_id = req_exam.id AND ea.student_id = v_student_id
                 AND ea.status = 'submitted'
                 AND ea.passed = true
-                AND ea.score_percentage >= GREATEST(ol.prev_required_pass_pct, COALESCE(req_exam.pass_percentage, 50))
+                AND ea.score_percentage >= GREATEST(el_prev.required_pass_percentage, COALESCE(req_exam.pass_percentage, 50))
             )
         ) THEN true
         ELSE false
       END AS is_lesson_unlocked
-    FROM ordered_lessons ol
+    FROM evaluated_lessons el_prev
+    JOIN ordered_lessons ol ON ol.global_seq = el_prev.global_seq + 1
   ),
   modules_grouped AS (
     SELECT el.module_id, el.module_title, el.module_order,
@@ -1776,17 +1855,25 @@ BEGIN
               jsonb_build_object(
                 'item_id', item_row.item_id, 'item_type', item_row.item_type, 'title', item_row.title,
                 'video_provider', item_row.video_provider, 'solution_kind', item_row.solution_kind, 'media_meta', item_row.media_meta,
-                'exam_id', item_row.resolved_exam_id, 'unlock_after_exam_id', item_row.unlock_after_exam_id, 'duration_seconds', item_row.duration_seconds,
+                'exam_id', item_row.resolved_exam_id, 'unlock_after_exam_id', item_row.effective_unlock_exam_id, 'duration_seconds', item_row.duration_seconds,
                 'is_item_unlocked', (
                   (public.has_admin_permission('manage_courses') OR el.is_lesson_unlocked) AND (
-                    item_row.unlock_after_exam_id IS NULL OR public.has_admin_permission('manage_courses') OR EXISTS (
-                      SELECT 1 FROM public.exam_attempts ea
-                      LEFT JOIN public.exams req_ex ON req_ex.id = item_row.unlock_after_exam_id
-                      WHERE ea.exam_id = item_row.unlock_after_exam_id AND ea.student_id = v_student_id
-                        AND (
-                          (req_ex.exam_type = 'homework' AND ea.status IN ('submitted', 'expired_submitted'))
-                          OR (COALESCE(req_ex.exam_type::text, 'quiz') <> 'homework' AND ea.status = 'submitted' AND ea.passed = true)
-                        )
+                    public.has_admin_permission('manage_courses')
+                    OR (
+                      item_row.item_type NOT IN ('solution_video', 'solution_pdf')
+                      AND item_row.effective_unlock_exam_id IS NULL
+                    )
+                    OR (
+                      item_row.effective_unlock_exam_id IS NOT NULL
+                      AND EXISTS (
+                        SELECT 1 FROM public.exam_attempts ea
+                        LEFT JOIN public.exams req_ex ON req_ex.id = item_row.effective_unlock_exam_id
+                        WHERE ea.exam_id = item_row.effective_unlock_exam_id AND ea.student_id = v_student_id
+                          AND (
+                            (req_ex.exam_type = 'homework' AND ea.status IN ('submitted', 'expired_submitted'))
+                            OR (COALESCE(req_ex.exam_type::text, 'quiz') <> 'homework' AND ea.status = 'submitted' AND ea.passed = true)
+                          )
+                      )
                     )
                   )
                 ),
@@ -1848,7 +1935,16 @@ BEGIN
                   ) END
                 ) AS resolved_exam_id,
                 li.duration_seconds,
-                li.unlock_after_exam_id,
+                COALESCE(
+                  li.unlock_after_exam_id,
+                  CASE WHEN li.item_type IN ('solution_video', 'solution_pdf') THEN (
+                    SELECT e_sol.id FROM public.exams e_sol
+                    WHERE e_sol.lesson_id = el.lesson_id
+                      AND e_sol.deleted_at IS NULL
+                      AND e_sol.exam_type::text = CASE WHEN li.solution_kind = 'homework' THEN 'homework' ELSE 'quiz' END
+                    ORDER BY e_sol.created_at DESC LIMIT 1
+                  ) END
+                ) AS effective_unlock_exam_id,
                 COALESCE(li.video_provider, 'cloudflare_r2') AS video_provider,
                 li.solution_kind,
                 COALESCE(li.media_meta, '{}'::jsonb) AS media_meta,
@@ -1863,7 +1959,7 @@ BEGIN
                 e.title,
                 e.id AS resolved_exam_id,
                 NULL::INT AS duration_seconds,
-                NULL::UUID AS unlock_after_exam_id,
+                NULL::UUID AS effective_unlock_exam_id,
                 'cloudflare_r2'::TEXT AS video_provider,
                 NULL::TEXT AS solution_kind,
                 '{}'::JSONB AS media_meta,
@@ -1883,11 +1979,11 @@ BEGIN
                 )
             ) item_row
           )
-        ) ORDER BY el.lesson_order ASC
+        ) ORDER BY el.lesson_order ASC, el.lesson_id ASC
       ) AS lessons
     FROM evaluated_lessons el GROUP BY el.module_id, el.module_title, el.module_order
   )
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('module_id', mg.module_id, 'module_title', mg.module_title, 'lessons', mg.lessons) ORDER BY mg.module_order ASC), '[]'::jsonb)
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('module_id', mg.module_id, 'module_title', mg.module_title, 'lessons', mg.lessons) ORDER BY mg.module_order ASC, mg.module_id ASC), '[]'::jsonb)
   INTO v_result FROM modules_grouped mg;
 
   RETURN v_result;
@@ -1899,6 +1995,7 @@ RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_student_id UUID := auth.uid();
   v_item RECORD;
+  v_required_exam_id UUID;
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
   IF NOT (public.has_admin_permission('manage_courses') OR public.has_admin_permission('manage_exams'))
@@ -1917,11 +2014,22 @@ BEGIN
     RAISE EXCEPTION 'LESSON_LOCKED: هذه المحاضرة مقفولة، يجب الاشتراك واجتياز متطلبات المحاضرة السابقة أولاً';
   END IF;
 
-  IF v_item.unlock_after_exam_id IS NOT NULL AND NOT (public.has_admin_permission('manage_courses') OR public.has_admin_permission('manage_exams')) THEN
-    IF NOT EXISTS (
+  v_required_exam_id := v_item.unlock_after_exam_id;
+  IF v_required_exam_id IS NULL AND v_item.item_type IN ('solution_video', 'solution_pdf') THEN
+    SELECT e_sol.id INTO v_required_exam_id
+    FROM public.exams e_sol
+    WHERE e_sol.lesson_id = v_item.lesson_id
+      AND e_sol.deleted_at IS NULL
+      AND e_sol.exam_type::text = CASE WHEN v_item.solution_kind = 'homework' THEN 'homework' ELSE 'quiz' END
+    ORDER BY e_sol.created_at DESC LIMIT 1;
+  END IF;
+
+  IF (v_required_exam_id IS NOT NULL OR v_item.item_type IN ('solution_video', 'solution_pdf'))
+     AND NOT (public.has_admin_permission('manage_courses') OR public.has_admin_permission('manage_exams')) THEN
+    IF v_required_exam_id IS NULL OR NOT EXISTS (
       SELECT 1 FROM public.exam_attempts ea
-      LEFT JOIN public.exams req_ex ON req_ex.id = v_item.unlock_after_exam_id
-      WHERE ea.exam_id = v_item.unlock_after_exam_id
+      LEFT JOIN public.exams req_ex ON req_ex.id = v_required_exam_id
+      WHERE ea.exam_id = v_required_exam_id
         AND ea.student_id = v_student_id
         AND (
           (req_ex.exam_type = 'homework' AND ea.status IN ('submitted', 'expired_submitted'))
@@ -2043,11 +2151,11 @@ BEGIN
         'lessons', COALESCE((
           SELECT jsonb_agg(
             jsonb_build_object('lesson_id', l.id, 'title', l.title, 'is_unlocked', false, 'items', '[]'::jsonb)
-            ORDER BY l.sort_order ASC
+            ORDER BY l.sort_order ASC, l.id ASC
           )
           FROM public.lessons l WHERE l.module_id = m.id AND l.deleted_at IS NULL
         ), '[]'::jsonb)
-      ) ORDER BY cmm.sort_order ASC
+      ) ORDER BY cmm.sort_order ASC, cmm.module_id ASC
     ), '[]'::jsonb)
     INTO v_tree
     FROM public.course_modules_map cmm
@@ -2242,6 +2350,11 @@ BEGIN
     RETURNING * INTO v_attempt;
 
     UPDATE public.exams SET entries_count = entries_count + 1 WHERE id = p_exam_id RETURNING entries_count INTO v_exam.entries_count;
+  ELSE
+    SELECT COUNT(*)::INT
+    INTO v_previous_attempts
+    FROM public.exam_attempts
+    WHERE exam_id = p_exam_id AND student_id = v_student_id AND status IN ('submitted', 'expired_submitted');
   END IF;
 
   SELECT jsonb_agg(jsonb_build_object('id', q.id, 'image_url', q.image_url, 'question_text', q.question_text, 'points', q.points) ORDER BY u.ord ASC)
@@ -2253,6 +2366,9 @@ BEGIN
     'attempt_id', v_attempt.id,
     'exam_title', v_exam.title,
     'remaining_seconds', GREATEST(0, EXTRACT(EPOCH FROM (v_attempt.expires_at - NOW()))::INT),
+    'pass_percentage', COALESCE(v_exam.pass_percentage, 50),
+    'max_attempts', v_exam.max_attempts,
+    'previous_attempts_count', v_previous_attempts,
     'questions', COALESCE(v_questions, '[]'::jsonb),
     'exam_stats', jsonb_build_object('min_score', v_exam.min_score, 'avg_score', v_exam.avg_score, 'max_score', v_exam.max_score, 'entries_count', v_exam.entries_count, 'completions_count', v_exam.completions_count)
   );
@@ -2816,6 +2932,285 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.enroll_free_course(p_course_id UUID)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_student_id UUID := auth.uid();
+  v_course RECORD;
+BEGIN
+  IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
+
+  SELECT id, title, is_free, price, validity_days
+  INTO v_course
+  FROM public.courses
+  WHERE id = p_course_id AND is_published = true AND deleted_at IS NULL;
+
+  IF NOT FOUND THEN RAISE EXCEPTION 'COURSE_NOT_FOUND'; END IF;
+  IF NOT (COALESCE(v_course.is_free, false) = true OR COALESCE(v_course.price, 0) <= 0) THEN
+    RAISE EXCEPTION 'COURSE_NOT_FREE: هذا الكورس مدفوع ويتطلب كود تفعيل أو إيصال دفع';
+  END IF;
+
+  INSERT INTO public.course_enrollments (
+    student_id, course_id, enrollment_method, status, is_temporary_activation, enrolled_at, expires_at
+  )
+  VALUES (
+    v_student_id,
+    p_course_id,
+    'free'::public.payment_method,
+    'active'::public.enrollment_status,
+    false,
+    NOW(),
+    NOW() + (COALESCE(v_course.validity_days, 365) * INTERVAL '1 day')
+  )
+  ON CONFLICT (student_id, course_id) DO UPDATE
+  SET status = 'active'::public.enrollment_status,
+      is_temporary_activation = false,
+      expires_at = GREATEST(COALESCE(public.course_enrollments.expires_at, NOW()), NOW() + (COALESCE(v_course.validity_days, 365) * INTERVAL '1 day'))
+  WHERE public.course_enrollments.status <> 'active'
+     OR (public.course_enrollments.expires_at IS NOT NULL AND public.course_enrollments.expires_at <= NOW());
+
+  RETURN jsonb_build_object('enrolled', true, 'course_id', p_course_id);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_student_account_bundle()
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_student_id UUID := auth.uid();
+  v_dash JSONB;
+  v_invoices JSONB;
+  v_sessions JSONB;
+  v_attempts JSONB;
+  v_mistakes JSONB;
+  v_watch JSONB;
+  v_locked_quiz_count INT := 0;
+  v_locked_hw_count INT := 0;
+BEGIN
+  IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
+
+  v_dash := public.get_student_dashboard_data();
+  v_mistakes := public.get_student_mistakes_bank();
+
+  SELECT
+    COUNT(*) FILTER (WHERE smb.source_type = 'quiz' AND NOT public.can_student_reveal_exam_answers(v_student_id, smb.exam_id))::INT,
+    COUNT(*) FILTER (WHERE smb.source_type = 'homework' AND NOT public.can_student_reveal_exam_answers(v_student_id, smb.exam_id))::INT
+  INTO v_locked_quiz_count, v_locked_hw_count
+  FROM public.student_mistakes_bank smb
+  JOIN public.exam_questions eq ON eq.id = smb.question_id AND eq.deleted_at IS NULL
+  WHERE smb.student_id = v_student_id;
+
+  SELECT COALESCE(jsonb_agg(inv_row ORDER BY inv_row.created_at DESC), '[]'::jsonb)
+  INTO v_invoices
+  FROM (
+    SELECT
+      si.id,
+      si.amount,
+      si.payment_method::text AS payment_method,
+      si.reference_number,
+      si.status::text AS status,
+      si.created_at,
+      c.title AS course_title
+    FROM public.student_invoices si
+    LEFT JOIN public.courses c ON c.id = si.course_id
+    WHERE si.student_id = v_student_id
+    UNION ALL
+    SELECT
+      pr.id,
+      pr.amount,
+      pr.payment_method::text AS payment_method,
+      pr.reference_number,
+      pr.status::text AS status,
+      pr.created_at,
+      c.title AS course_title
+    FROM public.payment_receipts pr
+    LEFT JOIN public.courses c ON c.id = pr.course_id
+    WHERE pr.student_id = v_student_id
+      AND pr.status IN ('pending_review', 'rejected')
+  ) inv_row;
+
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'id', ls.id, 'device_type', ls.device_type, 'device_name', ls.device_name,
+      'os_name', ls.os_name, 'browser_name', ls.browser_name,
+      'logout_count_today', ls.logout_count_today, 'logout_count_week', ls.logout_count_week,
+      'last_active_at', ls.last_active_at, 'created_at', ls.created_at
+    ) ORDER BY ls.last_active_at DESC
+  ), '[]'::jsonb)
+  INTO v_sessions
+  FROM public.login_sessions ls
+  WHERE ls.user_id = v_student_id;
+
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'id', ea.id, 'exam_id', ea.exam_id, 'score', ea.score, 'score_percentage', ea.score_percentage,
+      'total_questions', ea.total_questions, 'solved_questions', ea.solved_questions,
+      'correct_answers_count', ea.correct_answers_count, 'started_at', ea.started_at,
+      'submitted_at', ea.submitted_at, 'passed', ea.passed,
+      'exams', jsonb_build_object('id', e.id, 'title', e.title, 'exam_type', e.exam_type)
+    ) ORDER BY ea.submitted_at DESC
+  ), '[]'::jsonb)
+  INTO v_attempts
+  FROM public.exam_attempts ea
+  LEFT JOIN public.exams e ON e.id = ea.exam_id
+  WHERE ea.student_id = v_student_id
+    AND ea.status IN ('submitted', 'expired_submitted');
+
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'id', lc.id, 'watched_duration_seconds', lc.watched_duration_seconds, 'completed_at', lc.completed_at,
+      'lessons', jsonb_build_object('title', l.title),
+      'courses', jsonb_build_object('title', c.title)
+    ) ORDER BY lc.completed_at DESC
+  ), '[]'::jsonb)
+  INTO v_watch
+  FROM public.lesson_completions lc
+  LEFT JOIN public.lessons l ON l.id = lc.lesson_id
+  LEFT JOIN public.courses c ON c.id = lc.course_id
+  WHERE lc.student_id = v_student_id;
+
+  RETURN jsonb_build_object(
+    'dashboard', v_dash,
+    'invoices', v_invoices,
+    'sessions', v_sessions,
+    'exam_attempts', v_attempts,
+    'mistakes', v_mistakes,
+    'locked_quiz_mistakes_count', v_locked_quiz_count,
+    'locked_homework_mistakes_count', v_locked_hw_count,
+    'watch_history', v_watch
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_admin_dashboard_stats()
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_role public.user_role;
+  v_perms JSONB;
+  v_is_full BOOLEAN;
+  v_students BIGINT := NULL;
+  v_receipts BIGINT := NULL;
+  v_forum BIGINT := NULL;
+  v_courses BIGINT := NULL;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'UNAUTHORIZED';
+  END IF;
+
+  SELECT role, COALESCE(permissions, '{}'::jsonb)
+  INTO v_role, v_perms
+  FROM public.profiles
+  WHERE id = v_uid AND deleted_at IS NULL AND review_status <> 'suspended';
+
+  IF v_role IS NULL OR v_role NOT IN ('super_admin', 'admin', 'assistant') THEN
+    RAISE EXCEPTION 'FORBIDDEN_STAFF_ONLY';
+  END IF;
+
+  v_is_full := v_role IN ('super_admin', 'admin');
+
+  IF v_is_full OR COALESCE((v_perms->>'manage_students')::boolean, false) THEN
+    SELECT COUNT(*) INTO v_students FROM public.profiles WHERE role = 'student' AND deleted_at IS NULL;
+  END IF;
+
+  IF v_is_full OR COALESCE((v_perms->>'manage_payments')::boolean, false) THEN
+    SELECT COUNT(*) INTO v_receipts FROM public.payment_receipts WHERE status = 'pending_review';
+  END IF;
+
+  IF v_is_full OR COALESCE((v_perms->>'manage_forum')::boolean, false) THEN
+    SELECT COUNT(*) INTO v_forum FROM public.forum_questions WHERE status = 'pending';
+  END IF;
+
+  IF v_is_full OR COALESCE((v_perms->>'manage_courses')::boolean, false) THEN
+    SELECT COUNT(*) INTO v_courses FROM public.courses WHERE deleted_at IS NULL;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'total_students', v_students,
+    'pending_receipts', v_receipts,
+    'unanswered_forum', v_forum,
+    'total_courses', v_courses
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_admin_audit_logs_and_trash(
+  p_page INT DEFAULT 1,
+  p_page_size INT DEFAULT 20
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_page INT := GREATEST(1, COALESCE(p_page, 1));
+  v_size INT := LEAST(100, GREATEST(1, COALESCE(p_page_size, 20)));
+  v_offset INT := (v_page - 1) * v_size;
+  v_total_logs BIGINT := 0;
+  v_logs JSONB := '[]'::jsonb;
+  v_trash JSONB := '[]'::jsonb;
+BEGIN
+  IF NOT public.is_super_admin() THEN
+    RAISE EXCEPTION 'FORBIDDEN_SUPER_ADMIN_ONLY';
+  END IF;
+
+  SELECT COUNT(*) INTO v_total_logs FROM public.audit_logs;
+
+  SELECT COALESCE(jsonb_agg(row_obj ORDER BY created_at DESC), '[]'::jsonb)
+  INTO v_logs
+  FROM (
+    SELECT
+      al.created_at,
+      jsonb_build_object(
+        'id', al.id,
+        'actor_id', al.actor_id,
+        'actor_name', COALESCE(ap.full_name, 'النظام'),
+        'actor_phone', ap.phone,
+        'actor_role', ap.role,
+        'action_type', al.action_type,
+        'target_id', al.target_id,
+        'details', al.details,
+        'created_at', al.created_at
+      ) AS row_obj
+    FROM public.audit_logs al
+    LEFT JOIN public.profiles ap ON ap.id = al.actor_id
+    ORDER BY al.created_at DESC
+    LIMIT v_size OFFSET v_offset
+  ) sub;
+
+  SELECT COALESCE(jsonb_agg(trash_obj ORDER BY deleted_at DESC), '[]'::jsonb)
+  INTO v_trash
+  FROM (
+    (SELECT id, 'course'::text AS type, title, deleted_at FROM public.courses WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 50)
+    UNION ALL
+    (SELECT id, 'module'::text AS type, title, deleted_at FROM public.modules WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 50)
+    UNION ALL
+    (SELECT id, 'lesson'::text AS type, title, deleted_at FROM public.lessons WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 50)
+    UNION ALL
+    (SELECT id, 'exam'::text AS type, title, deleted_at FROM public.exams WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 50)
+    UNION ALL
+    (SELECT id, 'student'::text AS type, full_name AS title, deleted_at FROM public.profiles WHERE role = 'student' AND deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 50)
+  ) t
+  CROSS JOIN LATERAL (
+    SELECT jsonb_build_object('id', t.id, 'type', t.type, 'title', t.title, 'deleted_at', t.deleted_at) AS trash_obj
+  ) mapped;
+
+  RETURN jsonb_build_object(
+    'logs', v_logs,
+    'total_logs', v_total_logs,
+    'trash_items', v_trash
+  );
+END;
+$$;
+
 -- 8. GRANTS
 GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 
@@ -2851,12 +3246,17 @@ GRANT EXECUTE ON FUNCTION public.get_student_courses_catalog() TO anon, authenti
 GRANT EXECUTE ON FUNCTION public.get_student_mistakes_bank() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.practice_resolve_mistake(UUID, CHAR(1)) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_student_dashboard_data() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_student_account_bundle() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.enroll_free_course(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_course_tree_with_locks(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_course_detail_bundle(UUID) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_authorized_lesson_item_content(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_get_lesson_items_with_paths(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_upsert_lesson_item(UUID, UUID, TEXT, public.lecture_item_type, TEXT, TEXT, UUID, UUID, INT, INT, TEXT, JSONB) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_get_payment_receipts() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_admin_dashboard_stats() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_admin_audit_logs_and_trash(INT, INT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.write_profile_status_audit_log(UUID, UUID, TEXT, TIMESTAMPTZ, BOOLEAN) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_lesson_watch_completion(UUID, UUID, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.start_or_resume_exam(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.submit_exam_attempt(UUID, JSONB) TO authenticated;

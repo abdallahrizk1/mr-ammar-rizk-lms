@@ -64,6 +64,10 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
     examId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(examId)
   );
 
+  useEffect(() => {
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [examId]);
+
   const examSessionQuery = useQuery<StudentExamSessionPayload>({
     queryKey: ['student-exam-session', examId, retakeNonce],
     enabled: isValidExamUuid,
@@ -142,7 +146,7 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
   };
 
   const executeFinalSubmit = async () => {
-    if (isSubmitting || !attemptId) return;
+    if (isSubmitting || !attemptId || submissionResult) return;
     setIsSubmitting(true); setSubmitError(''); setWarningCounts(null);
     const optionLetters = ['a', 'b', 'c', 'd'];
     const mappedAnswers: Record<string, string> = {};
@@ -156,6 +160,9 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
         return;
       }
       const score = res.score ?? 0, pct = res.percentage ?? 0, passed = !!res.passed, correct = res.correctCount ?? 0;
+      if (res.reviewData) {
+        try { queryClient.setQueryData(['attempt-review', attemptId], { data: res.reviewData, error: null }); } catch {}
+      }
       if (res.reviewQuestions) {
         const letterMap: Record<string, number> = { a: 0, b: 1, c: 2, d: 3 };
         const rqList = res.reviewQuestions;
@@ -210,7 +217,7 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
           </div>
         </div>
         <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto pt-1.5 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-teal-500/15 shrink-0">
-          <ExamTimer key={attemptId || 'init'} initialSeconds={remainingSeconds} onTimeUp={executeFinalSubmit} />
+          <ExamTimer key={attemptId || 'init'} initialSeconds={remainingSeconds} isPaused={Boolean(submissionResult)} onTimeUp={executeFinalSubmit} />
           <button type="button" disabled={isSubmitting} onClick={handleRequestSubmit} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-3.5 py-1.5 text-xs font-bold shadow-sm transition active:scale-95">
             {isSubmitting ? <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <CheckSquare className="h-3.5 w-3.5" />}
             <span>{isSubmitting ? 'جارٍ التسليم...' : 'إنهاء وتسليم'}</span>

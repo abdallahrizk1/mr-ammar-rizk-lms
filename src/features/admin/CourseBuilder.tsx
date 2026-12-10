@@ -8,13 +8,15 @@ import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supaba
 import type { AdminCourse } from './admin-types';
 import { CourseModal } from './CourseModal';
 import { CourseCard } from './CourseCard';
+import { AdminConfirmDeleteModal } from './AdminConfirmDeleteModal';
 
 interface CourseBuilderProps {
   onSelectCourse: (course: AdminCourse) => void;
+  onCourseDeleted?: (courseId: string) => void;
   selectedCourseId?: string;
 }
 
-export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilderProps) {
+export function CourseBuilder({ onSelectCourse, onCourseDeleted, selectedCourseId }: CourseBuilderProps) {
   const queryClient = useQueryClient();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCourse, setEditingCourse] = useState<AdminCourse | null>(null);
@@ -31,6 +33,7 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
   const [bannerImageUrl, setBannerImageUrl] = useState('/images/teacher-circle.png');
   const [isSaving, setIsSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<AdminCourse | null>(null);
 
   const { data: queryResult, isLoading, refetch } = useQuery<{ courses: AdminCourse[]; error: string | null }>({
     queryKey: ['admin-courses-list'],
@@ -129,7 +132,11 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
         await handleProtectedRpcAuthFailure(error, supabase);
         setActionError(error.message || 'تعذر حفظ الكورس');
       } else if (data) {
-        await queryClient.invalidateQueries({ queryKey: ['admin-courses-list'] });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['admin-courses-list'] }),
+          queryClient.invalidateQueries({ queryKey: ['admin-dashboard-stats'] }),
+          queryClient.invalidateQueries({ queryKey: ['admin-audit-logs-trash'] }),
+        ]);
         onSelectCourse(data);
         setIsModalOpen(false);
       }
@@ -137,7 +144,8 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
     setIsSaving(false);
   };
 
-  const handleDeleteCourse = async (courseId: string) => {
+  const executeDeleteCourse = async (courseId: string) => {
+    setPendingDelete(null);
     setActionError(null);
     try {
       const supabase = createClient();
@@ -145,7 +153,12 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
       if (!session?.user) { setActionError('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
       const { error } = await supabase.from('courses').update({ deleted_at: new Date().toISOString() }).eq('id', courseId);
       if (error) { await handleProtectedRpcAuthFailure(error, supabase); setActionError(error.message || 'تعذر حذف الكورس'); return; }
-      await queryClient.invalidateQueries({ queryKey: ['admin-courses-list'] });
+      onCourseDeleted?.(courseId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-courses-list'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-audit-logs-trash'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-dashboard-stats'] }),
+      ]);
     } catch { setActionError('حدث خطأ أثناء حذف الكورس'); }
   };
 
@@ -179,7 +192,7 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
       ) : (
         <div className="grid grid-cols-1 min-[540px]:grid-cols-2 lg:grid-cols-3 gap-3">
           {courses.map((c) => (
-            <CourseCard key={c.id} course={c} isSelected={selectedCourseId === c.id} onSelect={() => onSelectCourse(c)} onEdit={() => openEditModal(c)} onDelete={() => handleDeleteCourse(c.id)} />
+            <CourseCard key={c.id} course={c} isSelected={selectedCourseId === c.id} onSelect={() => onSelectCourse(c)} onEdit={() => openEditModal(c)} onDelete={() => setPendingDelete(c)} />
           ))}
         </div>
       )}
@@ -211,6 +224,15 @@ export function CourseBuilder({ onSelectCourse, selectedCourseId }: CourseBuilde
         onClose={() => setIsModalOpen(false)}
         onSave={handleSaveCourse}
       />
+
+      {pendingDelete && (
+        <AdminConfirmDeleteModal
+          title="تأكيد حذف الكورس"
+          itemName={pendingDelete.title}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={() => executeDeleteCourse(pendingDelete.id)}
+        />
+      )}
     </div>
   );
 }

@@ -11,7 +11,8 @@ import { CenterCodeMethod } from '@/features/payments/CenterCodeMethod';
 import { VodafoneInstapayMethod } from '@/features/payments/VodafoneInstapayMethod';
 import { InstantActivationCelebration } from '@/features/payments/InstantActivationCelebration';
 import { loadCourseDetailTree } from '@/features/courses/course-detail-loader';
-import { verifyClientSession } from '@/lib/supabase/client-session';
+import { createClient } from '@/lib/supabase/client';
+import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 
 type PaymentStep = 1 | 2 | 3;
 type PaymentMethodType = 'center_code' | 'vodafone_instapay';
@@ -39,7 +40,7 @@ export default function CourseSubscribePage({ params }: PageProps) {
     }
   }, [isCheckingAuth, authCheck, courseId, router]);
 
-  const { data: course, isLoading: isLoadingCourse } = useQuery<CourseItem | null>({
+  const { data: course, isLoading: isLoadingCourse, isFetching: isFetchingCourse } = useQuery<CourseItem | null>({
     queryKey: ['subscribe-course-detail', courseId],
     placeholderData: () => {
       const cached = queryClient.getQueryData<CourseItem[]>(['student-courses-list']);
@@ -67,13 +68,36 @@ export default function CourseSubscribePage({ params }: PageProps) {
   const isFree = !!course?.isFree;
   const isAlreadyEnrolled = !!course?.isEnrolled;
 
-  const handleFreeActivation = () => {
-    setJustActivated(true);
-    queryClient.invalidateQueries({ queryKey: ['student-courses-list'] });
-    queryClient.invalidateQueries({ queryKey: ['student-dashboard-data'] });
-    queryClient.invalidateQueries({ queryKey: ['student-account-data'] });
-    queryClient.invalidateQueries({ queryKey: ['course-detail-tree', courseId] });
-    setCurrentStep(2);
+  const [isEnrollingFree, setIsEnrollingFree] = useState(false);
+  const [freeError, setFreeError] = useState('');
+
+  const handleFreeActivation = async () => {
+    if (!course?.id || isEnrollingFree) return;
+    setIsEnrollingFree(true);
+    setFreeError('');
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.rpc('enroll_free_course', { p_course_id: course.id });
+      if (error) {
+        if (await handleProtectedRpcAuthFailure(error, supabase)) {
+          router.replace(`/login?redirect=${encodeURIComponent(`/courses/${course.id}/subscribe`)}`);
+          return;
+        }
+        setFreeError('تعذر تسجيل الاشتراك المجاني حالياً، يرجى المحاولة مرة أخرى');
+        return;
+      }
+      setJustActivated(true);
+      queryClient.invalidateQueries({ queryKey: ['student-courses-list'] });
+      queryClient.invalidateQueries({ queryKey: ['student-dashboard-data'] });
+      queryClient.invalidateQueries({ queryKey: ['student-account-data'] });
+      queryClient.invalidateQueries({ queryKey: ['course-detail-tree', courseId] });
+      queryClient.invalidateQueries({ queryKey: ['subscribe-course-detail', courseId] });
+      setCurrentStep(2);
+    } catch {
+      setFreeError('تعذر الاتصال بالخادم لتفعيل الكورس المجاني');
+    } finally {
+      setIsEnrollingFree(false);
+    }
   };
 
   const handleActivationComplete = (isCode: boolean, grantInstantAccess = true) => {
@@ -96,7 +120,7 @@ export default function CourseSubscribePage({ params }: PageProps) {
     );
   }
 
-  if (isLoadingCourse) {
+  if (isLoadingCourse || (!course && isFetchingCourse)) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-16 text-center text-sm font-bold text-slate-500 dark:text-slate-400" dir="rtl">
         جاري تحميل بيانات الكورس...
@@ -156,13 +180,20 @@ export default function CourseSubscribePage({ params }: PageProps) {
                 2. طريقة الدفع
               </div>
             )}
-            <div className={`rounded-xl p-2.5 border transition ${(isFree ? currentStep === 2 : currentStep === 3) ? 'bg-emerald-50 border-emerald-500 text-emerald-700 dark:bg-emerald-950/60 dark:border-emerald-400 dark:text-emerald-300' : 'bg-white border-slate-200 text-slate-400 dark:bg-[#091D20]'}`}>
+            <div className={`rounded-xl p-2.5 border transition ${(isFree ? currentStep === 2 : currentStep === 3) ? 'bg-bio-teal/15 border-bio-teal text-bio-teal dark:bg-emerald-500/20 dark:border-emerald-400 dark:text-emerald-300 shadow-sm' : 'bg-white border-slate-200 text-slate-400 dark:bg-[#091D20]'}`}>
               {isFree ? '2. التفعيل الفوري' : '3. التفعيل الفوري'}
             </div>
           </div>
 
           {currentStep === 1 && (
-            <InvoiceSummaryStep course={course} onProceed={isFree ? handleFreeActivation : () => setCurrentStep(2)} />
+            <>
+              {freeError && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs font-bold text-rose-700 dark:text-rose-300">
+                  {freeError}
+                </div>
+              )}
+              <InvoiceSummaryStep course={course} onProceed={isFree ? handleFreeActivation : () => setCurrentStep(2)} />
+            </>
           )}
 
           {!isFree && currentStep === 2 && (

@@ -40,7 +40,9 @@ export function BrandLogo({
         <img
           src="/images/logo-ammar.png"
           alt="شعار مستر عمار رزق"
-          className="h-full w-full object-contain"
+          width={40}
+          height={40}
+          className="h-full w-full object-contain dark:brightness-0 dark:invert"
         />
       </div>
 
@@ -52,7 +54,7 @@ export function BrandLogo({
         </span>
         {showSubtitle && (
           <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
-            العلوم (تالتة إعدادي) • العلوم المتكاملة (أولى ثانوي)
+            العلوم والأحياء • إعدادي وثانوي
           </span>
         )}
       </div>

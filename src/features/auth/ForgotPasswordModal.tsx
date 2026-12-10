@@ -58,6 +58,7 @@ export function ForgotPasswordModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="إغلاق نافذة استعادة كلمة السر"
             className="rounded-lg p-1 text-slate-400 hover:text-slate-700 dark:hover:text-white"
           >
             <X className="h-4 w-4" />

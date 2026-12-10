@@ -5,11 +5,12 @@ import { Clock, AlertTriangle } from 'lucide-react';
 
 interface ExamTimerProps {
   initialSeconds: number;
+  isPaused?: boolean;
   onTimeUp: () => void;
   onTick?: (remaining: number) => void;
 }
 
-export function ExamTimer({ initialSeconds, onTimeUp, onTick }: ExamTimerProps) {
+export function ExamTimer({ initialSeconds, isPaused = false, onTimeUp, onTick }: ExamTimerProps) {
   const [remaining, setRemaining] = useState<number>(initialSeconds);
   const deadlineRef = useRef<number>(Date.now() + initialSeconds * 1000);
   const hasTriggeredTimeUpRef = useRef<boolean>(false);
@@ -40,6 +41,7 @@ export function ExamTimer({ initialSeconds, onTimeUp, onTick }: ExamTimerProps) 
   }, []);
 
   useEffect(() => {
+    if (isPaused) return;
     updateRemaining();
     const interval = setInterval(updateRemaining, 500);
 
@@ -55,7 +57,7 @@ export function ExamTimer({ initialSeconds, onTimeUp, onTick }: ExamTimerProps) 
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [updateRemaining]);
+  }, [updateRemaining, isPaused]);
 
   const hours = Math.floor(remaining / 3600);
   const minutes = Math.floor((remaining % 3600) / 60);

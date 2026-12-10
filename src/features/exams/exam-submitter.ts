@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { formatFriendlyExamError } from './exam-session-loader';
 
 export interface ServerExamSubmissionResponse {
   ok: boolean;
@@ -10,6 +11,8 @@ export interface ServerExamSubmissionResponse {
   passed?: boolean;
   correctCount?: number;
   attemptId?: string;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  reviewData?: any | null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   reviewQuestions?: any[] | null;
 }
@@ -48,7 +51,7 @@ export async function submitServerExamAttempt(params: {
         unauthenticated: isAuthFail,
         error: isAuthFail
           ? 'انتهت جلستك، يرجى إعادة تسجيل الدخول (تم حفظ إجاباتك محلياً)'
-          : subErr.message || 'تعذر تسليم الامتحان للخادم، يمكنك إعادة المحاولة',
+          : formatFriendlyExamError(subErr.message, 'تعذر تسليم الامتحان للخادم، يمكنك إعادة المحاولة'),
       };
     }
 
@@ -70,6 +73,7 @@ export async function submitServerExamAttempt(params: {
       percentage: Number(data.score_percentage) || 0,
       passed: !!data.passed,
       correctCount: Number(data.correct_answers_count) || 0,
+      reviewData: rev ?? null,
       reviewQuestions: Array.isArray(rev?.questions) ? rev.questions : null,
     };
   } catch {

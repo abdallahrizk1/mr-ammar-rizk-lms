@@ -96,7 +96,7 @@ export function MistakeQuizModal({ mistakes, onCompleteExam, onClose }: MistakeQ
               </p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-[#071719] transition">
+          <button type="button" onClick={onClose} aria-label="إغلاق امتحان تصحيح الأخطاء" className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-[#071719] transition">
             <X className="h-5 w-5" />
           </button>
         </div>

@@ -71,7 +71,7 @@ export function VideoSettingsMenu({
             className={
               isFullscreen
                 ? 'absolute bottom-full mb-1.5 right-0 w-52 sm:w-56 flex flex-col rounded-xl border border-teal-500/30 bg-[#091D20]/95 shadow-2xl backdrop-blur-md z-50 max-h-[140px] sm:max-h-[260px] overflow-y-auto'
-                : 'fixed inset-x-3 bottom-3 z-[80] max-h-[60dvh] flex flex-col rounded-2xl border border-teal-500/35 bg-[#091D20]/98 shadow-2xl backdrop-blur-md overflow-hidden sm:absolute sm:inset-auto sm:bottom-full sm:mb-1.5 sm:right-0 sm:w-56 sm:rounded-xl sm:z-50 sm:max-h-[260px]'
+                : 'fixed inset-x-3 bottom-3 z-[80] max-h-[60dvh] flex flex-col rounded-2xl border border-teal-500/35 bg-[#091D20]/95 shadow-2xl backdrop-blur-md overflow-hidden sm:absolute sm:inset-auto sm:bottom-full sm:mb-1.5 sm:right-0 sm:w-56 sm:rounded-xl sm:z-50 sm:max-h-[260px]'
             }
           >
             <div className="shrink-0 flex items-center gap-1 border-b border-white/10 bg-[#091D20] p-1.5">

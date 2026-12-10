@@ -29,6 +29,8 @@ export interface AccountDataBundle {
   mistakes: StudentMistakeItem[];
   hasUnrevealedQuizMistakes?: boolean;
   hasUnrevealedHomeworkMistakes?: boolean;
+  lockedQuizMistakesCount?: number;
+  lockedHomeworkMistakesCount?: number;
 }
 
 export const DEFAULT_PROFILE: StudentProfile = {
@@ -134,7 +136,8 @@ export async function fetchRawAttemptReview(attemptId: string): Promise<{ data: 
 export function summarizeExamAttempts(rows: any[]) {
   const quizResults: ExamResultSummary[] = [];
   const homeworkResults: ExamResultSummary[] = [];
-  let quizzesPassedCount = 0;
+  const uniqueQuizIds = new Set<string>();
+  const uniquePassedQuizIds = new Set<string>();
   const passedExamIds = new Set<string>();
   const failedWithMistakesByExam = new Map<string, 'quiz' | 'homework'>();
 
@@ -162,7 +165,9 @@ export function summarizeExamAttempts(rows: any[]) {
     if (examType === 'homework') homeworkResults.push(summary);
     else {
       quizResults.push(summary);
-      if (row.passed === true) quizzesPassedCount += 1;
+      const qKey = row.exam_id || row.id;
+      uniqueQuizIds.add(qKey);
+      if (row.passed === true) uniquePassedQuizIds.add(qKey);
     }
   }
 
@@ -175,5 +180,12 @@ export function summarizeExamAttempts(rows: any[]) {
     }
   });
 
-  return { quizResults, homeworkResults, quizzesPassedCount, hasUnrevealedQuizMistakes, hasUnrevealedHomeworkMistakes };
+  return {
+    quizResults,
+    homeworkResults,
+    uniqueQuizzesTakenCount: uniqueQuizIds.size,
+    quizzesPassedCount: uniquePassedQuizIds.size,
+    hasUnrevealedQuizMistakes,
+    hasUnrevealedHomeworkMistakes,
+  };
 }

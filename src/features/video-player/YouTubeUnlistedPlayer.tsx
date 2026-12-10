@@ -114,7 +114,7 @@ function YouTubeUnlistedPlayerInner({
               alt={title}
               onLoad={handleThumbLoad}
               onError={handleThumbError}
-              className="h-full w-full object-cover opacity-85 transition duration-300 group-hover:scale-[1.02] group-hover:opacity-95"
+              className="absolute inset-0 h-full w-full object-cover opacity-85 transition duration-300 group-hover:scale-[1.02] group-hover:opacity-95"
             />
             <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-black/30" />
             <div className="relative z-10 flex h-14 w-14 sm:h-16 sm:w-16 items-center justify-center rounded-full bg-emerald-500 text-slate-950 shadow-2xl shadow-emerald-500/40 ring-4 ring-emerald-400/30 transition transform group-hover:scale-110">

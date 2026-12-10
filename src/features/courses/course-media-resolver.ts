@@ -90,7 +90,7 @@ export async function resolveCoursePdfUrl(
 ): Promise<{ ok: boolean; fileUrl?: string }> {
   if (itemOrUrl && UUID_REGEX.test(itemOrUrl)) {
     const res = await resolveAuthorizedMediaUrlAction(itemOrUrl);
-    if (!res.success || !res.url) {
+    if (!res.success) {
       const msg = res.error || '';
       if (msg.includes('SOLUTION_LOCKED')) {
         showToast('ملف الحل مقفول 🔒', 'يفتح بعد تسليم واجتياز الكويز أو الواجب المرتبط به', 'warning');

@@ -70,8 +70,10 @@ export function MobileNavDrawer({ isOpen, onClose, studentName }: MobileNavDrawe
                 <img
                   src="/images/logo-ammar.png"
                   alt="شعار المنصة"
+                  width={28}
+                  height={28}
                   loading="lazy"
-                  className="h-7 w-auto object-contain"
+                  className="h-7 w-auto object-contain dark:brightness-0 dark:invert"
                 />
               )}
               <span className="text-xs font-bold text-bio-teal dark:text-emerald-400">

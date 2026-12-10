@@ -2,6 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 import { TopNavbar } from '@/components/layout/TopNavbar';
 import { Footer } from '@/components/landing/Footer';
+import { DynamicRefundPolicy } from '@/components/terms/DynamicRefundPolicy';
 import { ShieldCheck, ArrowRight } from 'lucide-react';
 
 export const metadata = {
@@ -35,6 +36,8 @@ export default function TermsPage() {
             <li>جميع الفيديوهات والمذكرات والاختبارات محمية بحقوق الملكية الفكرية لمنصة الأستاذ عمار رزق.</li>
             <li>يحق لإدارة المنصة مراجعة بيانات الحسابات الجديدة خلال 24 إلى 48 ساعة من التسجيل.</li>
           </ul>
+
+          <DynamicRefundPolicy />
         </div>
       </main>
       <Footer />

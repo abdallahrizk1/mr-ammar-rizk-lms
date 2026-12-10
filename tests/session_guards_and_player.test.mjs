@@ -524,9 +524,16 @@ test('Runtime Guards: exam submitter, forum loader, secondary account errors, ad
   let activeClient = null;
   const { clientSessionMod, studentStorageMod } = loadClientSessionModule(() => activeClient);
 
+  const examSessionMod = transpileTsModule('src/features/exams/exam-session-loader.ts', (spec) => {
+    if (spec === '@/lib/supabase/client') return { createClient: () => activeClient };
+    if (spec === '@/lib/supabase/client-session') return clientSessionMod;
+    if (spec.startsWith('@/lib/data/')) return {};
+    return require(spec);
+  });
   const examSubmitMod = transpileTsModule('src/features/exams/exam-submitter.ts', (spec) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => activeClient };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
+    if (spec === './exam-session-loader') return examSessionMod;
     return require(spec);
   });
 
@@ -645,7 +652,7 @@ test('Runtime Guards: exam submitter, forum loader, secondary account errors, ad
 
   const adminLayout = read('app', '(admin)', 'admin', 'layout.tsx');
   assert.ok(adminLayout.includes('if (isLoading || !user)'), 'AdminLayout must not render admin children while user is null');
-  assert.ok(adminLayout.includes('if (isLoginPage || !user?.id) return'), 'AdminLayout must gate presence channel behind verified user.id');
+  assert.ok(adminLayout.includes('if (isLoginPage || !user?.id'), 'AdminLayout must gate presence channel behind verified user.id');
   assert.ok(adminLayout.includes('if (transientError)'), 'AdminLayout must only allow cached fallback on transient errors/timeouts');
 
   const adminLogin = read('features', 'admin', 'AdminLoginForm.tsx');

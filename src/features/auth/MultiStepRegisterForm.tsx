@@ -117,15 +117,16 @@ export function MultiStepRegisterForm() {
     }
 
     clearStudentClientCaches();
-    queryClient.clear();
-
     try {
       const supabase = createClient();
       const { data: signData } = await supabase.auth.signInWithPassword({ email: res.virtualEmail!, password: formData.password });
       resetClientSessionCache();
+      await queryClient.cancelQueries({ queryKey: ['navbar-auth-session'] });
+      queryClient.clear();
       if (signData?.user?.id) {
         syncStudentStorageOwner(signData.user.id);
         await recordClientLoginSession(supabase);
+        await queryClient.invalidateQueries({ queryKey: ['navbar-auth-session'] });
       }
     } catch {}
 
@@ -156,13 +157,13 @@ export function MultiStepRegisterForm() {
         {step === 1 && (
           <div className="space-y-3">
             <div>
-              <label className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">الاسم الثلاثي أو الرباعي للطالب *</label>
-              <input type="text" autoComplete="name" value={formData.fullName} onChange={(e) => updateField('fullName', e.target.value)} placeholder="مثال: أحمد محمد علي" className={inputClass} />
+              <label htmlFor="reg-full-name" className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">الاسم الثلاثي أو الرباعي للطالب *</label>
+              <input id="reg-full-name" name="fullName" type="text" autoComplete="name" value={formData.fullName} onChange={(e) => updateField('fullName', e.target.value)} placeholder="مثال: أحمد محمد علي" className={inputClass} />
               {errors.fullName && <p className="mt-1 text-xs text-rose-500">{errors.fullName}</p>}
             </div>
             <div>
-              <label className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">رقم هاتف الطالب (واتساب) *</label>
-              <input type="tel" inputMode="numeric" autoComplete="tel" dir="ltr" value={formData.phone} onChange={(e) => updateField('phone', sanitizePhoneInput(e.target.value))} placeholder="010XXXXXXXX" className={`${inputClass} text-left`} />
+              <label htmlFor="reg-phone" className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">رقم هاتف الطالب (واتساب) *</label>
+              <input id="reg-phone" name="phone" type="tel" inputMode="numeric" autoComplete="tel" dir="ltr" value={formData.phone} onChange={(e) => updateField('phone', sanitizePhoneInput(e.target.value))} placeholder="010XXXXXXXX" className={`${inputClass} text-left`} />
               {errors.phone && <p className="mt-1 text-xs text-rose-500">{errors.phone}</p>}
             </div>
             <button type="button" onClick={handleNext} className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl bg-bio-teal dark:bg-emerald-600 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition hover:bg-bio-deep dark:hover:bg-emerald-500 active:scale-95">
@@ -206,8 +207,8 @@ export function MultiStepRegisterForm() {
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">رقم هاتف ولي الأمر (ممنوع تطابقه مع الطالب) *</label>
-              <input type="tel" inputMode="numeric" dir="ltr" value={formData.parentPhone} onChange={(e) => updateField('parentPhone', sanitizePhoneInput(e.target.value))} placeholder="01XXXXXXXXX" className={`${inputClass} text-left`} />
+              <label htmlFor="reg-parent-phone" className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">رقم هاتف ولي الأمر (ممنوع تطابقه مع الطالب) *</label>
+              <input id="reg-parent-phone" name="parentPhone" type="tel" inputMode="numeric" autoComplete="tel" dir="ltr" value={formData.parentPhone} onChange={(e) => updateField('parentPhone', sanitizePhoneInput(e.target.value))} placeholder="01XXXXXXXXX" className={`${inputClass} text-left`} />
               {errors.parentPhone && <p className="mt-1 text-xs text-rose-500 font-bold">{errors.parentPhone}</p>}
             </div>
             <div className="flex gap-2.5 pt-1">
@@ -220,13 +221,13 @@ export function MultiStepRegisterForm() {
         {step === 3 && (
           <div className="space-y-2.5">
             <div>
-              <label className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">كلمة السر (6 خانات على الأقل) *</label>
-              <input type="password" dir="ltr" autoComplete="new-password" value={formData.password} onChange={(e) => updateField('password', normalizeDigits(e.target.value))} placeholder="••••••••" className={`${inputClass} text-left`} />
+              <label htmlFor="reg-password" className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">كلمة السر (6 خانات على الأقل) *</label>
+              <input id="reg-password" name="password" type="password" dir="ltr" autoComplete="new-password" value={formData.password} onChange={(e) => updateField('password', normalizeDigits(e.target.value))} placeholder="••••••••" className={`${inputClass} text-left`} />
               {errors.password && <p className="mt-1 text-xs text-rose-500">{errors.password}</p>}
             </div>
             <div>
-              <label className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">تأكيد كلمة السر *</label>
-              <input type="password" dir="ltr" autoComplete="new-password" value={formData.confirmPassword} onChange={(e) => updateField('confirmPassword', normalizeDigits(e.target.value))} placeholder="••••••••" className={`${inputClass} text-left`} />
+              <label htmlFor="reg-confirm-password" className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">تأكيد كلمة السر *</label>
+              <input id="reg-confirm-password" name="confirmPassword" type="password" dir="ltr" autoComplete="new-password" value={formData.confirmPassword} onChange={(e) => updateField('confirmPassword', normalizeDigits(e.target.value))} placeholder="••••••••" className={`${inputClass} text-left`} />
               {errors.confirmPassword && <p className="mt-1 text-xs text-rose-500">{errors.confirmPassword}</p>}
             </div>
             {TURNSTILE_SITE_KEY && <div ref={turnstileRef} className="flex justify-center py-1" />}

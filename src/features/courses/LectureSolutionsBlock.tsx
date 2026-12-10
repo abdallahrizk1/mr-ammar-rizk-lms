@@ -46,9 +46,11 @@ export function LectureSolutionsBlock({ lecture, onPlayVideo, onOpenPdf, onNotif
         </span>
         {quizUnlocked ? (
           <div className="flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={() => onPlayVideo(lecture.solution.quizVideoUrl, lecture.solution.quizVideoTitle, `${lecture.id}-sol-q`)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition">
-              <Video className="h-3 w-3" /><span>فيديو الحل</span>
-            </button>
+            {lecture.solution.quizVideoUrl && (
+              <button type="button" onClick={() => onPlayVideo(lecture.solution.quizVideoUrl, lecture.solution.quizVideoTitle, `${lecture.id}-sol-q`)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition">
+                <Video className="h-3 w-3" /><span>فيديو الحل</span>
+              </button>
+            )}
             <button type="button" onClick={() => onOpenPdf(lecture.solution.quizPdfTitle, 6, lecture.solution.quizPdfUrl, 'view')} className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition">
               <FileText className="h-3 w-3" /><span>عرض كامل</span>
             </button>
@@ -71,9 +73,11 @@ export function LectureSolutionsBlock({ lecture, onPlayVideo, onOpenPdf, onNotif
         </span>
         {homeworkUnlocked ? (
           <div className="flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={() => onPlayVideo(lecture.solution.homeworkVideoUrl, lecture.solution.homeworkVideoTitle, `${lecture.id}-sol-hw`)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition">
-              <Video className="h-3 w-3" /><span>فيديو الحل</span>
-            </button>
+            {lecture.solution.homeworkVideoUrl && (
+              <button type="button" onClick={() => onPlayVideo(lecture.solution.homeworkVideoUrl, lecture.solution.homeworkVideoTitle, `${lecture.id}-sol-hw`)} className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition">
+                <Video className="h-3 w-3" /><span>فيديو الحل</span>
+              </button>
+            )}
             <button type="button" onClick={() => onOpenPdf(lecture.solution.homeworkPdfTitle, 8, lecture.solution.homeworkPdfUrl, 'view')} className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-1 text-[11px] font-bold hover:bg-emerald-500 hover:text-white transition">
               <FileText className="h-3 w-3" /><span>عرض كامل</span>
             </button>

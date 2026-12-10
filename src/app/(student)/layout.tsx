@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import { Wrench } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { TopNavbar } from '@/components/layout/TopNavbar';
@@ -14,12 +15,21 @@ export default function StudentLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const pathname = usePathname() || '';
+  const isPublicCourseRoute =
+    pathname === '/courses' ||
+    (pathname.startsWith('/courses/') && !pathname.includes('/subscribe') && !pathname.includes('/exam'));
+
   const { data: settings } = useQuery({
     queryKey: ['platform_settings'],
     queryFn: async () => {
       try {
         const supabase = createClient();
-        const { data } = await supabase.from('platform_settings').select('*').limit(1).maybeSingle();
+        const { data } = await supabase
+          .from('platform_settings')
+          .select('maintenance_mode, support_whatsapp, vodafone_cash_numbers, instapay_address, refund_policy_text')
+          .limit(1)
+          .maybeSingle();
         return data;
       } catch {
         return null;
@@ -55,7 +65,7 @@ export default function StudentLayout({
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#040D0E] text-slate-900 dark:text-slate-100 transition-colors" dir="rtl">
-      <TopNavbar />
+      <TopNavbar isLoggedIn={!isPublicCourseRoute} />
 
       <div className="flex flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 mt-2.5 sm:mt-3 mb-6 gap-3 sm:gap-4">
         <CollapsibleSidebar className="hidden md:flex rounded-2xl shadow-sm h-[calc(100vh-80px)] sticky top-16 shrink-0" />

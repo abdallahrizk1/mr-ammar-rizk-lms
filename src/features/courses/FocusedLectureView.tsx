@@ -29,7 +29,12 @@ export function FocusedLectureView({
   onClose, onPlayVideo, onOpenPdf, onOpenQuizModal, onReviewExam, reviewLoadingExamId, onNotify,
 }: FocusedLectureViewProps) {
   const quizUnlocked = Boolean(lecture && (lecture.quiz.isPassed || lecture.solution.quizSolutionUnlocked));
-  const homeworkUnlocked = Boolean(lecture && (lecture.homework.isSubmitted || lecture.homework.isPassed || lecture.solution.homeworkSolutionUnlocked));
+  const homeworkUnlocked = Boolean(
+    lecture && (lecture.homework.isSubmitted || lecture.homework.isPassed || lecture.solution.homeworkSolutionUnlocked)
+  );
+  const hasUnlockedSolutionVideo = Boolean(
+    lecture && ((quizUnlocked && lecture.solution.quizVideoUrl) || (homeworkUnlocked && lecture.solution.homeworkVideoUrl))
+  );
 
   const handleExternalPdf = () => {
     if (!lecture) return;
@@ -78,7 +83,7 @@ export function FocusedLectureView({
             </div>
           </div>
 
-          {lecture && (quizUnlocked || homeworkUnlocked) && (
+          {lecture && hasUnlockedSolutionVideo && (
             <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto shrink-0">
               <button
                 type="button"
@@ -138,28 +143,30 @@ export function FocusedLectureView({
             </span>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-[#071719] p-3 border border-slate-200/70 dark:border-teal-500/15">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
-                <FileText className="h-4 w-4" />
+          {lecture.pdf.fileUrl && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-[#071719] p-3 border border-slate-200/70 dark:border-teal-500/15">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
+                  <FileText className="h-4 w-4" />
+                </div>
+                <div>
+                  <span className="text-xs font-bold text-slate-900 dark:text-white block">{lecture.pdf.title}</span>
+                  <span className="text-[10px] text-slate-400 block mt-0.5">المذكرة الكاملة • {lecture.pdf.pagesCount} صفحة</span>
+                </div>
               </div>
-              <div>
-                <span className="text-xs font-bold text-slate-900 dark:text-white block">{lecture.pdf.title}</span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">المذكرة الكاملة • {lecture.pdf.pagesCount} صفحة</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button type="button" onClick={() => onOpenPdf(lecture.pdf.title, lecture.pdf.pagesCount, lecture.pdf.fileUrl, 'view')} className="inline-flex items-center gap-1 rounded-xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 text-xs font-bold hover:bg-slate-100 transition active:scale-95">
+                  <Eye className="h-3.5 w-3.5" /><span>عرض بالمنصة</span>
+                </button>
+                <button type="button" onClick={handleExternalPdf} className="inline-flex items-center gap-1 rounded-xl border border-bio-teal/30 dark:border-emerald-500/30 bg-bio-teal/5 hover:bg-bio-teal hover:text-white text-bio-teal dark:text-emerald-300 px-2.5 py-1.5 text-xs font-bold transition active:scale-95">
+                  <ExternalLink className="h-3.5 w-3.5" /><span>فتح خارجياً</span>
+                </button>
+                <button type="button" onClick={handleDownloadPdf} className="inline-flex items-center gap-1 rounded-xl bg-bio-teal/10 hover:bg-bio-teal text-bio-teal hover:text-white dark:bg-emerald-500/10 dark:hover:bg-emerald-600 dark:text-emerald-300 dark:hover:text-white px-2.5 py-1.5 text-xs font-bold transition active:scale-95">
+                  <Download className="h-3.5 w-3.5" /><span>تحميل PDF</span>
+                </button>
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button type="button" onClick={() => onOpenPdf(lecture.pdf.title, lecture.pdf.pagesCount, lecture.pdf.fileUrl, 'view')} className="inline-flex items-center gap-1 rounded-xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 text-xs font-bold hover:bg-slate-100 transition active:scale-95">
-                <Eye className="h-3.5 w-3.5" /><span>عرض بالمنصة</span>
-              </button>
-              <button type="button" onClick={handleExternalPdf} className="inline-flex items-center gap-1 rounded-xl border border-bio-teal/30 dark:border-emerald-500/30 bg-bio-teal/5 hover:bg-bio-teal hover:text-white text-bio-teal dark:text-emerald-300 px-2.5 py-1.5 text-xs font-bold transition active:scale-95">
-                <ExternalLink className="h-3.5 w-3.5" /><span>فتح خارجياً</span>
-              </button>
-              <button type="button" onClick={handleDownloadPdf} className="inline-flex items-center gap-1 rounded-xl bg-bio-teal/10 hover:bg-bio-teal text-bio-teal hover:text-white dark:bg-emerald-500/10 dark:hover:bg-emerald-600 dark:text-emerald-300 dark:hover:text-white px-2.5 py-1.5 text-xs font-bold transition active:scale-95">
-                <Download className="h-3.5 w-3.5" /><span>تحميل PDF</span>
-              </button>
-            </div>
-          </div>
+          )}
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-[#071719] p-3 border border-slate-200/70 dark:border-teal-500/15">
             <div className="flex items-center gap-2.5">

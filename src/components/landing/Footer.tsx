@@ -93,8 +93,10 @@ export function Footer() {
             <img
               src="/images/logo-ammar.png"
               alt="شعار المنصة"
+              width={32}
+              height={32}
               loading="lazy"
-              className="h-7 sm:h-8 w-auto object-contain mb-2"
+              className="h-7 sm:h-8 w-auto object-contain mb-2 dark:brightness-0 dark:invert"
             />
             
             <div className="space-y-1">
@@ -119,8 +121,7 @@ export function Footer() {
                     )}
                   </>
                 );
-                const badgeClass =
-                  'group inline-flex flex-wrap max-w-full items-center gap-1.5 rounded-full border border-slate-200/90 dark:border-teal-500/25 bg-gradient-to-r from-slate-50 to-white dark:from-[#071719] dark:to-[#091D20] px-3 py-1 text-[11px] sm:text-xs shadow-sm transition-all duration-200 hover:border-bio-teal/40 dark:hover:border-emerald-400/40 hover:shadow-md cursor-pointer select-none';
+                const badgeClass = `group inline-flex flex-wrap max-w-full items-center gap-1.5 rounded-full border border-slate-200/90 dark:border-teal-500/25 bg-gradient-to-r from-slate-50 to-white dark:from-[#071719] dark:to-[#091D20] px-3 py-1 text-[11px] sm:text-xs shadow-sm transition-all duration-200 hover:border-bio-teal/40 dark:hover:border-emerald-400/40 hover:shadow-md select-none ${DEVELOPER_LINK ? 'cursor-pointer' : ''}`;
 
                 return DEVELOPER_LINK ? (
                   <a

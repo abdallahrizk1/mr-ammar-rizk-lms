@@ -179,3 +179,20 @@ export function buildR2PublicObjectUrl(objectKey: string): string {
   const rawDomain = (process.env.NEXT_PUBLIC_R2_PUBLIC_DOMAIN || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
   return rawDomain ? `https://${rawDomain}/${cleanKey}` : `/${cleanKey}`;
 }
+
+export async function deleteObjectFromR2(objectKey: string): Promise<boolean> {
+  try {
+    if (!hasR2ServerConfig()) return false;
+    const accountId = process.env.R2_ACCOUNT_ID;
+    const bucketName = process.env.R2_BUCKET_NAME;
+    if (!accountId || !bucketName) return false;
+    const safeKey = assertSafeR2ObjectKey(objectKey, true);
+    const client = getR2Client();
+    const res = await client.fetch(`https://${accountId}.r2.cloudflarestorage.com/${bucketName}/${safeKey}`, {
+      method: 'DELETE',
+    });
+    return res.ok || res.status === 404;
+  } catch {
+    return false;
+  }
+}

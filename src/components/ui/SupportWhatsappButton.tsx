@@ -13,7 +13,13 @@ function formatSupportWhatsapp(raw?: string | null): string | null {
   return digits.length >= 10 ? digits : null;
 }
 
-export function SupportWhatsappButton({ label = 'تواصل مباشر مع الدعم الفني عبر واتساب' }: { label?: string }) {
+export function SupportWhatsappButton({
+  label = 'تواصل مباشر مع الدعم الفني عبر واتساب',
+  hideWhenUnconfigured = false,
+}: {
+  label?: string;
+  hideWhenUnconfigured?: boolean;
+}) {
   const { data: waNumber = null, isLoading } = useQuery<string | null>({
     queryKey: ['platform-support-whatsapp'],
     queryFn: async () => {
@@ -30,6 +36,7 @@ export function SupportWhatsappButton({ label = 'تواصل مباشر مع ال
   });
 
   if (!waNumber) {
+    if (hideWhenUnconfigured) return null;
     return (
       <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-center text-xs font-semibold text-amber-700 dark:text-amber-300">
         {!isLoading

@@ -88,7 +88,7 @@ export function ForumVoiceNotePlayer({ voiceNote }: ForumVoiceNotePlayerProps) {
           type="button"
           onClick={togglePlay}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white shadow-sm transition active:scale-95"
-          aria-label={isPlaying ? 'Pause voice note' : 'Play voice note'}
+          aria-label={isPlaying ? 'إيقاف التسجيل الصوتي مؤقتاً' : 'تشغيل التسجيل الصوتي'}
         >
           {isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current ml-0.5" />}
         </button>
@@ -103,7 +103,7 @@ export function ForumVoiceNotePlayer({ voiceNote }: ForumVoiceNotePlayerProps) {
             }
           }}
           className="rounded-lg p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-white transition"
-          aria-label="Restart voice note"
+          aria-label="إعادة تشغيل التسجيل الصوتي من البداية"
         >
           <RotateCcw className="h-3.5 w-3.5" />
         </button>

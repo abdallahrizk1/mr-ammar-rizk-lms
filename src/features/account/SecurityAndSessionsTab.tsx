@@ -211,16 +211,16 @@ export function SecurityAndSessionsTab({
         </h2>
         <form onSubmit={handlePasswordSubmit} className="space-y-3 max-w-md">
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">كلمة السر الحالية</label>
-            <input type="password" dir="ltr" value={currentPassword} onChange={(e) => setCurrentPassword(normalizeDigits(e.target.value))} placeholder="••••••••" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-base sm:text-sm text-left text-slate-900 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white" />
+            <label htmlFor="sec-current-password" className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">كلمة السر الحالية</label>
+            <input id="sec-current-password" name="currentPassword" type="password" autoComplete="current-password" dir="ltr" value={currentPassword} onChange={(e) => setCurrentPassword(normalizeDigits(e.target.value))} placeholder="••••••••" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-base sm:text-sm text-left text-slate-900 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white" />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">كلمة السر الجديدة (6 خانات على الأقل)</label>
-            <input type="password" dir="ltr" value={newPassword} onChange={(e) => setNewPassword(normalizeDigits(e.target.value))} placeholder="••••••••" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-base sm:text-sm text-left text-slate-900 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white" />
+            <label htmlFor="sec-new-password" className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">كلمة السر الجديدة (6 خانات على الأقل)</label>
+            <input id="sec-new-password" name="newPassword" type="password" autoComplete="new-password" dir="ltr" value={newPassword} onChange={(e) => setNewPassword(normalizeDigits(e.target.value))} placeholder="••••••••" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-base sm:text-sm text-left text-slate-900 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white" />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">تأكيد كلمة السر الجديدة</label>
-            <input type="password" dir="ltr" value={confirmPassword} onChange={(e) => setConfirmPassword(normalizeDigits(e.target.value))} placeholder="••••••••" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-base sm:text-sm text-left text-slate-900 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white" />
+            <label htmlFor="sec-confirm-password" className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">تأكيد كلمة السر الجديدة</label>
+            <input id="sec-confirm-password" name="confirmPassword" type="password" autoComplete="new-password" dir="ltr" value={confirmPassword} onChange={(e) => setConfirmPassword(normalizeDigits(e.target.value))} placeholder="••••••••" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-base sm:text-sm text-left text-slate-900 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white" />
           </div>
           {statusMsg && (
             <div className={`flex items-center gap-2 rounded-xl p-2.5 text-xs font-bold ${statusMsg.type === 'success' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'}`}>

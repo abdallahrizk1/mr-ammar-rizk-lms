@@ -165,6 +165,8 @@ function AccountPageContent() {
               onMistakesUpdated={handleMistakesUpdated}
               hasUnrevealedQuizMistakes={bundle.hasUnrevealedQuizMistakes}
               hasUnrevealedHomeworkMistakes={bundle.hasUnrevealedHomeworkMistakes}
+              lockedQuizMistakesCount={bundle.lockedQuizMistakesCount}
+              lockedHomeworkMistakesCount={bundle.lockedHomeworkMistakesCount}
             />
           )}
         </>

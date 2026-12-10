@@ -19,7 +19,11 @@ export function InvoiceSummaryStep({ course, onProceed }: InvoiceSummaryStepProp
     queryKey: ['platform_settings'],
     queryFn: async () => {
       const supabase = createClient();
-      const { data } = await supabase.from('platform_settings').select('refund_policy_text').limit(1).maybeSingle();
+      const { data } = await supabase
+        .from('platform_settings')
+        .select('maintenance_mode, support_whatsapp, vodafone_cash_numbers, instapay_address, refund_policy_text')
+        .limit(1)
+        .maybeSingle();
       return data;
     },
     staleTime: 60 * 60 * 1000,

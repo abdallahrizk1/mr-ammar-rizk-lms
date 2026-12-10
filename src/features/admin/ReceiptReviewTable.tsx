@@ -93,6 +93,7 @@ export function ReceiptReviewTable() {
   const handleUpdateStatus = async (id: string, status: 'approved' | 'rejected') => {
     if (processingId) return;
     setProcessingId(id);
+    setPreviewError(null);
     try {
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase });
@@ -100,11 +101,17 @@ export function ReceiptReviewTable() {
       const { error } = await supabase.from('payment_receipts').update({ status }).eq('id', id);
       if (error) {
         if (await handleProtectedRpcAuthFailure(error, supabase)) router.replace('/admin/login');
-        else setPreviewError(error.message || 'تعذر تحديث حالة الإيصال');
+        else setPreviewError(error.message?.toLowerCase().includes('fetch') ? 'تعذر الاتصال بالسيرفر، يرجى المحاولة مرة أخرى' : (error.message || 'تعذر تحديث حالة الإيصال'));
       } else {
-        await queryClient.invalidateQueries({ queryKey: ['admin-payment-receipts'] });
+        setPreviewError(null);
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ['admin-payment-receipts'] }),
+          queryClient.invalidateQueries({ queryKey: ['admin-dashboard-stats'] }),
+        ]);
       }
-    } catch {}
+    } catch {
+      setPreviewError('تعذر الاتصال بالسيرفر، يرجى المحاولة مرة أخرى');
+    }
     setProcessingId(null);
   };
 
@@ -158,9 +165,9 @@ export function ReceiptReviewTable() {
                 <tr key={r.id} className="hover:bg-slate-50/50 dark:hover:bg-[#071719]/40">
                   <td className="p-2.5 font-bold text-slate-900 dark:text-white">{r.student_name}</td>
                   <td className="p-2.5 text-slate-600 dark:text-slate-300">{r.course_title}</td>
-                  <td className="p-2.5 font-mono text-right" dir="ltr">{r.sender_phone}</td>
-                  <td className="p-2.5 font-mono text-bio-teal dark:text-emerald-400" dir="ltr">{r.reference_number}</td>
-                  <td className="p-2.5">
+                  <td className="p-2.5 font-mono text-right text-slate-700 dark:text-slate-200 whitespace-nowrap" dir="ltr">{r.sender_phone}</td>
+                  <td className="p-2.5 font-mono text-bio-teal dark:text-emerald-400 whitespace-nowrap" dir="ltr">{r.reference_number}</td>
+                  <td className="p-2.5 whitespace-nowrap">
                     <button
                       type="button"
                       disabled={loadingPreviewId === r.id}
@@ -171,19 +178,19 @@ export function ReceiptReviewTable() {
                       <span>معاينة</span>
                     </button>
                   </td>
-                  <td className="p-2.5">
-                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full ${r.status === 'approved' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : r.status === 'rejected' ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}`}>
+                  <td className="p-2.5 whitespace-nowrap">
+                    <span className={`inline-block whitespace-nowrap text-[10px] font-black px-2 py-0.5 rounded-full ${r.status === 'approved' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : r.status === 'rejected' ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'}`}>
                       {r.status === 'approved' ? 'مفعل نهائي ✅' : r.status === 'rejected' ? 'مرفوض ❌' : 'قيد المراجعة ⏳'}
                     </span>
                   </td>
-                  <td className="p-2.5 text-center">
+                  <td className="p-2.5 text-center whitespace-nowrap">
                     {r.status === 'pending_review' ? (
                       <div className="flex items-center justify-center gap-2">
-                        <button type="button" disabled={processingId === r.id} onClick={() => handleUpdateStatus(r.id, 'approved')} className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-500 disabled:opacity-50 transition text-[11px] inline-flex items-center gap-1">
+                        <button type="button" disabled={processingId === r.id} onClick={() => handleUpdateStatus(r.id, 'approved')} className="whitespace-nowrap px-2.5 py-1 rounded-lg bg-emerald-600 text-white font-bold hover:bg-emerald-500 disabled:opacity-50 transition text-[11px] inline-flex items-center gap-1">
                           {processingId === r.id ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
                           <span>قبول وتفعيل ✅</span>
                         </button>
-                        <button type="button" disabled={processingId === r.id} onClick={() => handleUpdateStatus(r.id, 'rejected')} className="px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold hover:bg-rose-500 disabled:opacity-50 transition text-[11px] inline-flex items-center gap-1">
+                        <button type="button" disabled={processingId === r.id} onClick={() => handleUpdateStatus(r.id, 'rejected')} className="whitespace-nowrap px-2.5 py-1 rounded-lg bg-rose-600 text-white font-bold hover:bg-rose-500 disabled:opacity-50 transition text-[11px] inline-flex items-center gap-1">
                           <span>رفض ❌</span>
                         </button>
                       </div>

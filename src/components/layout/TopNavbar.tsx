@@ -156,10 +156,10 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
               href={logoHref}
               prefetch={false}
               onClick={handleLogoClick}
-              className="flex items-center shrink-0 max-md:absolute max-md:left-1/2 max-md:-translate-x-1/2"
+              className="flex items-center shrink-0"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/images/logo-ammar.png" alt="شعار المنصة" className="h-7 sm:h-8 w-auto object-contain" />
+              <img src="/images/logo-ammar.png" alt="شعار المنصة" width={32} height={32} className="h-7 sm:h-8 w-auto object-contain dark:brightness-0 dark:invert" />
             </Link>
           </div>
 

@@ -672,12 +672,14 @@ test('Curriculum Alignment: Prep 3 Sciences & Sec 1 Integrated Sciences grades, 
   const gradesMod = transpileTs('src/lib/utils/grades.ts', (s) => require(s));
   assert.deepEqual(
     gradesMod.PLATFORM_GRADES.map((g) => g.value),
-    ['prep_3', '1'],
-    'Platform active grades must be Prep 3 (prep_3) and Sec 1 (1)'
+    ['prep_3', '1', '2', '3'],
+    'Platform active grades must cover Prep 3 (prep_3) and Sec 1-3 (1, 2, 3)'
   );
   assert.equal(gradesMod.formatGradeLevel('prep_3'), 'الصف الثالث الإعدادي (العلوم)');
   assert.equal(gradesMod.formatGradeLevel('1'), 'الصف الأول الثانوي (العلوم المتكاملة)');
-  assert.equal(gradesMod.formatGradeLevel('all'), 'الصف الثالث الإعدادي والأول الثانوي');
+  assert.equal(gradesMod.formatGradeLevel('2'), 'الصف الثاني الثانوي (الأحياء)');
+  assert.equal(gradesMod.formatGradeLevel('3'), 'الصف الثالث الثانوي (الأحياء)');
+  assert.equal(gradesMod.formatGradeLevel('all'), 'جميع الصفوف الدراسية');
   assert.equal(gradesMod.formatEducationType('general'), 'تعليم عام');
   assert.equal(gradesMod.formatEducationType('azhar'), 'أزهري');
   assert.equal(gradesMod.formatEducationType('languages'), 'لغات / تجريبي');

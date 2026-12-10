@@ -193,16 +193,18 @@ export function StudentDetailModal({ student, onClose, onRefresh }: StudentDetai
                 {isSuspended ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Ban className="h-3.5 w-3.5" />}
                 <span>{isSuspended ? 'إلغاء الإيقاف وتنشيط الحساب' : 'إيقاف حساب الطالب فوراً'}</span>
               </button>
-              {instantBanState && (
-                <button
-                  type="button"
-                  disabled={isUpdatingStatus}
-                  onClick={() => handleUpdateAccountFlags({ instant_activation_banned: false })}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold transition disabled:opacity-50"
-                >
-                  <span>رفع حظر التفعيل المؤقت الفوري</span>
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={isUpdatingStatus}
+                onClick={() => handleUpdateAccountFlags({ instant_activation_banned: !instantBanState })}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-bold text-white transition disabled:opacity-50 ${
+                  instantBanState
+                    ? 'bg-amber-600 hover:bg-amber-500'
+                    : 'bg-slate-600 hover:bg-slate-500 dark:bg-slate-700 dark:hover:bg-slate-600'
+                }`}
+              >
+                <span>{instantBanState ? 'رفع حظر التفعيل المؤقت الفوري' : 'حظر التفعيل المؤقت الفوري'}</span>
+              </button>
             </div>
             {statusError && <p className="text-rose-600 font-bold">{statusError}</p>}
           </div>

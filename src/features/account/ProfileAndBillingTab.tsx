@@ -152,7 +152,7 @@ export function ProfileAndBillingTab({
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[11px] font-bold text-slate-500 dark:text-teal-300" dir="ltr">
-                  {inv.id}
+                  {inv.referenceNumber || inv.id}
                 </span>
                 <span className="text-xs font-black text-bio-teal dark:text-emerald-400">
                   {inv.amount}
@@ -166,6 +166,10 @@ export function ProfileAndBillingTab({
                 {inv.status === 'مفعل نهائياً' ? (
                   <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                     مفعل نهائياً
+                  </span>
+                ) : inv.status === 'مرفوض' ? (
+                  <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                    مرفوض
                   </span>
                 ) : (
                   <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
@@ -194,7 +198,7 @@ export function ProfileAndBillingTab({
               {paginatedInvoices.map((inv) => (
                 <tr key={inv.id} className="hover:bg-slate-50 dark:hover:bg-[#071719] transition">
                   <td className="py-2.5 px-2.5 font-mono text-[11px] font-bold text-slate-700 dark:text-slate-300" dir="ltr">
-                    {inv.id}
+                    {inv.referenceNumber || inv.id}
                   </td>
                   <td className="py-2.5 px-2.5 font-semibold text-slate-900 dark:text-white">
                     {inv.courseTitle}
@@ -212,6 +216,10 @@ export function ProfileAndBillingTab({
                     {inv.status === 'مفعل نهائياً' ? (
                       <span className="inline-block rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                         مفعل نهائياً
+                      </span>
+                    ) : inv.status === 'مرفوض' ? (
+                      <span className="inline-block rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                        مرفوض
                       </span>
                     ) : (
                       <span className="inline-block rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">

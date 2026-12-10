@@ -87,6 +87,8 @@ export function CollapsibleSidebar({ className = '', onLogout }: CollapsibleSide
         <button
           type="button"
           onClick={() => setIsCollapsed((prev) => !prev)}
+          aria-label={isCollapsed ? 'توسيع القائمة الجانبية' : 'تصغير القائمة الجانبية'}
+          title={isCollapsed ? 'توسيع القائمة الجانبية' : 'تصغير القائمة الجانبية'}
           className="flex w-full items-center justify-between rounded-xl p-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-[#0D2628] transition mb-4"
         >
           <div className="flex h-5 w-5 items-center justify-center rounded-md bg-[#10B981] text-white">
@@ -130,6 +132,8 @@ export function CollapsibleSidebar({ className = '', onLogout }: CollapsibleSide
         <button
           type="button"
           onClick={handleLogout}
+          aria-label="تسجيل الخروج"
+          title="تسجيل الخروج"
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 hover:bg-red-700 p-2 text-xs font-bold text-white shadow-sm transition active:scale-95"
         >
           <LogOut className="h-4 w-4 shrink-0" />

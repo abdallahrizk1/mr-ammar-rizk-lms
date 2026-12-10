@@ -71,6 +71,7 @@ export function LoginForm() {
     try {
       const supabase = createClient();
       const virtualEmail = phoneToVirtualEmail(cleanPhone);
+      queryClient.clear();
 
       const { data, error } = await supabase.auth.signInWithPassword({
         email: virtualEmail,
@@ -101,7 +102,6 @@ export function LoginForm() {
       if (!isStaffUser) {
         try { localStorage.removeItem('lms_admin_auth_user'); } catch {}
       }
-      queryClient.clear();
       await recordClientLoginSession(supabase);
       setIsSubmitting(false);
       if (isStaffUser) {

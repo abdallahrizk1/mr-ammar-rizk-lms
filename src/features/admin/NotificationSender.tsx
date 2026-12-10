@@ -4,13 +4,22 @@ import React, { useState, useEffect } from 'react';
 import { Bell, Send, CheckCircle2, History, AlertCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { PLATFORM_GRADES, formatGradeShort } from '@/lib/utils/grades';
 
 interface NotificationItem {
   id: string;
   title: string;
   body: string;
   target_type: string;
+  target_grade_level?: string | null;
   created_at: string;
+}
+
+function getTargetBadge(n: NotificationItem): string {
+  if (n.target_type === 'all') return 'جميع الطلاب';
+  if (n.target_type === 'grade') return `صف: ${formatGradeShort(n.target_grade_level)}`;
+  if (n.target_type === 'course') return 'مشتركو كورس';
+  return 'إشعار خاص لطالب';
 }
 
 interface CourseOption {
@@ -170,9 +179,10 @@ export function NotificationSender() {
         {targetType === 'grade' && (
           <div>
             <label className="text-xs font-bold block mb-1">اختر الصف الدراسي</label>
-            <select value={targetValue} onChange={(e) => setTargetValue(e.target.value)} className="w-full p-2.5 rounded-xl border text-xs dark:bg-[#091D20]">
-              <option value="prep_3">الصف الثالث الإعدادي (العلوم)</option>
-              <option value="1">الصف الأول الثانوي (العلوم المتكاملة)</option>
+            <select value={targetValue} onChange={(e) => setTargetValue(e.target.value)} className="w-full p-2.5 rounded-xl border text-base sm:text-xs dark:bg-[#091D20]">
+              {PLATFORM_GRADES.map((g) => (
+                <option key={g.value} value={g.value}>{g.label}</option>
+              ))}
             </select>
           </div>
         )}
@@ -180,7 +190,7 @@ export function NotificationSender() {
         {targetType === 'course' && (
           <div>
             <label className="text-xs font-bold block mb-1">اختر الكورس المستهدف *</label>
-            <select value={targetValue} onChange={(e) => setTargetValue(e.target.value)} className="w-full p-2.5 rounded-xl border text-xs dark:bg-[#091D20]" required>
+            <select value={targetValue} onChange={(e) => setTargetValue(e.target.value)} className="w-full p-2.5 rounded-xl border text-base sm:text-xs dark:bg-[#091D20]" required>
               <option value="">{courses.length ? '-- اختر الكورس --' : 'لا توجد كورسات متاحة'}</option>
               {courses.map((c) => (
                 <option key={c.id} value={c.id}>{c.title}</option>
@@ -191,12 +201,12 @@ export function NotificationSender() {
 
         <div>
           <label className="text-xs font-bold block mb-1">عنوان الإشعار *</label>
-          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثال: تم رفع المحاضرة الثالثة في العلوم المتكاملة 🔬" className="w-full p-2.5 rounded-xl border text-xs dark:bg-[#091D20]" required />
+          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثال: تم رفع المحاضرة الثالثة في الأحياء 🔬" className="w-full p-2.5 rounded-xl border text-base sm:text-xs dark:bg-[#091D20]" required />
         </div>
 
         <div>
           <label className="text-xs font-bold block mb-1">تفاصيل ومحتوى الإشعار *</label>
-          <textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="اكتب التنبيه أو التوجيه الخاص بالمحاضرة أو الامتحان..." rows={3} className="w-full p-2.5 rounded-xl border text-xs dark:bg-[#091D20]" required />
+          <textarea value={body} onChange={(e) => setBody(e.target.value)} placeholder="اكتب التنبيه أو التوجيه الخاص بالمحاضرة أو الامتحان..." rows={3} className="w-full p-2.5 rounded-xl border text-base sm:text-xs dark:bg-[#091D20]" required />
         </div>
 
         <button type="submit" disabled={isSending} className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs font-bold shadow hover:bg-bio-deep disabled:opacity-50">
@@ -213,11 +223,16 @@ export function NotificationSender() {
         <div className="space-y-2">
           {notifications.map((n) => (
             <div key={n.id} className="p-3 rounded-xl border border-slate-100 dark:border-teal-500/10 bg-slate-50 dark:bg-[#071719] flex items-center justify-between gap-2">
-              <div>
-                <div className="text-xs font-bold text-slate-900 dark:text-white">{n.title}</div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">{n.title}</span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-bio-teal/10 text-bio-teal dark:bg-emerald-500/15 dark:text-emerald-300 whitespace-nowrap">
+                    {getTargetBadge(n)}
+                  </span>
+                </div>
                 <div className="text-[11px] text-slate-500 mt-0.5">{n.body}</div>
               </div>
-              <span className="text-[10px] text-slate-400 shrink-0">{n.created_at.split('T')[0]}</span>
+              <span className="text-[10px] text-slate-400 shrink-0 whitespace-nowrap">{n.created_at.split('T')[0]}</span>
             </div>
           ))}
         </div>
