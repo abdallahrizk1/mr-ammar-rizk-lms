@@ -32,7 +32,12 @@ export function StudentProfileCard({ profile }: StudentProfileCardProps) {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {profile.gender && (
+            <span className="rounded-xl bg-slate-100 dark:bg-[#071719] px-2.5 py-1 text-xs font-bold text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-teal-500/20">
+              {profile.gender === 'female' ? 'طالبة' : 'طالب'}
+            </span>
+          )}
           <span className="rounded-xl bg-slate-100 dark:bg-[#071719] px-2.5 py-1 text-xs font-bold text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-teal-500/20">
             {profile.studyType}
           </span>

@@ -218,7 +218,8 @@ test('Database RPCs: get_course_detail_bundle, admin_upsert_lesson_item (insert 
     assert.match(rejItemLeak.error, /LESSON_LOCKED/);
 
     const draftTreeForStu = await execAs(db, 'authenticated', STU_REJECTED_ID, `SELECT public.get_course_tree_with_locks('${DRAFT_FREE_COURSE_ID}') AS t;`);
-    assert.equal(draftTreeForStu.rows[0].t[0].lessons[0].is_unlocked, false, 'Direct get_course_tree_with_locks on draft free course must stay locked for students');
+    assert.equal(draftTreeForStu.success, true, draftTreeForStu.error);
+    assert.deepEqual(draftTreeForStu.rows[0].t, [], 'Direct get_course_tree_with_locks on draft free course must return empty tree for students');
 
     // 4b. Staff (manage_courses) CAN preview unpublished draft course & solution items without taking quiz
     const adminDraftPreview = await execAs(db, 'authenticated', ADMIN_ID, `SELECT public.get_course_detail_bundle('${DRAFT_FREE_COURSE_ID}') AS b;`);
@@ -480,10 +481,12 @@ test('Server Actions Security, Cache-Control Signing, YouTube Inspector, and 3-S
       requireAuthenticatedCaller: async () => ({ user: { id: 'stu-111' } }),
       requireAdminCaller: async () => ({ user: { id: 'admin-1' } }),
       checkServerRateLimit: () => true,
+      checkPersistentRateLimit: async () => true,
     };
     const fakeImgSecMod = {
       validateUploadedWebpFile: async () => Buffer.from('RIFF'),
-      validateUploadedAudioFile: async () => Buffer.from('ID3'),
+      validateUploadedImageFile: async () => ({ buffer: Buffer.from('RIFF'), ext: 'webp', contentType: 'image/webp' }),
+      validateUploadedAudioFile: async () => ({ buffer: Buffer.from('ID3'), ext: 'm4a', contentType: 'audio/mp4' }),
     };
     const uploadActions = transpileTsModule('src/app/actions/upload-actions.ts', (spec) => {
       if (spec === '@/lib/server/admin-auth-guard') return fakeGuardMod;
@@ -493,18 +496,27 @@ test('Server Actions Security, Cache-Control Signing, YouTube Inspector, and 3-S
       return require(spec);
     });
 
-    const badFolder = await uploadActions.getUploadPresignedUrlAction({ fileName: 'ok.webp', contentType: 'image/webp', folder: 'courses' });
-    assert.equal(badFolder.success, false, 'Must block arbitrary R2 presign folder outside PRESIGN_FOLDERS');
+    assert.equal(uploadActions.getUploadPresignedUrlAction, undefined, 'Abandoned unrestricted getUploadPresignedUrlAction must remain removed (P0 #6)');
 
-    const traversalName = await uploadActions.getUploadPresignedUrlAction({ fileName: '../../secret.webp', contentType: 'image/webp', folder: 'receipts' });
-    assert.equal(traversalName.success, false, 'Must reject .. path traversal in fileName');
+    const origPutFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: true, status: 200 });
+    try {
+      const badFolderFd = new FormData();
+      badFolderFd.append('folder', 'videos');
+      badFolderFd.append('file', new File([Buffer.from('RIFF')], 'ok.webp', { type: 'image/webp' }));
+      const badFolder = await uploadActions.uploadValidatedWebpAction(badFolderFd);
+      assert.equal(badFolder.success, false, 'Must block arbitrary R2 upload folder outside VERIFIED_IMAGE_FOLDERS');
 
-    const overlongName = await uploadActions.getUploadPresignedUrlAction({ fileName: `${'a'.repeat(300)}.webp`, contentType: 'image/webp', folder: 'forum' });
-    assert.equal(overlongName.success, false, 'Must reject unbounded fileName > 255 chars');
-
-    const arabicReceipt = await uploadActions.getUploadPresignedUrlAction({ fileName: 'إيصال فودافون كاش.webp', contentType: 'image/webp', folder: 'receipts' });
-    assert.equal(arabicReceipt.success, true);
-    assert.match(arabicReceipt.fileKey, /^receipts\/stu-111\/[0-9a-f-]+-[a-zA-Z0-9._-]+$/i);
+      const arabicFd = new FormData();
+      arabicFd.append('folder', 'receipts');
+      arabicFd.append('file', new File([Buffer.from('RIFF')], '../../إيصال فودافون كاش.webp', { type: 'image/webp' }));
+      const arabicReceipt = await uploadActions.uploadValidatedWebpAction(arabicFd);
+      assert.equal(arabicReceipt.success, true, arabicReceipt.error);
+      assert.match(arabicReceipt.fileKey, /^receipts\/stu-111\/[0-9a-f-]+\.webp$/i);
+      assert.equal(arabicReceipt.fileKey.includes('..'), false);
+    } finally {
+      globalThis.fetch = origPutFetch;
+    }
 
     // 2. Verify hls-upload-actions.ts NEXT_PUBLIC_R2_PUBLIC_DOMAIN guard, signed Cache-Control, and YouTube network error handling
     const hlsActions = transpileTsModule('src/app/actions/hls-upload-actions.ts', (spec) => {
@@ -678,7 +690,13 @@ test('Cross-Device, iPhone/iOS 17.1+ MMS, YouTube Retry/Visibility, and Concurre
   assert.ok(ytPlayer.includes('showFacadeOverlay = !hasActivated && !isApple'), 'YouTube player must preserve 1-tap iOS WebKit audio pre-warm');
   assert.ok(!ytPlayer.includes('if (isApple && isReady)'), 'Dead isApple branch in handleFacadeClick must be removed');
   assert.ok(ytPlayer.includes('disabled={isCompleted}'), 'Manual completion button must reflect completed/disabled state');
-  assert.ok(ytPlayer.includes('مشاهدة على يوتيوب') && ytPlayer.includes('[1, 1.25, 1.5, 1.75, 2]'), 'YouTube player must provide external watch link and [1x..2x] speed bar');
+  assert.ok(
+    ytPlayer.includes('مشاهدة على يوتيوب') &&
+    !ytPlayer.includes('-10s') &&
+    !ytPlayer.includes('+10s') &&
+    !ytPlayer.includes('YT_QUICK_SPEEDS'),
+    'YouTube player must keep external watch link and omit redundant external seek/speed buttons (handled natively by controls: 1)'
+  );
 
   const inAppBanner = read('src', 'components', 'ui', 'InAppBrowserBanner.tsx');
   assert.ok(inAppBanner.includes('TikTok') && inAppBanner.includes('intent://'), 'InAppBrowserBanner must detect TikTok/WebViews and offer Android Chrome intent escape');

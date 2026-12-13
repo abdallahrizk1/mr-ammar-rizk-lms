@@ -1,5 +1,3 @@
-'use client';
-
 import React from 'react';
 import Link from 'next/link';
 import { Facebook, Instagram, Youtube, ShieldCheck, Code2, ArrowUpRight } from 'lucide-react';
@@ -102,7 +100,7 @@ export function Footer() {
             <div className="space-y-1">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
                 <ShieldCheck className="h-3.5 w-3.5 text-[#10B981]" />
-                <span>جميع الحقوق محفوظة © {new Date().getFullYear()} لمنصة الأستاذ عمار رزق</span>
+                <span>جميع الحقوق محفوظة © <span suppressHydrationWarning>{new Date().getFullYear()}</span> لمنصة الأستاذ عمار رزق</span>
               </div>
 
               {/* Refined Developer Credit Badge */}

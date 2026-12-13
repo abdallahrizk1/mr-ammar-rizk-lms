@@ -34,6 +34,7 @@ function buildCourseItem(
     ? Math.min(100, Math.round((completedSet.size / lecturesCount) * 100))
     : 0;
 
+  const effectiveFree = Boolean(access.isFree || Number(c.price || 0) <= 0);
   return {
     completedLessonIds: Array.from(completedSet),
     course: {
@@ -42,11 +43,11 @@ function buildCourseItem(
       tagline: c.description || 'شرح المنهج بأعلى معايير الفهم العميق',
       description: c.description || '',
       grade: formatGradeLevel(c.grade_level),
-      price: c.price,
-      priceFormatted: c.price === 0 ? 'مجاني' : `${c.price} ج.م`,
+      price: Number(c.price || 0),
+      priceFormatted: effectiveFree ? 'مجاني' : `${c.price} ج.م`,
       isComprehensive: !!c.is_bundle,
       isEnrolled: access.isEnrolled,
-      isFree: access.isFree,
+      isFree: effectiveFree,
       hasContentAccess: access.hasContentAccess,
       isTemporary: access.isTemporary,
       isSuggested: !!c.is_suggested,
@@ -58,9 +59,11 @@ function buildCourseItem(
   };
 }
 
+const COURSE_DETAIL_COLS = 'id, title, description, grade_level, price, is_free, is_bundle, is_suggested, thumbnail_url, is_published';
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function loadGuestCourseDetailFallback(supabase: any, courseId: string, cOverride?: any): Promise<CourseDetailPayload> {
-  const c = cOverride ?? (await supabase.from('courses').select('*').eq('id', courseId).is('deleted_at', null).maybeSingle())?.data;
+  const c = cOverride ?? (await supabase.from('courses').select(COURSE_DETAIL_COLS).eq('id', courseId).is('deleted_at', null).maybeSingle())?.data;
   if (!c) return { course: null, rawModules: [], isAuthenticated: false, completedLessonIds: [] };
 
   const { data: mapRows } = await supabase.from('course_modules_map').select('module_id, sort_order').eq('course_id', courseId).order('sort_order', { ascending: true });
@@ -133,7 +136,7 @@ export async function loadCourseDetailTree(courseId: string): Promise<CourseDeta
     return parsed;
   }
 
-  const { data: c, error: courseError } = await supabase.from('courses').select('*').eq('id', courseId).is('deleted_at', null).maybeSingle();
+  const { data: c, error: courseError } = await supabase.from('courses').select(COURSE_DETAIL_COLS).eq('id', courseId).is('deleted_at', null).maybeSingle();
   if (courseError || !c) return { course: null, rawModules: [], isAuthenticated: true, completedLessonIds: [] };
 
   const [coursesMetaRes, linksRes, enrollmentsRes, rejectedRes, treeRes, completionsRes] = await Promise.all([
@@ -142,7 +145,7 @@ export async function loadCourseDetailTree(courseId: string): Promise<CourseDeta
     supabase.from('course_enrollments').select('course_id, status, expires_at, is_temporary_activation, payment_receipt_id').eq('student_id', session.user.id).in('status', ['active', 'temp_active']),
     supabase.from('payment_receipts').select('id').eq('student_id', session.user.id).eq('status', 'rejected'),
     Array.isArray(bundleRes.data) ? Promise.resolve(bundleRes) : supabase.rpc('get_course_tree_with_locks', { p_course_id: courseId }),
-    supabase.from('lesson_completions').select('lesson_id').eq('student_id', session.user.id),
+    supabase.from('lesson_completions').select('lesson_id').eq('student_id', session.user.id).eq('is_completed', true),
   ]);
 
   const authErr = [enrollmentsRes.error, rejectedRes.error, treeRes.error].find(Boolean);
@@ -163,4 +166,47 @@ export async function loadCourseDetailTree(courseId: string): Promise<CourseDeta
   const rawCompleted = (Array.isArray(completionsRes.data) ? completionsRes.data : []).map((row: { lesson_id?: string }) => row.lesson_id || '');
   const built = buildCourseItem(c, rawModules, { ...access, hasContentAccess: access.hasContentAccess || hasStaffOrServerUnlock }, rawCompleted);
   return { isAuthenticated: true, course: built.course, rawModules, completedLessonIds: built.completedLessonIds };
+}
+
+export async function loadCourseSubscribeSummary(courseId: string): Promise<{ course: CourseItem | null; isAuthenticated: boolean }> {
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(courseId || '');
+  if (!isUuid) return { course: null, isAuthenticated: false };
+  const supabase = createClient();
+  const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
+  const { data: c } = await supabase
+    .from('courses')
+    .select('id, title, description, grade_level, price, is_free, is_bundle, is_suggested, thumbnail_url')
+    .eq('id', courseId)
+    .eq('is_published', true)
+    .is('deleted_at', null)
+    .maybeSingle();
+  if (!c) return { course: null, isAuthenticated: !!session?.user };
+
+  let isEnrolled = false;
+  let isTemporary = false;
+  if (session?.user) {
+    const [directRes, bundleCheckRes] = await Promise.all([
+      supabase
+        .from('course_enrollments')
+        .select('status, is_temporary_activation, expires_at')
+        .eq('student_id', session.user.id)
+        .eq('course_id', courseId)
+        .in('status', ['active', 'temp_active'])
+        .maybeSingle(),
+      typeof supabase.rpc === 'function'
+        ? supabase.rpc('is_student_enrolled_in_course_or_bundle', { p_student_id: session.user.id, p_course_id: courseId })
+        : Promise.resolve({ data: false }),
+    ]);
+    const enr = directRes?.data;
+    if (bundleCheckRes?.data === true) {
+      isEnrolled = true;
+      isTemporary = Boolean(enr && (enr.is_temporary_activation || enr.status === 'temp_active'));
+    } else if (enr && (!enr.expires_at || Date.parse(enr.expires_at) > Date.now())) {
+      isEnrolled = true;
+      isTemporary = Boolean(enr.is_temporary_activation || enr.status === 'temp_active');
+    }
+  }
+  const effectiveFree = Boolean(c.is_free || Number(c.price || 0) <= 0);
+  const { course } = buildCourseItem(c, [], { isEnrolled, isFree: effectiveFree, isTemporary, hasContentAccess: isEnrolled || effectiveFree }, []);
+  return { course, isAuthenticated: !!session?.user };
 }

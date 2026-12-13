@@ -8,6 +8,7 @@ import { compressImageToWebp } from '@/lib/utils/image-compression';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession } from '@/lib/supabase/client-session';
 import { submitPaymentReceiptAction } from '@/app/actions/payment-receipt-actions';
+import { PLATFORM_SETTINGS_QUERY_KEY, fetchPlatformSettings } from '@/lib/utils/platform-settings';
 
 interface VodafoneInstapayMethodProps {
   courseId?: string;
@@ -26,16 +27,8 @@ export function VodafoneInstapayMethod({ courseId, coursePrice, onSuccess }: Vod
   const [errorMsg, setErrorMsg] = useState('');
 
   const { data: settings } = useQuery({
-    queryKey: ['platform_settings'],
-    queryFn: async () => {
-      const supabase = createClient();
-      const { data } = await supabase
-        .from('platform_settings')
-        .select('maintenance_mode, support_whatsapp, vodafone_cash_numbers, instapay_address, refund_policy_text')
-        .limit(1)
-        .maybeSingle();
-      return data;
-    },
+    queryKey: PLATFORM_SETTINGS_QUERY_KEY,
+    queryFn: fetchPlatformSettings,
     staleTime: 60 * 60 * 1000,
   });
 
@@ -44,8 +37,28 @@ export function VodafoneInstapayMethod({ courseId, coursePrice, onSuccess }: Vod
     : ['01000000000'];
   const instaHandle = settings?.instapay_address || 'ammar-rizk@instapay';
 
-  const copyToClipboard = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
+  const copyToClipboard = async (text: string, key: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        throw new Error('no-clipboard');
+      }
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        setErrorMsg('تعذر النسخ تلقائياً، يرجى نسخ الرقم يدوياً');
+        return;
+      }
+    }
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 2000);
   };
@@ -73,7 +86,8 @@ export function VodafoneInstapayMethod({ courseId, coursePrice, onSuccess }: Vod
     if (!isValidEgyptianPhone(cleanPhone)) {
       return setErrorMsg('يرجى إدخال رقم هاتف مصري صحيح مكون من 11 رقماً (يبدأ بـ 010 أو 011 أو 012 أو 015)');
     }
-    if (!transactionRef.trim()) return setErrorMsg('يرجى إدخال الرقم المرجعي للعملية (الموجود بإيصال التحويل)');
+    const cleanRef = normalizeDigits(transactionRef).trim();
+    if (!cleanRef) return setErrorMsg('يرجى إدخال الرقم المرجعي للعملية (الموجود بإيصال التحويل)');
     if (!receiptFile) return setErrorMsg('يرجى رفع صورة إيصال التحويل لتأكيد العملية');
     if (receiptFile.size <= 0 || receiptFile.size > 512000) {
       return setErrorMsg('حجم صورة الإيصال يجب أن يكون بين 1 بايت و 500 كيلوبايت');
@@ -102,7 +116,7 @@ export function VodafoneInstapayMethod({ courseId, coursePrice, onSuccess }: Vod
       formData.append('coursePrice', String(coursePrice ?? 0));
       formData.append('paymentMethod', transferChannel);
       formData.append('senderPhone', cleanPhone);
-      formData.append('referenceNumber', transactionRef.trim());
+      formData.append('referenceNumber', cleanRef);
       formData.append('file', receiptFile);
       const submitRes = await submitPaymentReceiptAction(formData);
 
@@ -114,7 +128,7 @@ export function VodafoneInstapayMethod({ courseId, coursePrice, onSuccess }: Vod
 
       onSuccess({
         senderPhone: cleanPhone,
-        transactionRef: transactionRef.trim(),
+        transactionRef: cleanRef,
         fileName: receiptFile.name,
         grantInstantAccess: submitRes.grantInstantAccess !== false,
       });
@@ -169,7 +183,7 @@ export function VodafoneInstapayMethod({ courseId, coursePrice, onSuccess }: Vod
 
       <div>
         <label htmlFor="receipt-ref-number" className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">الرقم المرجعي للعملية (من رسالة فودافون أو إيصال إنستا باي)</label>
-        <input id="receipt-ref-number" name="referenceNumber" type="text" dir="ltr" value={transactionRef} onChange={(e) => { setTransactionRef(e.target.value.replace(/[<>{}[\]\\/`^~|]/g, '').slice(0, 50)); setErrorMsg(''); }} placeholder="Ref / Transaction ID" className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-base sm:text-sm text-left text-slate-900 placeholder-slate-400 focus:border-bio-teal focus:outline-none dark:border-teal-500/30 dark:bg-[#091D20] dark:text-white" />
+        <input id="receipt-ref-number" name="referenceNumber" type="text" dir="ltr" value={transactionRef} onChange={(e) => { setTransactionRef(normalizeDigits(e.target.value).replace(/[<>{}[\]\\/`^~|]/g, '').slice(0, 50)); setErrorMsg(''); }} placeholder="Ref / Transaction ID" className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 font-mono text-base sm:text-sm text-left text-slate-900 placeholder-slate-400 focus:border-bio-teal focus:outline-none dark:border-teal-500/30 dark:bg-[#091D20] dark:text-white" />
       </div>
 
       <div>

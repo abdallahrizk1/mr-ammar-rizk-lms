@@ -5,6 +5,7 @@ export interface StudentProfile {
   phone: string;
   parentPhone: string;
   governorate: string;
+  gender?: 'male' | 'female';
   grade: string;
   studyType: 'عام' | 'أزهري' | 'لغات';
 }

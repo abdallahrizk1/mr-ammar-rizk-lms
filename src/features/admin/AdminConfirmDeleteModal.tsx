@@ -6,6 +6,8 @@ import { Trash2 } from 'lucide-react';
 interface AdminConfirmDeleteModalProps {
   title: string;
   itemName: string;
+  description?: string;
+  confirmLabel?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -13,6 +15,8 @@ interface AdminConfirmDeleteModalProps {
 export function AdminConfirmDeleteModal({
   title,
   itemName,
+  description,
+  confirmLabel = 'تأكيد النقل للسلة',
   onCancel,
   onConfirm,
 }: AdminConfirmDeleteModalProps) {
@@ -33,7 +37,9 @@ export function AdminConfirmDeleteModal({
           <div>
             <h3 className="text-sm font-black text-slate-900 dark:text-white">{title}</h3>
             <p className="mt-1 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-              سيتم نقل <span className="font-bold text-slate-900 dark:text-white">&quot;{itemName}&quot;</span> إلى سلة المحذوفات ويمكنك استرجاعه لاحقاً.
+              {description || (
+                <>سيتم نقل <span className="font-bold text-slate-900 dark:text-white">&quot;{itemName}&quot;</span> إلى سلة المحذوفات ويمكنك استرجاعه لاحقاً.</>
+              )}
             </p>
           </div>
         </div>
@@ -50,7 +56,7 @@ export function AdminConfirmDeleteModal({
             onClick={onConfirm}
             className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold shadow-sm transition"
           >
-            تأكيد النقل للسلة
+            {confirmLabel}
           </button>
         </div>
       </div>

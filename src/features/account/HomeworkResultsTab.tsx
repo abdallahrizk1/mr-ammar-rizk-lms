@@ -55,7 +55,7 @@ export function HomeworkResultsTab({ homeworkResults }: HomeworkResultsTabProps)
                   </div>
 
                   <div className="flex items-center justify-between text-xs text-slate-500 dark:text-teal-300/70 border-t border-slate-200/60 dark:border-teal-500/10 pt-2">
-                    <span>الدرجة: <strong className="text-bio-teal dark:text-emerald-400 font-bold">{item.score} / {item.totalQuestions}</strong></span>
+                    <span>الدرجة: <strong className="text-bio-teal dark:text-emerald-400 font-bold">{item.score} / {item.totalPoints ?? item.totalQuestions}</strong></span>
                     <span>الصحيح: <strong className="text-emerald-600 font-bold">{item.correctCount}</strong></span>
                   </div>
 
@@ -97,7 +97,7 @@ export function HomeworkResultsTab({ homeworkResults }: HomeworkResultsTabProps)
                       </td>
                       <td className="py-2.5 px-2 text-slate-600 dark:text-slate-300">{item.totalQuestions}</td>
                       <td className="py-2.5 px-2 font-bold text-bio-teal dark:text-emerald-400">
-                        {item.score} / {item.totalQuestions}
+                        {item.score} / {item.totalPoints ?? item.totalQuestions}
                       </td>
                       <td className="py-2.5 px-2 font-black text-emerald-600 dark:text-emerald-400">
                         {item.percentage}%

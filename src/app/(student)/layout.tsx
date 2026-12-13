@@ -9,6 +9,7 @@ import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
 import { GranularErrorBoundary } from '@/components/ui/GranularErrorBoundary';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession } from '@/lib/supabase/client-session';
+import { PLATFORM_SETTINGS_QUERY_KEY, fetchPlatformSettings } from '@/lib/utils/platform-settings';
 
 export default function StudentLayout({
   children,
@@ -21,43 +22,58 @@ export default function StudentLayout({
     (pathname.startsWith('/courses/') && !pathname.includes('/subscribe') && !pathname.includes('/exam'));
 
   const { data: settings } = useQuery({
-    queryKey: ['platform_settings'],
-    queryFn: async () => {
-      try {
-        const supabase = createClient();
-        const { data } = await supabase
-          .from('platform_settings')
-          .select('maintenance_mode, support_whatsapp, vodafone_cash_numbers, instapay_address, refund_policy_text')
-          .limit(1)
-          .maybeSingle();
-        return data;
-      } catch {
-        return null;
-      }
-    },
+    queryKey: PLATFORM_SETTINGS_QUERY_KEY,
+    queryFn: fetchPlatformSettings,
     staleTime: 5 * 60 * 1000,
   });
 
   useEffect(() => {
-    let cleanup: (() => void) | null = null;
     let active = true;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let activeChannel: any = null;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let supabaseRef: any = null;
+    let userMeta: { id: string; role: string } | null = null;
+
+    const disconnect = () => {
+      if (activeChannel && supabaseRef) {
+        try { supabaseRef.removeChannel(activeChannel); } catch {}
+        activeChannel = null;
+      }
+    };
+
+    const connect = () => {
+      if (!active || !userMeta || !supabaseRef || activeChannel || (typeof document !== 'undefined' && document.hidden)) return;
+      const ch = supabaseRef.channel('platform_presence', { config: { presence: { key: userMeta.id } } });
+      ch.subscribe(async (status: string) => {
+        if (status === 'SUBSCRIBED') {
+          await ch.track({ online_at: new Date().toISOString(), role: userMeta?.role || 'student' });
+        }
+      });
+      activeChannel = ch;
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) disconnect();
+      else connect();
+    };
+
     (async () => {
       try {
         const supabase = createClient();
         const { user } = await verifyClientSession({ supabase });
         if (!active || !user?.id) return;
-        const channel = supabase.channel('platform_presence', { config: { presence: { key: user.id } } });
-        channel.subscribe(async (status: string) => {
-          if (status === 'SUBSCRIBED') {
-            await channel.track({ online_at: new Date().toISOString(), role: user.app_metadata?.role || 'student' });
-          }
-        });
-        cleanup = () => { supabase.removeChannel(channel); };
+        supabaseRef = supabase;
+        userMeta = { id: user.id, role: user.app_metadata?.role || 'student' };
+        connect();
+        document.addEventListener('visibilitychange', onVisibilityChange);
       } catch {}
     })();
+
     return () => {
       active = false;
-      cleanup?.();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      disconnect();
     };
   }, []);
 

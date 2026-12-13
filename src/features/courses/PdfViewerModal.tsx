@@ -1,9 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import {
-  X, Download, FileText, ChevronRight, ChevronLeft, ExternalLink, Maximize2, Minimize2, CheckCircle2,
-} from 'lucide-react';
+import { X, Download, FileText, ExternalLink, Maximize2, Minimize2, CheckCircle2, Loader2 } from 'lucide-react';
 import { openPdfExternally, downloadPdfFile, resolveAuthorizedPdfUrl, isDirectMediaUrl } from '@/lib/utils/pdf-actions';
 
 interface PdfViewerModalProps {
@@ -15,27 +13,37 @@ interface PdfViewerModalProps {
 }
 
 export function PdfViewerModal({ title, pagesCount, fileUrl, onClose, onNotify }: PdfViewerModalProps) {
-  const [currentPage, setCurrentPage] = useState(1);
   const [isFullWindow, setIsFullWindow] = useState(false);
   const [localBanner, setLocalBanner] = useState<string | null>(null);
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
 
   const hasDirectInput = Boolean(fileUrl && !fileUrl.startsWith('//') && isDirectMediaUrl(fileUrl));
+  const needsAsyncResolve = Boolean(fileUrl && !hasDirectInput && !fileUrl.trim().startsWith('#') && !fileUrl.trim().startsWith('/#'));
+  const [isResolving, setIsResolving] = useState<boolean>(needsAsyncResolve);
   const activeDirectUrl = hasDirectInput ? fileUrl!.trim() : resolvedUrl;
 
   useEffect(() => {
     let cancelled = false;
-    if (!fileUrl || fileUrl.trim().startsWith('#') || fileUrl.trim().startsWith('/#') || hasDirectInput) {
+    if (!needsAsyncResolve || !fileUrl) {
       setResolvedUrl(null);
+      setIsResolving(false);
       return;
     }
-    resolveAuthorizedPdfUrl(fileUrl).then((res) => {
-      if (cancelled) return;
-      if (res.url) setResolvedUrl(res.url);
-      else if (res.error) { if (onNotify) onNotify(res.error); onClose(); }
-    });
+    setIsResolving(true);
+    resolveAuthorizedPdfUrl(fileUrl)
+      .then((res) => {
+        if (cancelled) return;
+        if (res.url) setResolvedUrl(res.url);
+        else if (res.error) {
+          if (onNotify) onNotify(res.error);
+          onClose();
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsResolving(false);
+      });
     return () => { cancelled = true; };
-  }, [fileUrl, hasDirectInput, onClose, onNotify]);
+  }, [fileUrl, needsAsyncResolve, onClose, onNotify]);
 
   const triggerNotice = (msg: string) => {
     setLocalBanner(msg);
@@ -44,12 +52,14 @@ export function PdfViewerModal({ title, pagesCount, fileUrl, onClose, onNotify }
   };
 
   const handleOpenExternal = () => {
-    openPdfExternally(title, pagesCount, activeDirectUrl || undefined);
+    if (!activeDirectUrl) return;
+    openPdfExternally(title, pagesCount, activeDirectUrl);
     triggerNotice('تم فتح الملف في نافذة خارجية مستقلة بنجاح 📄');
   };
 
   const handleDownload = () => {
-    downloadPdfFile(title, pagesCount, activeDirectUrl || undefined);
+    if (!activeDirectUrl) return;
+    downloadPdfFile(title, pagesCount, activeDirectUrl);
     triggerNotice('جاري تحميل الملف إلى جهازك مباشرة ✅');
   };
 
@@ -61,19 +71,21 @@ export function PdfViewerModal({ title, pagesCount, fileUrl, onClose, onNotify }
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500 text-white"><FileText className="h-4 w-4" /></div>
             <div className="min-w-0">
               <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-emerald-300 truncate">{title}</h3>
-              <span className="text-[10px] text-slate-400 block">{activeDirectUrl ? 'عارض ملفات PDF المباشر' : `عارض الملفات ونماذج الإجابة • ${pagesCount} صفحة`}</span>
+              <span className="text-[10px] text-slate-400 block">
+                {isResolving ? 'جارٍ تجهيز رابط الملف الآمن...' : activeDirectUrl ? 'عارض ملفات PDF المباشر' : 'ملف PDF غير مرفق بعد'}
+              </span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            <button type="button" onClick={() => setIsFullWindow((v) => !v)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-teal-500/30 bg-white dark:bg-[#091D20] text-slate-700 dark:text-slate-200 px-2.5 py-1.5 text-xs font-bold hover:bg-slate-100 transition active:scale-95" title={isFullWindow ? 'تصغير النافذة' : 'عرض بحجم الشاشة الكاملة'}>
+            <button type="button" onClick={() => setIsFullWindow((v) => !v)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-teal-500/30 bg-white dark:bg-[#091D20] text-slate-700 dark:text-slate-200 px-2.5 py-1.5 text-xs font-bold hover:bg-slate-100 transition active:scale-95">
               {isFullWindow ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
               <span className="hidden sm:inline">{isFullWindow ? 'تصغير العرض' : 'عرض كامل'}</span>
             </button>
-            <button type="button" onClick={handleOpenExternal} className="inline-flex items-center gap-1 rounded-xl border border-bio-teal/30 dark:border-emerald-500/30 bg-bio-teal/5 hover:bg-bio-teal hover:text-white text-bio-teal dark:text-emerald-300 px-2.5 py-1.5 text-xs font-bold transition active:scale-95">
+            <button type="button" disabled={!activeDirectUrl} onClick={handleOpenExternal} className="inline-flex items-center gap-1 rounded-xl border border-bio-teal/30 dark:border-emerald-500/30 bg-bio-teal/5 hover:bg-bio-teal hover:text-white disabled:opacity-40 text-bio-teal dark:text-emerald-300 px-2.5 py-1.5 text-xs font-bold transition active:scale-95">
               <ExternalLink className="h-3.5 w-3.5" /><span>فتح خارجياً</span>
             </button>
-            <button type="button" onClick={handleDownload} className="inline-flex items-center gap-1 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-2.5 py-1.5 text-xs font-bold transition active:scale-95">
+            <button type="button" disabled={!activeDirectUrl} onClick={handleDownload} className="inline-flex items-center gap-1 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 disabled:opacity-40 text-white px-2.5 py-1.5 text-xs font-bold transition active:scale-95">
               <Download className="h-3.5 w-3.5" /><span>تحميل الملف</span>
             </button>
             <button type="button" onClick={onClose} className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-200 dark:hover:bg-[#0D2628] transition" aria-label="إغلاق">
@@ -88,40 +100,31 @@ export function PdfViewerModal({ title, pagesCount, fileUrl, onClose, onNotify }
           </div>
         )}
 
-        <div className="flex-1 bg-slate-100 dark:bg-[#040D0E] p-2 sm:p-4 overflow-y-auto flex items-center justify-center">
-          {activeDirectUrl ? (
-            <iframe src={activeDirectUrl} title={title} className="w-full h-full rounded-xl border border-slate-200 dark:border-teal-500/20 bg-white" />
-          ) : (
-            <div className={`w-full ${isFullWindow ? 'max-w-3xl' : 'max-w-xl'} min-h-[380px] sm:aspect-[1/1.35] bg-white dark:bg-[#071719] shadow-lg rounded-2xl border border-slate-200 dark:border-teal-500/20 p-5 sm:p-7 flex flex-col justify-between text-right`}>
-              <div>
-                <div className="flex items-center justify-between border-b border-slate-100 dark:border-teal-500/20 pb-3 mb-4">
-                  <span className="text-[11px] font-bold text-bio-teal dark:text-emerald-400">منصة الأستاذ عمار رزق - العلوم والعلوم المتكاملة</span>
-                  <span className="text-[11px] font-mono text-slate-400">الصفحة {currentPage} من {pagesCount}</span>
-                </div>
-                <h4 className="text-sm sm:text-base font-black text-slate-900 dark:text-white mb-2">{title} — (الصفحة {currentPage})</h4>
-                <div className="rounded-xl bg-bio-teal/5 dark:bg-emerald-950/20 p-3.5 border border-bio-teal/20 text-xs text-slate-700 dark:text-teal-200/90 leading-relaxed">
-                  📌 لم يتم إرفاق ملف PDF سحابي خارجي لهذا العنصر بعد. يمكنك فتح أو تحميل النسخة المهيأة للطباعة عبر الأزرار بالأعلى.
-                </div>
-              </div>
-              <div className="pt-4 border-t border-slate-100 dark:border-teal-500/20 flex items-center justify-between text-[11px] text-slate-400">
-                <span>حقوق الطبع والنشر محفوظة © منصة أ. عمار رزق</span>
-                <span>صفحة {currentPage}</span>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {!activeDirectUrl && (
-          <div className="flex items-center justify-between p-3 bg-white dark:bg-[#091D20] border-t border-slate-100 dark:border-teal-500/20">
-            <button type="button" disabled={currentPage <= 1} onClick={() => setCurrentPage((p) => Math.max(1, p - 1))} className="inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-teal-500/30 px-3 py-1.5 text-xs font-bold disabled:opacity-40 transition">
-              <ChevronRight className="h-4 w-4" /><span>الصفحة السابقة</span>
-            </button>
-            <span className="text-xs font-bold text-slate-600 dark:text-teal-300">صفحة {currentPage} من {pagesCount}</span>
-            <button type="button" disabled={currentPage >= pagesCount} onClick={() => setCurrentPage((p) => Math.min(pagesCount, p + 1))} className="inline-flex items-center gap-1 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white px-3 py-1.5 text-xs font-bold disabled:opacity-40 transition">
-              <span>الصفحة التالية</span><ChevronLeft className="h-4 w-4" />
+        {activeDirectUrl && (
+          <div className="sm:hidden flex items-center justify-between gap-2 bg-bio-teal/10 dark:bg-emerald-950/40 px-3 py-2 text-[11px] font-bold text-bio-teal dark:text-emerald-300 border-b border-bio-teal/15">
+            <span>لتصفح أسرع على الموبايل افتح الملف مباشرة</span>
+            <button type="button" onClick={handleOpenExternal} className="shrink-0 rounded-lg bg-bio-teal text-white px-2.5 py-1 text-[11px] font-bold">
+              فتح الآن
             </button>
           </div>
         )}
+
+        <div className="flex-1 bg-slate-100 dark:bg-[#040D0E] p-2 sm:p-4 overflow-y-auto flex items-center justify-center">
+          {isResolving ? (
+            <div className="flex flex-col items-center gap-2 text-xs font-bold text-slate-500 dark:text-teal-200/70">
+              <Loader2 className="h-7 w-7 animate-spin text-bio-teal dark:text-emerald-400" />
+              <span>جارٍ التحقق من الصلاحية وتجهيز ملف PDF...</span>
+            </div>
+          ) : activeDirectUrl ? (
+            <iframe src={activeDirectUrl} title={title} className="w-full h-full rounded-xl border border-slate-200 dark:border-teal-500/20 bg-white" />
+          ) : (
+            <div className="max-w-md rounded-2xl border border-slate-200 dark:border-teal-500/20 bg-white dark:bg-[#071719] p-6 text-center space-y-2 shadow-sm">
+              <FileText className="h-9 w-9 mx-auto text-slate-300 dark:text-teal-500/40" />
+              <h4 className="text-sm font-black text-slate-800 dark:text-white">لم يتم إرفاق ملف PDF لهذا العنصر بعد</h4>
+              <p className="text-xs text-slate-500 dark:text-teal-200/70">سيتم إتاحته للعرض والتحميل المباشر فور رفعه من قِبل المدرس.</p>
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

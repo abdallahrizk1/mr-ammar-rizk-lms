@@ -1,5 +1,5 @@
 import { createClient } from '@/lib/supabase/client';
-import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { verifyClientSession, handleProtectedRpcAuthFailure, clearInvalidClientSession } from '@/lib/supabase/client-session';
 import type { EnrolledCourseItem, InvoiceItem, LoginSessionItem, StudentStats } from '@/lib/data/student-profile-data';
 import type { StudentMistakeItem, WatchHistoryItem } from '@/lib/data/exam-types';
 import { AccountDataBundle, formatGrade, formatStudyType, optToIndex, summarizeExamAttempts } from './account-mappers';
@@ -20,8 +20,11 @@ function mapInvoiceStatus(s?: string | null): InvoiceItem['status'] {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function loadStudentAccountData(cachedDashboardData?: any, queryClient?: any, supabaseOverride?: any): Promise<AccountDataBundle | null> {
   const supabase = supabaseOverride ?? createClient();
-  const { user } = await verifyClientSession({ supabase });
-  if (!user) return null;
+  const { user, transientError } = await verifyClientSession({ supabase });
+  if (!user) {
+    if (transientError) throw new Error('ACCOUNT_SESSION_TRANSIENT_ERROR');
+    return null;
+  }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let pData: any = null, dashData: any = null, rawInvoices: any[] = [], rawSessions: any[] = [];
@@ -31,7 +34,13 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
   let lockedHomeworkMistakesCount = 0;
 
   const bundleRes = await supabase.rpc('get_student_account_bundle');
-  if (bundleRes?.error && (await handleProtectedRpcAuthFailure(bundleRes.error, supabase))) return null;
+  if (bundleRes?.error) {
+    if (String(bundleRes.error.message || '').includes('ACCOUNT_SUSPENDED')) {
+      await clearInvalidClientSession(supabase);
+      return null;
+    }
+    if (await handleProtectedRpcAuthFailure(bundleRes.error, supabase)) return null;
+  }
 
   if (bundleRes?.data && typeof bundleRes.data === 'object' && 'dashboard' in bundleRes.data) {
     const b = bundleRes.data;
@@ -50,7 +59,7 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
   } else {
     const dashPromise = cachedDashboardData ? Promise.resolve({ data: cachedDashboardData, error: null }) : supabase.rpc('get_student_dashboard_data');
     const [profileRes, dashRes, invRes, sessionRes, attemptRes, mistakeRes, compRes] = await Promise.all([
-      supabase.from('profiles').select('id, full_name, phone, parent_phone, grade_level, education_type, governorate, created_at').eq('id', user.id).maybeSingle(),
+      supabase.from('profiles').select('id, full_name, phone, parent_phone, grade_level, education_type, governorate, gender, created_at').eq('id', user.id).maybeSingle(),
       dashPromise,
       supabase.from('student_invoices').select('id, amount, payment_method, reference_number, status, created_at, courses:course_id(title)').eq('student_id', user.id).order('created_at', { ascending: false }),
       supabase.from('login_sessions').select('id, device_type, device_name, os_name, browser_name, logout_count_today, logout_count_week, last_active_at, created_at').eq('user_id', user.id).order('last_active_at', { ascending: false }),
@@ -61,8 +70,16 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
     if (!cachedDashboardData && dashRes?.data && queryClient?.setQueryData) {
       try { queryClient.setQueryData(['student-dashboard-data'], dashRes.data); } catch {}
     }
-    for (const err of [profileRes?.error, dashRes?.error, invRes?.error, sessionRes?.error, attemptRes?.error, mistakeRes?.error, compRes?.error]) {
-      if (err && (await handleProtectedRpcAuthFailure(err, supabase))) return null;
+    const fallbackErrors = [profileRes?.error, dashRes?.error, invRes?.error, sessionRes?.error, attemptRes?.error, mistakeRes?.error, compRes?.error].filter(Boolean);
+    for (const err of fallbackErrors) {
+      if (String(err?.message || '').includes('ACCOUNT_SUSPENDED')) {
+        await clearInvalidClientSession(supabase);
+        return null;
+      }
+      if (await handleProtectedRpcAuthFailure(err, supabase)) return null;
+    }
+    if (profileRes?.error || dashRes?.error || (bundleRes?.error && fallbackErrors.length > 0)) {
+      throw new Error('ACCOUNT_LOAD_FAILED');
     }
     pData = profileRes.data;
     dashData = dashRes.data;
@@ -82,6 +99,7 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
     phone: pData?.phone || meta.phone || 'غير مسجل',
     parentPhone: pData?.parent_phone || meta.parent_phone || 'غير مسجل',
     governorate: pData?.governorate || meta.governorate || 'غير محدد',
+    gender: (pData?.gender || meta.gender) === 'female' ? ('female' as const) : ('male' as const),
     grade: formatGrade(pData?.grade_level || meta.grade_level || '1'),
     studyType: formatStudyType(pData?.education_type || meta.education_type || 'general'),
   };
@@ -116,8 +134,8 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
   let logoutsThisWeek = 0;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const sessions: LoginSessionItem[] = rawSessions.map((s: any) => {
-    logoutsToday = Math.max(logoutsToday, s.logout_count_today || 0);
-    logoutsThisWeek = Math.max(logoutsThisWeek, s.logout_count_week || 0);
+    logoutsToday += Number(s.logout_count_today || 0);
+    logoutsThisWeek += Number(s.logout_count_week || 0);
     return {
       id: s.id,
       deviceType: (s.device_type || '').toLowerCase().includes('mobile') ? 'mobile' : 'desktop',
@@ -172,6 +190,7 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
   };
 
   return {
+    userId: user.id,
     profile, stats, enrolledCourses, invoices, sessions, logoutsToday, logoutsThisWeek,
     quizResults, homeworkResults, watchHistory, mistakes,
     hasUnrevealedQuizMistakes: hasUnrevealedQuizMistakes || lockedQuizMistakesCount > 0,

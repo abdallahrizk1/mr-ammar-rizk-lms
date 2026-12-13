@@ -39,7 +39,7 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
     videoProvider: 'cloudflare_r2' | 'youtube_unlisted'; thumbnailUrl?: string | null;
   } | null>(null);
   const [activePdf, setActivePdf] = useState<{ title: string; pagesCount: number; fileUrl?: string } | null>(null);
-  const [activeQuizLecture, setActiveQuizLecture] = useState<LectureMaterials | null>(null);
+  const [activeQuizModal, setActiveQuizModal] = useState<{ lecture: LectureMaterials; kind: 'quiz' | 'homework' } | null>(null);
   const [activeReview, setActiveReview] = useState<{ attemptId: string; title: string } | null>(null);
   const [reviewLoadingExamId, setReviewLoadingExamId] = useState<string | null>(null);
   const [notification, setNotification] = useState<InAppNotification | null>(null);
@@ -71,6 +71,7 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
   const handleOpenPdf = useCallback(async (title: string, pagesCount: number, itemOrUrl?: string, mode: 'view' | 'external' | 'download' = 'view') => {
     const res = await resolveCoursePdfUrl(itemOrUrl, showToast);
     if (!res.ok) return;
+    if ((mode === 'external' || mode === 'download') && !res.fileUrl) { showToast('لم يتم إرفاق ملف PDF لهذا العنصر بعد', undefined, 'info'); return; }
     if (mode === 'external') { openPdfExternally(title, pagesCount, res.fileUrl); showToast(`تم فتح "${title}" في نافذة خارجية مستقلة 📄`); return; }
     if (mode === 'download') { downloadPdfFile(title, pagesCount, res.fileUrl); showToast(`تم بدء تحميل "${title}" إلى جهازك بنجاح ✅`); return; }
     setActivePdf({ title, pagesCount, fileUrl: res.fileUrl });
@@ -111,7 +112,7 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase, skipGetUser: true });
       if (!session?.user) { completedRpcSentRef.current.delete(completedLessonId); return; }
-      const { error } = await supabase.rpc('record_lesson_watch_completion', { p_lesson_id: completedLessonId, p_course_id: activeCourse.id, p_watched_seconds: Math.max(1, Math.round(watchedSeconds)) });
+      const { error } = await supabase.rpc('record_lesson_watch_completion', { p_lesson_id: completedLessonId, p_course_id: activeCourse.id, p_watched_seconds: Math.max(0, Math.round(watchedSeconds)), p_is_completed: true });
       if (error) { completedRpcSentRef.current.delete(completedLessonId); await handleProtectedRpcAuthFailure(error, supabase); return; }
       queryClient.setQueryData<CourseDetailPayload>(['course-detail-tree', courseId], (prev) => {
         if (!prev?.course) return prev;
@@ -187,7 +188,7 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
           onClose={handleCloseVideo}
           onPlayVideo={handlePlayVideo}
           onOpenPdf={handleOpenPdf}
-          onOpenQuizModal={(lec) => setActiveQuizLecture(lec)}
+          onOpenQuizModal={(lec, kind = 'quiz') => setActiveQuizModal({ lecture: lec, kind })}
           onReviewExam={handleReviewExam}
           reviewLoadingExamId={reviewLoadingExamId}
           onNotify={(msg) => showToast(msg)}
@@ -216,7 +217,7 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
             hasCourseAccess={hasCourseAccess}
             onPlayVideo={handlePlayVideo}
             onOpenPdf={handleOpenPdf}
-            onOpenQuizModal={(lec) => setActiveQuizLecture(lec)}
+            onOpenQuizModal={(lec, kind = 'quiz') => setActiveQuizModal({ lecture: lec, kind })}
             onReviewExam={handleReviewExam}
             reviewLoadingExamId={reviewLoadingExamId}
             onNotify={(msg) => showToast(msg, undefined, msg.includes('🔒') ? 'warning' : 'success')}
@@ -224,7 +225,15 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
         </>
       )}
       {activePdf && <PdfViewerModal title={activePdf.title} pagesCount={activePdf.pagesCount} fileUrl={activePdf.fileUrl} onClose={() => setActivePdf(null)} onNotify={(msg) => showToast(msg)} />}
-      {activeQuizLecture && <QuizPreCardModal courseId={course.id} lecture={activeQuizLecture} onClose={() => setActiveQuizLecture(null)} onReviewExam={handleReviewExam} />}
+      {activeQuizModal && (
+        <QuizPreCardModal
+          courseId={course.id}
+          lecture={activeQuizModal.lecture}
+          kind={activeQuizModal.kind}
+          onClose={() => setActiveQuizModal(null)}
+          onReviewExam={handleReviewExam}
+        />
+      )}
       {activeReview && <AnswerReviewModal attemptId={activeReview.attemptId} examName={activeReview.title} onClose={() => setActiveReview(null)} />}
       <InAppNotificationBanner notification={notification} onDismiss={() => setNotification(null)} />
     </div>

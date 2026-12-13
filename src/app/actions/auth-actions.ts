@@ -3,9 +3,10 @@
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/server/supabase-admin';
 import { createClient as createServerSupabase } from '@/lib/supabase/server';
-import { checkServerRateLimit, getCallerIp, verifyTurnstileToken } from '@/lib/server/admin-auth-guard';
-import { phoneToVirtualEmail, normalizePhoneNumber } from '@/lib/utils/input-normalizer';
+import { checkPersistentRateLimit, getCallerIp, verifyTurnstileToken } from '@/lib/server/admin-auth-guard';
+import { phoneToVirtualEmail, normalizePhoneNumber, normalizeDigits } from '@/lib/utils/input-normalizer';
 import { DEFAULT_GRADE_LEVEL } from '@/lib/utils/grades';
+import { EGYPTIAN_GOVERNORATES_SET } from '@/lib/utils/governorates';
 
 export interface RegisterStudentInput {
   fullName: string;
@@ -25,20 +26,58 @@ const registerSchema = z.object({
   parentPhone: z.string().regex(/^01[0125]\d{8}$/, 'رقم هاتف ولي الأمر غير صحيح'),
   gradeId: z.enum(['prep_3', '1', '2', '3']),
   educationType: z.enum(['general', 'azhar', 'languages']),
-  governorate: z.string().trim().min(2).max(50),
+  governorate: z.string().trim().refine((g) => EGYPTIAN_GOVERNORATES_SET.has(g), 'يرجى اختيار محافظة مصرية صحيحة'),
   gender: z.enum(['male', 'female']),
-  password: z.string().min(6, 'كلمة السر يجب ألا تقل عن 6 أحرف').max(128),
+  password: z.string().min(6, 'كلمة السر يجب ألا تقل عن 6 أحرف').max(128, 'كلمة السر طويلة جداً'),
 });
+
+export async function checkStudentLoginRateLimitAction(rawPhone: string): Promise<{
+  allowed: boolean;
+  error?: string;
+}> {
+  try {
+    const cleanPhone = normalizePhoneNumber(rawPhone || '');
+    const callerIp = await getCallerIp();
+    const ipOk = await checkPersistentRateLimit(`student_login_ip:${callerIp}`, 12, 5 * 60 * 1000);
+    const pairOk = cleanPhone
+      ? await checkPersistentRateLimit(`student_login_ip_phone:${callerIp}:${cleanPhone}`, 6, 5 * 60 * 1000)
+      : true;
+    if (!ipOk || !pairOk) {
+      return {
+        allowed: false,
+        error: 'تم تجاوز الحد المسموح لمحاولات تسجيل الدخول مؤقتاً. يرجى الانتظار 5 دقائق.',
+      };
+    }
+    return { allowed: true };
+  } catch {
+    return { allowed: true };
+  }
+}
 
 export async function registerStudentAction(input: RegisterStudentInput) {
   try {
     const callerIp = await getCallerIp();
-    if (!checkServerRateLimit(`register_ip:${callerIp}`, 5, 10 * 60 * 1000)) {
+    if (!(await checkPersistentRateLimit(`register_ip:${callerIp}`, 5, 10 * 60 * 1000))) {
       return { success: false, error: 'تم تجاوز الحد المسموح لمحاولات إنشاء الحساب. يرجى الانتظار دقائق.' };
+    }
+
+    const adminClient = createAdminClient();
+    const { data: settings } = await adminClient
+      .from('platform_settings')
+      .select('maintenance_mode')
+      .eq('id', 1)
+      .maybeSingle();
+
+    if (settings?.maintenance_mode === true) {
+      return {
+        success: false,
+        error: 'المنصة في وضع الصيانة المجدولة حالياً ولا يمكن إنشاء حسابات جديدة، يرجى المحاولة لاحقاً.',
+      };
     }
 
     const cleanPhone = normalizePhoneNumber(input.phone || '');
     const cleanParentPhone = normalizePhoneNumber(input.parentPhone || '');
+    const cleanPassword = normalizeDigits(input.password || '');
 
     if (cleanPhone === cleanParentPhone && cleanPhone.length > 0) {
       return { success: false, error: 'ممنوع تطابق رقم الطالب مع رقم ولي الأمر' };
@@ -52,7 +91,7 @@ export async function registerStudentAction(input: RegisterStudentInput) {
       educationType: input.educationType || 'general',
       governorate: input.governorate || 'الإسكندرية',
       gender: input.gender || 'male',
-      password: input.password || '',
+      password: cleanPassword,
     });
 
     if (!parsed.success) {
@@ -66,15 +105,26 @@ export async function registerStudentAction(input: RegisterStudentInput) {
     }
 
     const virtualEmail = phoneToVirtualEmail(cleanPhone);
-    const adminClient = createAdminClient();
 
     const { data: existingProfile } = await adminClient
       .from('profiles')
-      .select('id')
+      .select('id, deleted_at, review_status')
       .eq('phone', cleanPhone)
       .maybeSingle();
 
     if (existingProfile) {
+      if (existingProfile.deleted_at) {
+        return {
+          success: false,
+          error: 'هذا الرقم مرتبط بحساب محذوف سابقاً، يرجى التواصل مع الدعم الفني لاستعادة الحساب',
+        };
+      }
+      if (existingProfile.review_status === 'suspended') {
+        return {
+          success: false,
+          error: 'هذا الرقم مرتبط بحساب موقوف حالياً، يرجى التواصل مع الإدارة',
+        };
+      }
       return { success: false, error: 'رقم الهاتف مسجل بالفعل مسبقاً، يرجى تسجيل الدخول' };
     }
 
@@ -101,7 +151,7 @@ export async function registerStudentAction(input: RegisterStudentInput) {
       if (error.message?.toLowerCase().includes('already') || (error as { status?: number }).status === 422) {
         return { success: false, error: 'رقم الهاتف مسجل بالفعل مسبقاً، يرجى تسجيل الدخول' };
       }
-      return { success: false, error: error.message };
+      return { success: false, error: 'تعذر إتمام إنشاء الحساب حالياً، يرجى المحاولة مرة أخرى' };
     }
 
     return {
@@ -109,23 +159,24 @@ export async function registerStudentAction(input: RegisterStudentInput) {
       userId: data.user.id,
       virtualEmail,
     };
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : 'حدث خطأ غير متوقع أثناء التسجيل';
-    return { success: false, error: msg };
+  } catch {
+    return { success: false, error: 'حدث خطأ غير متوقع أثناء التسجيل، يرجى المحاولة لاحقاً' };
   }
 }
 
-export async function signInStaffAction(rawPhone: string, password: string) {
+export async function signInStaffAction(rawPhone: string, rawPassword: string) {
   try {
     const cleanPhone = normalizePhoneNumber(rawPhone || '');
-    if (!/^01[0125]\d{8}$/.test(cleanPhone) || !password) {
+    const cleanPassword = normalizeDigits(rawPassword || '');
+    if (!/^01[0125]\d{8}$/.test(cleanPhone) || !cleanPassword || cleanPassword.length > 128) {
       return { success: false, error: 'بيانات الدخول غير صحيحة، يرجى التأكد من رقم الهاتف وكلمة السر' };
     }
 
     const callerIp = await getCallerIp();
+    // Scope phone rate limit by caller IP + phone to prevent remote DoS lockout of staff accounts
     if (
-      !checkServerRateLimit(`admin_login_ip:${callerIp}`, 6, 5 * 60 * 1000) ||
-      !checkServerRateLimit(`admin_login_phone:${cleanPhone}`, 5, 5 * 60 * 1000)
+      !(await checkPersistentRateLimit(`admin_login_ip:${callerIp}`, 8, 5 * 60 * 1000)) ||
+      !(await checkPersistentRateLimit(`admin_login_ip_phone:${callerIp}:${cleanPhone}`, 5, 5 * 60 * 1000))
     ) {
       return {
         success: false,
@@ -137,20 +188,11 @@ export async function signInStaffAction(rawPhone: string, password: string) {
     const adminClient = createAdminClient();
     const { data: staffEmail } = await adminClient.rpc('get_staff_auth_email', { p_phone: cleanPhone });
 
-    const candidateEmails = staffEmail
-      ? [String(staffEmail)]
-      : [`${cleanPhone}@staff.platform.local`, `${cleanPhone}@teacher.platform.local`];
-
+    // Constant single signIn attempt regardless of whether phone belongs to staff (prevents timing enumeration)
+    const targetEmail = staffEmail ? String(staffEmail) : `${cleanPhone}@staff.platform.local`;
     const supabase = await createServerSupabase();
-    let signedInUser = null;
-
-    for (const email of candidateEmails) {
-      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-      if (!error && data?.user) {
-        signedInUser = data.user;
-        break;
-      }
-    }
+    const { data, error } = await supabase.auth.signInWithPassword({ email: targetEmail, password: cleanPassword });
+    const signedInUser = !error && data?.user ? data.user : null;
 
     if (!signedInUser) {
       return { success: false, error: 'بيانات الدخول غير صحيحة، يرجى التأكد من رقم الهاتف وكلمة السر' };

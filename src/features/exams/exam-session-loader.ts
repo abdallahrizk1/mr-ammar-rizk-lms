@@ -6,6 +6,8 @@ export interface StudentExamSessionPayload {
   attemptId: string | null;
   remainingSeconds: number;
   exam_title: string | null;
+  examType?: 'quiz' | 'homework';
+  totalPoints?: number;
   passingScorePercent: number;
   maxAttempts: number | null;
   previousAttemptsCount: number;
@@ -82,6 +84,8 @@ export async function fetchStudentExamSession(examId: string, supabaseOverride?:
       attemptId: data.attempt_id || null,
       remainingSeconds: typeof data.remaining_seconds === 'number' ? data.remaining_seconds : 20 * 60,
       exam_title: data.exam_title || null,
+      examType: data.exam_type === 'homework' ? 'homework' : 'quiz',
+      totalPoints: typeof data.total_points === 'number' && data.total_points > 0 ? data.total_points : undefined,
       passingScorePercent: typeof data.pass_percentage === 'number' ? data.pass_percentage : 50,
       maxAttempts: data.max_attempts !== null && data.max_attempts !== undefined ? Number(data.max_attempts) : null,
       previousAttemptsCount: typeof data.previous_attempts_count === 'number' ? data.previous_attempts_count : 0,

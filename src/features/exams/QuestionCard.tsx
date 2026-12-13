@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { HelpCircle, Maximize2 } from 'lucide-react';
 import { ExamQuestion } from '@/lib/data/exam-types';
 import { ImageLightboxModal } from '@/components/ui/ImageLightboxModal';
@@ -22,6 +22,8 @@ export function QuestionCard({
   onSelectChoice,
 }: QuestionCardProps) {
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [imgError, setImgError] = useState(false);
+  useEffect(() => { setImgError(false); }, [question.id, question.imageUrl]);
   const hasTextChoices = question.choices.some((choice) => cleanChoiceText(choice).length > 0);
 
   return (
@@ -50,18 +52,26 @@ export function QuestionCard({
               <span>{question.diagramTitle}</span>
             </div>
           )}
-          <button
-            type="button"
-            onClick={() => setIsLightboxOpen(true)}
-            className="block w-full overflow-hidden rounded-lg sm:rounded-xl bg-white dark:bg-[#040D0E] focus:outline-none focus:ring-2 focus:ring-bio-teal cursor-zoom-in"
-            aria-label="تكبير صورة السؤال"
-          >
-            <img
-              src={question.imageUrl}
-              alt={question.questionText || `سؤال ${question.questionNumber}`}
-              className="block w-full h-auto max-h-[300px] sm:max-h-[460px] mx-auto object-contain transition hover:opacity-95"
-            />
-          </button>
+          {imgError ? (
+            <div className="rounded-lg bg-rose-50 dark:bg-rose-950/40 p-4 text-center text-xs font-bold text-rose-600 dark:text-rose-300">
+              تعذر تحميل صورة السؤال حالياً — يرجى التحقق من الاتصال أو تحديث الصفحة.
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsLightboxOpen(true)}
+              className="block w-full overflow-hidden rounded-lg sm:rounded-xl bg-white dark:bg-[#040D0E] focus:outline-none focus:ring-2 focus:ring-bio-teal cursor-zoom-in"
+              aria-label="تكبير صورة السؤال"
+            >
+              <img
+                src={question.imageUrl}
+                alt={question.questionText || `سؤال ${question.questionNumber}`}
+                decoding="async"
+                onError={() => setImgError(true)}
+                className="block w-full h-auto max-h-[300px] sm:max-h-[460px] mx-auto object-contain transition hover:opacity-95"
+              />
+            </button>
+          )}
           <div className="flex items-center justify-between gap-2 px-1">
             <span className="text-[11px] text-slate-500 dark:text-teal-200/60">
               اضغط على الصورة لتكبيرها

@@ -10,7 +10,7 @@ const WATCH_HISTORY_KEY = 'lms_student_watch_history_v4';
 const FORUM_POSTS_KEY = 'lms_student_forum_posts';
 const STUDENT_OWNER_KEY = 'lms_active_student_id';
 
-const LOCAL_STUDENT_PREFIXES = ['lms_lesson_pos_', 'lms_yt_pos_', 'lms_exam_draft_', 'lms_exam_answers_'];
+const LOCAL_STUDENT_PREFIXES = ['lms_lesson_pos_', 'lms_yt_pos_', 'lms_exam_draft_', 'lms_exam_answers_', 'lms_account_seen_'];
 const SESSION_STUDENT_PREFIXES = ['active_lesson_'];
 
 function removeMatchingStorageKeys(storage: Storage | undefined, prefixes: string[]): void {
@@ -31,8 +31,16 @@ function removeMatchingStorageKeys(storage: Storage | undefined, prefixes: strin
 export function clearStudentClientCaches(): void {
   if (typeof window === 'undefined') return;
   try {
+    if (typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
+      window.dispatchEvent(new Event('lms-clear-student-caches'));
+    }
+  } catch {}
+  try {
     [
       'lms_admin_auth_user',
+      'last_notified_id',
+      'lms_login_lockout_until',
+      LOGOUT_STATS_KEY,
       MISTAKES_KEY,
       ENROLLED_COURSES_KEY,
       EXAM_SUBMISSIONS_KEY,
@@ -143,7 +151,7 @@ export function addTemporaryEnrolledCourse(course: { id: string; title: string; 
   if (!courses.some((c) => c.id === course.id)) {
     const newCourse: EnrolledCourseItem = {
       id: course.id, title: course.title, grade: course.grade,
-      status: 'temporary', statusLabel: 'تفعيل مؤقت قيد المراجعة', expiresAt: 'بعد 14 يوماً (مؤقت)', progress: 0,
+      status: 'temporary', statusLabel: 'تفعيل مؤقت قيد المراجعة', expiresAt: 'خلال 24 ساعة (مؤقت)', progress: 0,
     };
     localStorage.setItem(ENROLLED_COURSES_KEY, JSON.stringify([newCourse, ...courses]));
   }
@@ -161,7 +169,7 @@ export function recordCourseEnrollment(course: {
     grade: course.grade || 'الصف الأول الثانوي (العلوم المتكاملة)',
     status: course.status || 'active',
     statusLabel: course.statusLabel || (course.status === 'temporary' ? 'تفعيل مؤقت قيد المراجعة' : 'مفعل نهائياً'),
-    expiresAt: course.expiresAt || (course.status === 'temporary' ? 'بعد 14 يوماً (مؤقت)' : 'مفعل بالكامل'),
+    expiresAt: course.expiresAt || (course.status === 'temporary' ? 'خلال 24 ساعة (مؤقت)' : 'مفعل بالكامل'),
     progress: existing ? existing.progress : 0,
   };
   localStorage.setItem(ENROLLED_COURSES_KEY, JSON.stringify([newCourse, ...courses.filter((c) => c.id !== course.id)]));

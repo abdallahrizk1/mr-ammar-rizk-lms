@@ -4,28 +4,21 @@ import React, { useState } from 'react';
 import { Receipt, ShieldCheck, ArrowLeft } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { CourseItem } from '@/lib/data/courses-types';
-import { createClient } from '@/lib/supabase/client';
+import { PLATFORM_SETTINGS_QUERY_KEY, fetchPlatformSettings, DEFAULT_REFUND_POLICY } from '@/lib/utils/platform-settings';
 
 interface InvoiceSummaryStepProps {
   course: CourseItem;
+  isSubmitting?: boolean;
   onProceed: () => void;
 }
 
-export function InvoiceSummaryStep({ course, onProceed }: InvoiceSummaryStepProps) {
+export function InvoiceSummaryStep({ course, isSubmitting = false, onProceed }: InvoiceSummaryStepProps) {
   const [agreeTerms, setAgreeTerms] = useState(false);
-  const isFree = !!course.isFree;
+  const isFree = !!course.isFree || (course.price ?? 0) <= 0;
 
   const { data: settings } = useQuery({
-    queryKey: ['platform_settings'],
-    queryFn: async () => {
-      const supabase = createClient();
-      const { data } = await supabase
-        .from('platform_settings')
-        .select('maintenance_mode, support_whatsapp, vodafone_cash_numbers, instapay_address, refund_policy_text')
-        .limit(1)
-        .maybeSingle();
-      return data;
-    },
+    queryKey: PLATFORM_SETTINGS_QUERY_KEY,
+    queryFn: fetchPlatformSettings,
     staleTime: 60 * 60 * 1000,
   });
 
@@ -86,8 +79,7 @@ export function InvoiceSummaryStep({ course, onProceed }: InvoiceSummaryStepProp
         <p>
           {isFree
             ? 'هذا الكورس مجاني ومتاح بالكامل لجميع الطلاب حرصاً من مستر عمار رزق على إتاحة العلم للجميع بأعلى جودة.'
-            : settings?.refund_policy_text ||
-              'يحق للطالب استرداد كامل قيمة الاشتراك خلال 48 ساعة من تاريخ التفعيل في حال لم يتم مشاهدة أكثر من محاضرة واحدة، حرصاً من مستر عمار رزق على تقديم أفضل تجربة تعليمية عادلة.'}
+            : settings?.refund_policy_text || DEFAULT_REFUND_POLICY}
         </p>
       </div>
 
@@ -110,11 +102,11 @@ export function InvoiceSummaryStep({ course, onProceed }: InvoiceSummaryStepProp
       <div className="pt-2 flex justify-end">
         <button
           type="button"
-          disabled={!agreeTerms}
+          disabled={!agreeTerms || isSubmitting}
           onClick={onProceed}
           className="inline-flex items-center gap-2 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-5 py-2.5 text-xs sm:text-sm font-bold shadow-sm disabled:opacity-40 transition active:scale-95"
         >
-          <span>{isFree ? 'تفعيل الاشتراك المجاني فوراً 🚀' : 'الذهاب للدفع'}</span>
+          <span>{isSubmitting ? 'جارٍ التفعيل...' : isFree ? 'تفعيل الاشتراك المجاني فوراً 🚀' : 'الذهاب للدفع'}</span>
           <ArrowLeft className="h-4 w-4" />
         </button>
       </div>

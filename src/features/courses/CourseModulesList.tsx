@@ -13,7 +13,7 @@ interface CourseModulesListProps {
   hasCourseAccess: boolean;
   onPlayVideo: (hlsUrl: string, title: string, lessonId: string) => void;
   onOpenPdf: (title: string, pagesCount: number, itemOrUrl?: string, mode?: 'view' | 'external' | 'download') => void;
-  onOpenQuizModal: (lec: LectureMaterials) => void;
+  onOpenQuizModal: (lec: LectureMaterials, kind?: 'quiz' | 'homework') => void;
   onReviewExam: (req: ExamReviewRequest) => void;
   reviewLoadingExamId?: string | null;
   onNotify: (msg: string) => void;

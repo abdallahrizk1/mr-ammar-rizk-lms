@@ -5,7 +5,7 @@ import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supaba
 import { extractYouTubeVideoId } from '@/lib/utils/youtube-url';
 
 export const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const AUTH_ITEM_CACHE_TTL_MS = 30 * 60 * 1000;
+const AUTH_ITEM_CACHE_TTL_MS = 25 * 60 * 1000;
 
 export interface ResolvedMediaSource {
   sourceUrlOrId: string;
@@ -39,7 +39,18 @@ export async function resolveAuthorizedCourseMedia(
         if (!silent) showToast('انتهت جلستك، يرجى تسجيل الدخول أولاً', undefined, 'warning');
         return null;
       }
-      const { data: itemData, error: itemError } = await supabase.rpc('get_authorized_lesson_item_content', { p_item_id: rawUrl });
+
+      // Single server round-trip: authorizes via RPC AND signs private R2/HLS URLs in one call
+      const resolved = await resolveAuthorizedMediaUrlAction(rawUrl);
+      const itemError = resolved.success ? null : { message: resolved.error || '' };
+      const itemData = resolved.success
+        ? {
+            r2_path_or_url: resolved.url || '',
+            video_provider: resolved.videoProvider,
+            thumbnailUrl: resolved.thumbnailUrl || null,
+          }
+        : null;
+
       if (itemError || !itemData?.r2_path_or_url) {
         if (itemError) await handleProtectedRpcAuthFailure(itemError, supabase);
         if (!silent) {
@@ -50,12 +61,12 @@ export async function resolveAuthorizedCourseMedia(
         }
         return null;
       }
+
       const provider = itemData.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2';
-      const finalSrc = provider === 'youtube_unlisted' ? String(itemData.r2_path_or_url).trim() : await finalizeAuthorizedMediaUrl(rawUrl, itemData.r2_path_or_url);
       const entry: ResolvedMediaSource = {
-        sourceUrlOrId: finalSrc,
+        sourceUrlOrId: itemData.r2_path_or_url,
         videoProvider: provider,
-        thumbnailUrl: itemData.media_meta?.thumbnailUrl || null,
+        thumbnailUrl: itemData.thumbnailUrl || null,
         expiresAt: Date.now() + AUTH_ITEM_CACHE_TTL_MS,
       };
       cache.set(rawUrl, entry);

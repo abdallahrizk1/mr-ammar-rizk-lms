@@ -29,7 +29,7 @@ export function StudentMobileCards({
                 {s.full_name}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-teal-300/70 mt-0.5">
-                {formatGradeShort(s.grade_level)} ({formatEducationType(s.education_type)})
+                {formatGradeShort(s.grade_level)} ({formatEducationType(s.education_type)}) • {s.gender === 'female' ? 'طالبة' : 'طالب'}
               </div>
             </div>
 

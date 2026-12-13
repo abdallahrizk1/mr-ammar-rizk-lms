@@ -253,23 +253,37 @@ test('Upload Server Actions: enforces session auth, folder/mime rules, WebP magi
   process.env.R2_ACCOUNT_ID = 'test-acct';
   process.env.R2_BUCKET_NAME = 'test-bucket';
 
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, status: 200 });
+  const validWebpBytes = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x24, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20]);
+  const validM4aBytes = new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20, 0x00, 0x00, 0x00, 0x00]);
+  const makeImgForm = (folder, bytes = validWebpBytes, name = 'a.webp', type = 'image/webp') => {
+    const fd = new FormData();
+    fd.append('folder', folder);
+    fd.append('file', new File([bytes], name, { type }));
+    return fd;
+  };
   try {
-    const unauth = await uploadActionsMod.getUploadPresignedUrlAction({ folder: 'receipts', fileName: 'a.webp', contentType: 'image/webp' });
+    assert.equal(uploadActionsMod.getUploadPresignedUrlAction, undefined, 'Unrestricted getUploadPresignedUrlAction must remain removed');
+
+    const unauth = await uploadActionsMod.uploadValidatedWebpAction(makeImgForm('receipts'));
     assert.equal(unauth.success, false);
 
     mockAuthUser = { id: '44444444-4444-4444-8444-444444444444' };
     mockProfile = { id: mockAuthUser.id, role: 'student', permissions: {}, review_status: 'verified', deleted_at: null };
-    const studentQ = await uploadActionsMod.getUploadPresignedUrlAction({ folder: 'questions', fileName: 'q.webp', contentType: 'image/webp' });
+    const studentQ = await uploadActionsMod.uploadValidatedWebpAction(makeImgForm('questions'));
     assert.equal(studentQ.success, false);
 
-    const badMime = await uploadActionsMod.getUploadPresignedUrlAction({ folder: 'receipts', fileName: 'bad.exe', contentType: 'application/x-msdownload' });
+    const badMime = await uploadActionsMod.uploadValidatedWebpAction(makeImgForm('receipts', Buffer.from('MZ_EXE'), 'bad.exe', 'application/x-msdownload'));
     assert.equal(badMime.success, false);
 
     mockAuthUser = { id: '55555555-5555-4555-8555-555555555555' };
     mockProfile = { id: mockAuthUser.id, role: 'assistant', permissions: { manage_forum: true }, review_status: 'verified', deleted_at: null };
-    const voiceRes = await uploadActionsMod.getUploadPresignedUrlAction({ folder: 'forum-voices', fileName: 'reply.mp4', contentType: 'audio/mp4' });
-    assert.equal(voiceRes.success, true);
-    assert.ok(voiceRes.fileKey?.startsWith('forum-voices/55555555-5555-4555-8555-555555555555/'));
+    const voiceFd = new FormData();
+    voiceFd.append('audio', new File([validM4aBytes], 'reply.m4a', { type: 'audio/mp4' }));
+    const voiceRes = await uploadActionsMod.uploadAdminVoiceReplyAction(voiceFd);
+    assert.equal(voiceRes.success, true, voiceRes.error);
+    assert.ok(voiceRes.fileKey?.startsWith('forum-voices/'));
 
     const callsBefore = presignCalls.length;
     const fakeForm = new FormData();
@@ -281,13 +295,14 @@ test('Upload Server Actions: enforces session auth, folder/mime rules, WebP magi
 
     mockAuthUser = { id: '66666666-6666-4666-8666-666666666666' };
     mockProfile = { id: mockAuthUser.id, role: 'student', permissions: {}, review_status: 'verified', deleted_at: null };
-    for (let i = 0; i < 20; i++) {
-      const ok = await uploadActionsMod.getUploadPresignedUrlAction({ folder: 'receipts', fileName: `r${i}.webp`, contentType: 'image/webp' });
-      assert.equal(ok.success, true);
+    for (let i = 0; i < 30; i++) {
+      const ok = await uploadActionsMod.uploadValidatedWebpAction(makeImgForm('receipts', validWebpBytes, `r${i}.webp`));
+      assert.equal(ok.success, true, ok.error);
     }
-    const rateLimited = await uploadActionsMod.getUploadPresignedUrlAction({ folder: 'receipts', fileName: 'r21.webp', contentType: 'image/webp' });
+    const rateLimited = await uploadActionsMod.uploadValidatedWebpAction(makeImgForm('receipts', validWebpBytes, 'r31.webp'));
     assert.equal(rateLimited.success, false);
   } finally {
+    globalThis.fetch = prevFetch;
     for (const [k, v] of Object.entries(prevR2)) {
       if (v !== undefined) process.env[k] = v;
       else delete process.env[k];

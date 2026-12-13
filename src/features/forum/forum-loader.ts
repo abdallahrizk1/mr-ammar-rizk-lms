@@ -2,6 +2,17 @@ import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import type { ForumPostItem } from '@/lib/data/forum-data';
 
+function formatCairoDateOnly(iso?: string | null, fallback = 'اليوم'): string {
+  if (!iso) return fallback;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return fallback;
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  } catch {
+    return d.toISOString().split('T')[0];
+  }
+}
+
 export interface ForumLoaderResult {
   posts: ForumPostItem[];
   todayCount: number;
@@ -30,10 +41,15 @@ export async function loadStudentForumQuestions(
       return { posts: [], todayCount: 0, unauthenticated: true };
     }
 
-    const { data, error } = await supabase
+    let query = supabase
       .from('forum_questions')
       .select('id, student_id, grade_level, question_text, question_image_url, status, is_public, reply_text, reply_image_url, reply_voice_url, replied_at, created_at, profiles:student_id(full_name, grade_level)')
       .order('created_at', { ascending: false });
+
+    if (typeof query?.limit === 'function') {
+      query = query.limit(100);
+    }
+    const { data, error } = await query;
 
     if (error && (await handleProtectedRpcAuthFailure(error, supabase))) {
       return { posts: [], todayCount: 0, unauthenticated: true };
@@ -63,7 +79,14 @@ export async function loadStudentForumQuestions(
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const mapped: ForumPostItem[] = data.map((q: any) => {
+    const visibleRows = data.filter((q: any) => {
+      if (q.student_id === user.id) return true;
+      const qGrade = String(q.grade_level || q.profiles?.grade_level || '');
+      return !qGrade || qGrade === String(studentGradeLevel);
+    });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const mapped: ForumPostItem[] = visibleRows.map((q: any) => {
       const isMine = q.student_id === user.id;
       const gradeVal = q.profiles?.grade_level || q.grade_level || '1';
       return {
@@ -72,7 +95,7 @@ export async function loadStudentForumQuestions(
         authorGrade: formatGradeLabel(gradeVal),
         isMine,
         timeAgo: q.replied_at ? 'تم الرد' : 'مؤخراً',
-        createdAt: q.created_at ? q.created_at.split('T')[0] : 'اليوم',
+        createdAt: formatCairoDateOnly(q.created_at, 'اليوم'),
         status: q.status,
         questionTitle: (q.question_text || '').slice(0, 60),
         questionText: q.question_text || '',

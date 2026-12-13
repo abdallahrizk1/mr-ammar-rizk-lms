@@ -12,6 +12,7 @@ interface ImageLightboxModalProps {
 
 export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightboxModalProps) {
   const [scale, setScale] = useState(1);
+  const [hasImgError, setHasImgError] = useState(false);
   const [boxSize, setBoxSize] = useState<BoxSize>({ width: 0, height: 0 });
   const [naturalSize, setNaturalSize] = useState<BoxSize>({ width: 0, height: 0 });
   const containerRef = useRef<HTMLDivElement>(null);
@@ -19,15 +20,21 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
   const anchorRightRef = useRef(true);
 
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [onClose]);
 
   useEffect(() => {
     setScale(1);
+    setHasImgError(false);
     anchorRightRef.current = true;
     const img = imgRef.current;
     if (img?.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
@@ -152,10 +159,16 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
         dir="ltr"
         onClick={(e) => e.stopPropagation()}
       >
+        {hasImgError ? (
+          <div className="m-auto p-6 text-center text-xs sm:text-sm font-bold text-rose-300 space-y-2" dir="rtl">
+            <p>تعذر تحميل الصورة حالياً، يرجى التحقق من الاتصال أو المحاولة لاحقاً.</p>
+          </div>
+        ) : (
         <img
           ref={imgRef}
           src={imageUrl}
           alt={altText || 'صورة السؤال'}
+          onError={() => setHasImgError(true)}
           onLoad={(e) => {
             const img = e.currentTarget;
             if (img.naturalWidth > 0 && img.naturalHeight > 0) {
@@ -180,6 +193,7 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
           }`}
           draggable={false}
         />
+        )}
       </div>
     </div>
   );

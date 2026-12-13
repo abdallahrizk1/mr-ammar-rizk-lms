@@ -94,7 +94,7 @@ export function MistakesBankTab({
               <span>{lockedCount > 0 ? `لديك ${lockedCount} أخطاء مقفولة من محاولات لم تجتزها بعد` : 'لديك أخطاء محفوظة من محاولات لم تجتزها بعد'}</span>
             </div>
             <p className="text-xs text-amber-800/80 dark:text-amber-200/80 leading-relaxed">
-              للحفاظ على فائدة المراجعة، ستُفتح هذه الأخطاء هنا للتدرب عليها فور اجتياز امتحانها بنسبة 50% على الأقل.
+              للحفاظ على فائدة المراجعة، ستُفتح هذه الأخطاء هنا للتدرب عليها فور اجتياز امتحانها بنسبة النجاح المطلوبة.
             </p>
           </div>
         )}
@@ -200,7 +200,7 @@ export function MistakesBankTab({
 
                 {item.imageUrl ? (
                   <div className="rounded-xl border border-bio-teal/20 bg-bio-teal/5 p-2 text-center space-y-1.5 dark:border-teal-500/20 dark:bg-[#091D20]">
-                    <img src={item.imageUrl} alt={item.questionText} className="max-h-[320px] sm:max-h-[380px] w-full h-auto mx-auto rounded-lg object-contain cursor-zoom-in" onClick={() => setLightboxUrl(item.imageUrl!)} />
+                    <img src={item.imageUrl} alt={item.questionText} loading="lazy" decoding="async" className="max-h-[320px] sm:max-h-[380px] w-full h-auto mx-auto rounded-lg object-contain cursor-zoom-in" onClick={() => setLightboxUrl(item.imageUrl!)} />
                     <div className="flex justify-end"><button type="button" onClick={() => setLightboxUrl(item.imageUrl!)} className="inline-flex items-center gap-1 rounded-lg bg-slate-900/80 hover:bg-slate-900 dark:bg-emerald-600 text-white px-2.5 py-1 text-[11px] font-bold"><ZoomIn className="h-3 w-3" /><span>تكبير الرسم</span></button></div>
                   </div>
                 ) : item.diagramTitle ? (

@@ -27,7 +27,7 @@ const cspDirectives = [
   "img-src 'self' data: blob: https:",
   "media-src 'self' data: blob: https:",
   "worker-src 'self' blob:",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.r2.cloudflarestorage.com https://*.r2.dev https://challenges.cloudflare.com https:",
+  `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.r2.cloudflarestorage.com https://*.r2.dev https://challenges.cloudflare.com https://www.youtube.com https://s.ytimg.com${r2PublicHost ? ` https://${r2PublicHost}` : ''}`,
   `frame-src 'self' blob: data: https://challenges.cloudflare.com https://www.youtube.com https://www.youtube-nocookie.com https://*.r2.cloudflarestorage.com https://*.r2.dev${r2PublicHost ? ` https://${r2PublicHost}` : ''}`,
   "frame-ancestors 'none'",
   "base-uri 'self'",
@@ -47,11 +47,14 @@ const nextConfig = {
     return config;
   },
   typescript: {
-    ignoreBuildErrors: true,
+    ignoreBuildErrors: false,
   },
   experimental: {
     cpus: 1,
     memoryBasedWorkersCount: true,
+    serverActions: {
+      bodySizeLimit: '6mb',
+    },
   },
   images: {
     remotePatterns,

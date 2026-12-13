@@ -67,12 +67,12 @@ export function CreateExamModal({
 
         <div>
           <label className="text-[11px] font-bold block mb-1">عنوان الامتحان *</label>
-          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثال: كويز المحاضرة الأولى: الغلاف المائي والأكسجين الذائب" className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]" required />
+          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثال: كويز المحاضرة الأولى: الغلاف المائي والأكسجين الذائب" className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719]" required />
         </div>
 
         <div>
           <label className="text-[11px] font-bold block mb-1">مربوط بأي محاضرة؟ *</label>
-          <select value={selectedLessonId} onChange={(e) => setSelectedLessonId(e.target.value)} className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]" required>
+          <select value={selectedLessonId} onChange={(e) => setSelectedLessonId(e.target.value)} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719]" required>
             <option value="">اختر المحاضرة...</option>
             {lessons.map((l) => (
               <option key={l.id} value={l.id}>{l.title}</option>
@@ -83,15 +83,15 @@ export function CreateExamModal({
         <div className="grid grid-cols-3 gap-2.5">
           <div>
             <label className="text-[11px] font-bold block mb-1">المدة (دقيقة)</label>
-            <input type="number" min="1" value={durationMinutes} onChange={(e) => setDurationMinutes(e.target.value)} className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719] text-left" dir="ltr" />
+            <input type="number" min="1" value={durationMinutes} onChange={(e) => setDurationMinutes(e.target.value)} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719] text-left" dir="ltr" />
           </div>
           <div>
             <label className="text-[11px] font-bold block mb-1">النجاح (%)</label>
-            <input type="number" min="0" max="100" value={passPercentage} onChange={(e) => setPassPercentage(e.target.value)} className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719] text-left" dir="ltr" />
+            <input type="number" min="0" max="100" value={passPercentage} onChange={(e) => setPassPercentage(e.target.value)} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719] text-left" dir="ltr" />
           </div>
           <div>
             <label className="text-[11px] font-bold block mb-1">حد المحاولات</label>
-            <input type="number" min="1" placeholder="مفتوح" value={maxAttempts} onChange={(e) => setMaxAttempts(e.target.value)} className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719] text-left" dir="ltr" />
+            <input type="number" min="1" placeholder="مفتوح" value={maxAttempts} onChange={(e) => setMaxAttempts(e.target.value)} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719] text-left" dir="ltr" />
           </div>
         </div>
 

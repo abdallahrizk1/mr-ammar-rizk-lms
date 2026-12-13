@@ -72,9 +72,10 @@ export default function StudentForumPage() {
         return { ok: true };
       } else {
         if (await handleProtectedRpcAuthFailure(error, supabase)) { setIsModalOpen(false); router.replace('/login?redirect=/forum'); return { ok: false, error: 'انتهت جلستك، يرجى إعادة تسجيل الدخول' }; }
+        const stripped = (error.message || '').replace(/^[A-Z0-9_]+:\s*/, '').trim();
         const msg = error.message?.includes('FORUM_RATE_LIMIT')
           ? 'لقد استنفدت الحد المسموح (5 أسئلة خلال 24 ساعة)'
-          : (error.message || 'تعذر إرسال السؤال، يرجى المحاولة لاحقاً').replace(/^[A-Z0-9_]+:\s*/, '');
+          : (/[\u0600-\u06FF]/.test(stripped) ? stripped : 'تعذر إرسال السؤال، يرجى المحاولة لاحقاً');
         return { ok: false, error: msg };
       }
     } catch {

@@ -109,14 +109,21 @@ export function computeDynamicCourseModules(
       const subHw = orig.homework.id ? submissions[orig.homework.id] : undefined;
       const isQuizSubmitted = Boolean(orig.quiz.isSubmitted || orig.quiz.isPassed || subQ);
       const isQuizPassed = orig.quiz.isPassed || !!subQ?.isPassed;
-      const bestQuizPct = Math.max(orig.quiz.bestPercentage ?? (orig.quiz.isPassed ? (orig.quiz.passingScorePercent || 50) : 0), subQ?.isPassed ? subQ.percentage : 0);
+      const bestQuizPct = Math.max(orig.quiz.bestPercentage ?? (orig.quiz.isPassed ? (orig.quiz.passingScorePercent ?? 50) : 0), subQ?.isPassed ? subQ.percentage : 0);
       const isHwSubmitted = orig.homework.isSubmitted || !!subHw;
       const isHwPassed = Boolean(orig.homework.isPassed || subHw?.isPassed);
-      const bestHwPct = Math.max(orig.homework.bestPercentage ?? (orig.homework.isPassed ? (orig.homework.passingScorePercent || 50) : 0), subHw?.isPassed ? subHw.percentage : 0);
+      const bestHwPct = Math.max(orig.homework.bestPercentage ?? (orig.homework.isPassed ? (orig.homework.passingScorePercent ?? 50) : 0), subHw?.isPassed ? subHw.percentage : 0);
       const prev = prevGlobalLecture;
       const reqPct = prev?.requiredPassPercentage ?? 50;
-      const prevQuizDone = prev ? (!prev.quiz.id || (prev.quiz.isPassed && (prev.quiz.bestPercentage ?? 0) >= Math.max(reqPct, prev.quiz.passingScorePercent || 50))) : false;
-      const prevHwDone = prev ? (!prev.homework.id || (prev.homework.isSubmitted && Boolean(prev.homework.isPassed) && (prev.homework.bestPercentage ?? 0) >= Math.max(reqPct, prev.homework.passingScorePercent || 50))) : false;
+      const prevQuizDone = prev
+        ? (
+            !prev.quiz.id
+            || (reqPct === 0
+              ? Boolean(prev.quiz.isSubmitted || prev.quiz.isPassed)
+              : (prev.quiz.isPassed && (prev.quiz.bestPercentage ?? 0) >= Math.max(reqPct, prev.quiz.passingScorePercent ?? 50)))
+          )
+        : false;
+      const prevHwDone = prev ? (!prev.homework.id || prev.homework.isSubmitted || Boolean(prev.homework.isPassed)) : false;
       const isFuture = Boolean(orig.publishAt && Date.parse(orig.publishAt) > Date.now());
       const canOptimisticallyUnlock = Boolean(prev && (prevHadLocalPass || (prev.isUnlocked && !prevServerUnlocked)));
       const isUnlocked = isAuthenticated ? (orig.isUnlocked || (!isFuture && hasCourseAccess && canOptimisticallyUnlock && prevQuizDone && prevHwDone && !!prev?.isUnlocked)) : false;
@@ -145,7 +152,7 @@ export function computeDynamicCourseModules(
       dynamicLectures.push(nextLec);
       prevGlobalLecture = nextLec;
       prevServerUnlocked = orig.isUnlocked;
-      prevHadLocalPass = Boolean(subQ?.isPassed || subHw?.isPassed);
+      prevHadLocalPass = Boolean(subQ?.isPassed || ((orig.requiredPassPercentage ?? 50) === 0 && subQ) || subHw);
     }
     return { ...mod, lectures: dynamicLectures };
   });

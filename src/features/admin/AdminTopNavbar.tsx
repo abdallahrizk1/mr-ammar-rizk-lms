@@ -9,6 +9,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { resetClientSessionCache } from '@/lib/supabase/client-session';
 import { recordClientLogoutSession } from '@/lib/utils/device-session';
+import { clearStudentClientCaches } from '@/lib/utils/student-storage';
+import { clearPdfUrlCache } from '@/lib/utils/pdf-actions';
 import type { AdminUserSession } from './admin-types';
 
 interface AdminTopNavbarProps {
@@ -34,7 +36,9 @@ export function AdminTopNavbar({ user, onlineCount, onToggleMobileMenu }: AdminT
       await supabase.auth.signOut();
     } catch {}
     resetClientSessionCache();
-    localStorage.removeItem('lms_admin_auth_user');
+    clearStudentClientCaches();
+    clearPdfUrlCache();
+    try { localStorage.removeItem('lms_admin_auth_user'); } catch {}
     queryClient.clear();
     if (typeof window !== 'undefined') {
       window.location.href = '/admin/login';
@@ -84,6 +88,7 @@ export function AdminTopNavbar({ user, onlineCount, onToggleMobileMenu }: AdminT
             prefetch={false}
             href="/dashboard"
             target="_blank"
+            rel="noopener noreferrer"
             className="hidden md:flex items-center gap-1 text-[11px] font-bold text-slate-600 hover:text-bio-teal dark:text-slate-300 dark:hover:text-emerald-400 transition"
           >
             <span>شاشة الطالب</span>

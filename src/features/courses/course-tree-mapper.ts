@@ -39,9 +39,11 @@ export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
     lectures: (m.lessons || []).map((l: any, lIdx: number) => {
       const items = Array.isArray(l.items) ? l.items : [];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const vidItem = items.find((i: any) => i.item_type === 'video');
+      const videoItems = items.filter((i: any) => i.item_type === 'video');
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const pdfItem = items.find((i: any) => i.item_type === 'pdf');
+      const pdfItems = items.filter((i: any) => i.item_type === 'pdf');
+      const vidItem = videoItems[0];
+      const pdfItem = pdfItems[0];
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const quizItem = items.find((i: any) => i.item_type === 'quiz');
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -69,7 +71,7 @@ export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
           durationSec: vidItem?.duration_seconds || 1800,
           hlsUrl: vidItem?.item_id || '',
           videoProvider: vidItem?.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2',
-          thumbnailUrl: vidItem?.media_meta?.thumbnailUrl || undefined,
+          thumbnailUrl: vidItem?.video_provider === 'youtube_unlisted' ? undefined : (vidItem?.media_meta?.thumbnailUrl || undefined),
         },
         pdf: {
           title: pdfItem?.title || `مذكرة الشرح: ${l.title}`,
@@ -77,6 +79,22 @@ export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
           fileUrl: pdfItem?.item_id || '',
           downloadUrl: pdfItem?.item_id || '',
         },
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        extraVideos: videoItems.slice(1).map((ev: any) => ({
+          id: ev.item_id,
+          title: ev.title || 'فيديو إضافي',
+          duration: `${Math.max(1, Math.round((ev.duration_seconds || 1800) / 60))} دقيقة`,
+          durationSec: ev.duration_seconds || 1800,
+          hlsUrl: ev.item_id || '',
+          videoProvider: ev.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2',
+        })),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        extraPdfs: pdfItems.slice(1).map((ep: any) => ({
+          id: ep.item_id,
+          title: ep.title || 'ملف PDF إضافي',
+          pagesCount: Math.max(1, Number(ep.media_meta?.pagesCount) || 10),
+          fileUrl: ep.item_id || '',
+        })),
         quiz: {
           id: quizExamId,
           title: quizItem?.title || 'كويز المحاضرة',
@@ -102,6 +120,7 @@ export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
           title: hwItem?.title || 'واجب المحاضرة',
           description: hwMeta?.description || 'تطبيق عملي وأسئلة مستويات عليا',
           questionsCount: hwMeta?.questions_count ?? 0,
+          durationMinutes: hwMeta?.duration_minutes ?? 30,
           totalGrade: hwMeta?.questions_count ?? 0,
           passingScorePercent: hwMeta?.pass_percentage ?? 50,
           isSubmitted: Boolean(hwMeta?.student_submitted || hwMeta?.student_passed),
@@ -118,19 +137,13 @@ export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
           quizVideoProvider: solVideos.quizMatch?.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2',
           quizPdfTitle: solPdfs.quizMatch?.title || 'ملف نموذج إجابة الكويز',
           quizPdfUrl: solPdfs.quizMatch?.item_id || '',
-          quizSolutionUnlocked: Boolean(
-            (solVideos.quizMatch?.is_item_unlocked && solVideos.quizMatch?.unlock_after_exam_id) ||
-            (solPdfs.quizMatch?.is_item_unlocked && solPdfs.quizMatch?.unlock_after_exam_id)
-          ),
+          quizSolutionUnlocked: Boolean(solVideos.quizMatch?.is_item_unlocked || solPdfs.quizMatch?.is_item_unlocked),
           homeworkVideoTitle: solVideos.hwMatch?.title || 'فيديو حل الواجب',
           homeworkVideoUrl: solVideos.hwMatch?.item_id || '',
           homeworkVideoProvider: solVideos.hwMatch?.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2',
           homeworkPdfTitle: solPdfs.hwMatch?.title || 'ملف نموذج إجابة الواجب',
           homeworkPdfUrl: solPdfs.hwMatch?.item_id || '',
-          homeworkSolutionUnlocked: Boolean(
-            (solVideos.hwMatch?.is_item_unlocked && solVideos.hwMatch?.unlock_after_exam_id) ||
-            (solPdfs.hwMatch?.is_item_unlocked && solPdfs.hwMatch?.unlock_after_exam_id)
-          ),
+          homeworkSolutionUnlocked: Boolean(solVideos.hwMatch?.is_item_unlocked || solPdfs.hwMatch?.is_item_unlocked),
         },
       } as LectureMaterials;
     }),

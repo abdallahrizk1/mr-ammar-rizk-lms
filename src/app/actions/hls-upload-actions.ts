@@ -1,6 +1,6 @@
 'use server';
 
-import { createR2UploadPresignedUrl, buildR2PublicObjectUrl } from '@/lib/server/r2-presign';
+import { hasR2ServerConfig, createR2UploadPresignedUrl, buildR2PublicObjectUrl } from '@/lib/server/r2-presign';
 import { createClient } from '@/lib/supabase/server';
 import { extractYouTubeVideoId, buildYouTubeWatchUrl } from '@/lib/utils/youtube-url';
 
@@ -94,21 +94,16 @@ export async function getBatchHlsPresignedUrlsAction({
   const auth = await verifyManageCoursesPermission();
   if (!auth.ok) return { success: false, error: auth.error };
 
-  const hasR2 = Boolean(
-    process.env.R2_ACCESS_KEY_ID &&
-    process.env.R2_SECRET_ACCESS_KEY &&
-    process.env.R2_ACCOUNT_ID &&
-    process.env.R2_BUCKET_NAME
-  );
-  if (!hasR2) {
+  if (!hasR2ServerConfig()) {
     return {
       success: false,
       error: 'مفاتيح Cloudflare R2 غير مهيأة في متغيرات البيئة (.env.local) بالسيرفر.',
     };
   }
 
+  const usePrivateBucket = Boolean(process.env.R2_PRIVATE_BUCKET_NAME?.trim());
   const publicDomain = (process.env.NEXT_PUBLIC_R2_PUBLIC_DOMAIN || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-  if (!publicDomain) {
+  if (!usePrivateBucket && !publicDomain) {
     return {
       success: false,
       error: 'نطاق البث العام (NEXT_PUBLIC_R2_PUBLIC_DOMAIN) غير مهيأ في متغيرات البيئة بالسيرفر.',
@@ -137,10 +132,11 @@ export async function getBatchHlsPresignedUrlsAction({
         if (!contentType) {
           throw new Error(`امتداد الملف غير مسموح به في مجلد البث: ${norm}`);
         }
-        const objectKey = `courses/${safeCourseSeg}/${lessonId}/${versionId}/${norm}`;
+        const folderRoot = usePrivateBucket ? 'videos' : 'courses';
+        const objectKey = `${folderRoot}/${safeCourseSeg}/${lessonId}/${versionId}/${norm}`;
         const cacheControl = norm.toLowerCase().endsWith('.m3u8')
-          ? 'public, max-age=3600'
-          : 'public, max-age=31536000, immutable';
+          ? (usePrivateBucket ? 'private, max-age=300' : 'public, max-age=3600')
+          : (usePrivateBucket ? 'private, max-age=31536000, immutable' : 'public, max-age=31536000, immutable');
         const uploadUrl = await createR2UploadPresignedUrl({
           objectKey,
           contentType,
@@ -151,7 +147,7 @@ export async function getBatchHlsPresignedUrlsAction({
           relativePath: norm,
           objectKey,
           uploadUrl,
-          publicUrl: buildR2PublicObjectUrl(objectKey),
+          publicUrl: usePrivateBucket ? `r2://${objectKey}` : buildR2PublicObjectUrl(objectKey),
           contentType,
           cacheControl,
         };

@@ -6,17 +6,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { PaginationControls } from '@/components/ui/PaginationControls';
+import { formatCairoDate } from '@/lib/utils/date-format';
 import type { AdminCourse } from './admin-types';
 
 interface CodeItem {
-  id: string;
-  code: string;
-  course_id: string;
-  price_amount: number;
-  is_used: boolean;
-  used_by: string | null;
-  created_at: string;
-  course_title?: string;
+  id: string; code: string; course_id: string; price_amount: number;
+  is_used: boolean; used_by: string | null; created_at: string; course_title?: string;
 }
 
 const PAGE_SIZE = 20;
@@ -41,14 +36,10 @@ export function ActivationCodeGenerator() {
   const [selectedCourseId, setSelectedCourseId] = useState('');
   const [quantity, setQuantity] = useState('10');
   const [isGenerating, setIsGenerating] = useState(false);
+  const [isExportingAll, setIsExportingAll] = useState(false);
   const [actionErrorMsg, setActionErrorMsg] = useState('');
 
-  const { data, isLoading } = useQuery<{
-    courses: AdminCourse[];
-    codes: CodeItem[];
-    totalCodes: number;
-    error: string;
-  }>({
+  const { data, isLoading } = useQuery<{ courses: AdminCourse[]; codes: CodeItem[]; totalCodes: number; error: string }>({
     queryKey: ['admin-activation-codes', currentPage],
     queryFn: async () => {
       try {
@@ -59,13 +50,8 @@ export function ActivationCodeGenerator() {
         const from = (currentPage - 1) * PAGE_SIZE;
         const to = from + PAGE_SIZE - 1;
         const [coursesRes, codesRes] = await Promise.all([
-          supabase.from('courses').select('*').is('deleted_at', null).order('title'),
-          supabase
-            .from('activation_codes')
-            .select('id, code, course_id, price_amount, is_used, used_by, created_at, courses(title)', { count: 'exact' })
-            .is('deleted_at', null)
-            .order('created_at', { ascending: false })
-            .range(from, to),
+          supabase.from('courses').select('id, title, price, is_published, is_free').is('deleted_at', null).order('title'),
+          supabase.from('activation_codes').select('id, code, course_id, price_amount, is_used, used_by, created_at, courses(title)', { count: 'exact' }).is('deleted_at', null).order('created_at', { ascending: false }).range(from, to),
         ]);
 
         const err = coursesRes.error || codesRes.error;
@@ -76,22 +62,12 @@ export function ActivationCodeGenerator() {
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const mappedCodes: CodeItem[] = (codesRes.data || []).map((c: any) => ({
-          id: c.id,
-          code: c.code,
-          course_id: c.course_id,
-          price_amount: c.price_amount,
-          is_used: c.is_used,
-          used_by: c.used_by,
-          created_at: c.created_at,
+          id: c.id, code: c.code, course_id: c.course_id, price_amount: c.price_amount,
+          is_used: c.is_used, used_by: c.used_by, created_at: c.created_at,
           course_title: c.courses?.title || 'كورس العلوم والعلوم المتكاملة',
         }));
 
-        return {
-          courses: coursesRes.data || [],
-          codes: mappedCodes,
-          totalCodes: codesRes.count ?? mappedCodes.length,
-          error: '',
-        };
+        return { courses: (coursesRes.data || []) as AdminCourse[], codes: mappedCodes, totalCodes: codesRes.count ?? mappedCodes.length, error: '' };
       } catch {
         return { courses: [], codes: [], totalCodes: 0, error: 'تعذر الاتصال بالسيرفر' };
       }
@@ -144,22 +120,35 @@ export function ActivationCodeGenerator() {
     setIsGenerating(false);
   };
 
-  const exportCodesToExcel = () => {
-    if (codes.length === 0) return;
+  const downloadCsvRows = (rows: { code: string; course_title?: string; price_amount: number; is_used: boolean; created_at: string }[], prefix: string) => {
+    if (rows.length === 0) return;
     let csv = '\uFEFFالكود,اسم الكورس,السعر,الحالة,تاريخ التوليد\n';
-    codes.forEach((c) => {
-      const statusText = c.is_used ? 'تم استخدامه' : 'متاح للبيع';
-      csv += [sanitizeCsvCell(c.code), sanitizeCsvCell(c.course_title || ''), sanitizeCsvCell(String(c.price_amount)), sanitizeCsvCell(statusText), sanitizeCsvCell(c.created_at.split('T')[0] || '')].join(',') + '\n';
+    rows.forEach((c) => {
+      csv += [sanitizeCsvCell(c.code), sanitizeCsvCell(c.course_title || ''), sanitizeCsvCell(String(c.price_amount)), sanitizeCsvCell(c.is_used ? 'تم استخدامه' : 'متاح للبيع'), sanitizeCsvCell(formatCairoDate(c.created_at))].join(',') + '\n';
     });
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
     const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `اكواد_سنتر_مستر_عمار_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    link.href = url; link.setAttribute('download', `${prefix}_${Date.now()}.csv`);
+    document.body.appendChild(link); link.click(); document.body.removeChild(link);
     setTimeout(() => URL.revokeObjectURL(url), 5000);
+  };
+
+  const exportUnusedCodesToExcel = async () => {
+    if (isExportingAll) return;
+    setIsExportingAll(true); setActionErrorMsg('');
+    try {
+      const supabase = createClient();
+      const { session } = await verifyClientSession({ supabase });
+      if (!session?.user) return;
+      const { data: allRows, error } = await supabase
+        .from('activation_codes')
+        .select('code, price_amount, is_used, created_at, courses(title)')
+        .eq('is_used', false).is('deleted_at', null).order('created_at', { ascending: false }).limit(5000);
+      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setActionErrorMsg(error.message || 'تعذر تصدير الأكواد'); return; }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      downloadCsvRows((allRows || []).map((c: any) => ({ code: c.code, course_title: c.courses?.title || '', price_amount: c.price_amount, is_used: c.is_used, created_at: c.created_at })), 'جميع_الاكواد_المتاحة');
+    } catch { setActionErrorMsg('تعذر تصدير الأكواد غير المستخدمة'); }
+    finally { setIsExportingAll(false); }
   };
 
   return (
@@ -183,13 +172,13 @@ export function ActivationCodeGenerator() {
       <form onSubmit={handleGenerateCodes} className="rounded-2xl border p-4 bg-slate-50 dark:bg-[#071719] dark:border-teal-500/20 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">اختر الكورس المطلوب *</label>
-          <select value={activeCourseId} onChange={(e) => setSelectedCourseId(e.target.value)} className="w-full rounded-xl border border-slate-300 p-2.5 text-xs dark:bg-[#091D20] dark:border-teal-500/30">
+          <select value={activeCourseId} onChange={(e) => setSelectedCourseId(e.target.value)} className="w-full rounded-xl border border-slate-300 p-2.5 text-base sm:text-xs dark:bg-[#091D20] dark:border-teal-500/30">
             {courses.map((c) => <option key={c.id} value={c.id}>{c.title} ({c.price} ج.م)</option>)}
           </select>
         </div>
         <div>
           <label className="block text-xs font-bold text-slate-700 dark:text-slate-200 mb-1">عدد الأكواد المطلوب توليدها</label>
-          <input type="number" min="1" max="500" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="w-full rounded-xl border border-slate-300 p-2.5 text-xs dark:bg-[#091D20] dark:border-teal-500/30 text-left" dir="ltr" />
+          <input type="number" min="1" max="500" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="w-full rounded-xl border border-slate-300 p-2.5 text-base sm:text-xs dark:bg-[#091D20] dark:border-teal-500/30 text-left" dir="ltr" />
         </div>
         <button type="submit" disabled={isGenerating || !activeCourseId} className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs font-bold shadow hover:bg-bio-deep disabled:opacity-50">
           <Sparkles className="h-4 w-4" /><span>{isGenerating ? 'جارٍ توليد وحفظ الأكواد...' : 'توليد وحفظ الأكواد ⚡'}</span>
@@ -197,11 +186,16 @@ export function ActivationCodeGenerator() {
       </form>
 
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-bold text-slate-600 dark:text-teal-300">الأكواد المولدة ({totalCodes} كود)</span>
-          <button type="button" onClick={exportCodesToExcel} disabled={codes.length === 0} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-500/20 transition disabled:opacity-50">
-            <Download className="h-3.5 w-3.5" /><span>تصدير الصفحة الحالية Excel</span>
-          </button>
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={exportUnusedCodesToExcel} disabled={totalCodes === 0 || isExportingAll} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-500 transition disabled:opacity-50">
+              <Download className="h-3.5 w-3.5" /><span>{isExportingAll ? 'جارٍ التصدير...' : 'تصدير كل المتاح Excel'}</span>
+            </button>
+            <button type="button" onClick={() => downloadCsvRows(codes, 'اكواد_سنتر_مستر_عمار')} disabled={codes.length === 0} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-xs font-bold hover:bg-emerald-500/20 transition disabled:opacity-50">
+              <Download className="h-3.5 w-3.5" /><span>الصفحة الحالية</span>
+            </button>
+          </div>
         </div>
 
         {isLoading ? (
@@ -232,7 +226,7 @@ export function ActivationCodeGenerator() {
                           {c.is_used ? 'مستخدم' : 'متاح للتفعيل'}
                         </span>
                       </td>
-                      <td className="p-2.5 font-sans text-slate-400">{c.created_at.split('T')[0]}</td>
+                      <td className="p-2.5 font-sans text-slate-400">{formatCairoDate(c.created_at)}</td>
                     </tr>
                   ))}
                 </tbody>

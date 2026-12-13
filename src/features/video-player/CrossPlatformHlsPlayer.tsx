@@ -41,7 +41,7 @@ function CrossPlatformHlsPlayerInner({
   const [bufferedEnd, setBufferedEnd] = useState<number>(0); const [isBuffering, setIsBuffering] = useState<boolean>(false);
   const [areControlsVisible, setAreControlsVisible] = useState<boolean>(true); controlsVisibleRef.current = areControlsVisible;
   const { initialSavedSeconds, hasRestoredPositionRef, completionSentRef, playbackRate, playbackRateRef, volume, isMuted, restorePositionAndPrefsOnMetadata, savePositionToStorage, checkCompletionMilestone, syncToDatabase, handlePlaybackRateChange, handleVolumeChange, toggleMute } = useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, duration, onLessonComplete });
-  const { quality, autoQualityHeight, qualityOptions, handleQualityChange, handleNativeVideoErrorOrStall, resetNetworkRetries } = useHlsEngine({ videoRef, manifestUrl, lessonId, itemId, initialSavedSeconds, playbackRateRef, onDurationResolved: setDuration, onRefreshManifest });
+  const { quality, autoQualityHeight, qualityOptions, fatalError, retryPlayback, handleQualityChange, handleNativeVideoErrorOrStall, resetNetworkRetries } = useHlsEngine({ videoRef, manifestUrl, lessonId, itemId, initialSavedSeconds, playbackRateRef, onDurationResolved: setDuration, onRefreshManifest });
   useEffect(() => { setDuration(0); setIsPlaying(false); setBufferedEnd(0); setCurrentTime(initialSavedSeconds > 0 ? initialSavedSeconds : 0); }, [lessonId, manifestUrl, initialSavedSeconds]);
   useEffect(() => {
     if (!isFullscreen || typeof document === 'undefined') return;
@@ -62,16 +62,8 @@ function CrossPlatformHlsPlayerInner({
     if (scrubbing) { if (hideTimerRef.current) clearTimeout(hideTimerRef.current); setAreControlsVisible(true); } else resetHideTimer();
   }, [resetHideTimer]);
 
-  const clearBuffering = useCallback(() => {
-    if (bufferingTimeoutRef.current) { clearTimeout(bufferingTimeoutRef.current); bufferingTimeoutRef.current = null; }
-    setIsBuffering(false);
-  }, []);
-
-  const handleWaiting = useCallback(() => {
-    if (bufferingTimeoutRef.current) clearTimeout(bufferingTimeoutRef.current);
-    bufferingTimeoutRef.current = setTimeout(() => { const v = videoRef.current; if (v && v.readyState < 3 && !v.paused) setIsBuffering(true); }, 500);
-  }, []);
-
+  const clearBuffering = useCallback(() => { if (bufferingTimeoutRef.current) { clearTimeout(bufferingTimeoutRef.current); bufferingTimeoutRef.current = null; } setIsBuffering(false); }, []);
+  const handleWaiting = useCallback(() => { if (bufferingTimeoutRef.current) clearTimeout(bufferingTimeoutRef.current); bufferingTimeoutRef.current = setTimeout(() => { const v = videoRef.current; if (v && v.readyState < 3 && !v.paused) setIsBuffering(true); }, 500); }, []);
   const updateBufferedEnd = useCallback(() => {
     const v = videoRef.current; if (!v || !v.buffered || v.buffered.length === 0) return;
     const t = v.currentTime || 0; let end = 0;
@@ -111,9 +103,8 @@ function CrossPlatformHlsPlayerInner({
     clearBuffering(); setCurrentTime(clamped); const video = videoRef.current;
     if (video) { try { video.currentTime = clamped; } catch {} }
     if (clamped >= 1) { hasRestoredPositionRef.current = true; savePositionToStorage(clamped); }
-    checkCompletionMilestone(clamped, duration);
     if (duration > 0 && clamped >= duration) { setIsPlaying(false); if (video) video.pause(); }
-  }, [checkCompletionMilestone, clearBuffering, duration, hasRestoredPositionRef, savePositionToStorage]);
+  }, [clearBuffering, duration, hasRestoredPositionRef, savePositionToStorage]);
 
   const handleSkip = useCallback((deltaSec: number) => {
     const now = Date.now(); const isRapidTap = now - lastSeekTimestampRef.current < 650;
@@ -189,17 +180,21 @@ function CrossPlatformHlsPlayerInner({
           }}
           onEnded={() => {
             setIsPlaying(false); const v = videoRef.current; const endDur = (v && Number.isFinite(v.duration) && v.duration > 0) ? v.duration : duration;
-            if (endDur > 0) { setCurrentTime(endDur); savePositionToStorage(endDur, true); }
-            if (!/-(?:sol-q|sol-hw)$/i.test(lessonId)) {
-              if (!completionSentRef.current && onLessonComplete) { completionSentRef.current = true; onLessonComplete(lessonId, endDur); }
-              else syncToDatabase(endDur, !completionSentRef.current);
-            }
+            if (endDur > 0) { setCurrentTime(endDur); savePositionToStorage(endDur, true); checkCompletionMilestone(endDur, endDur); }
+            if (!/-(?:sol-q|sol-hw)$/i.test(lessonId) && !completionSentRef.current) { syncToDatabase(endDur, false); }
           }}
           className="h-full w-full object-contain pointer-events-none"
         />
         <DoubleTapRippleOverlay ripple={ripple} />
         {isBuffering && isPlaying && !isEnded && <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25"><div className="h-10 w-10 sm:h-12 sm:w-12 animate-spin rounded-full border-4 border-emerald-400 border-t-transparent shadow-lg" /></div>}
-        {(!isPlaying || isEnded) && (
+        {fatalError ? (
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/85 p-4 text-center text-white" dir="rtl" onClick={(e) => e.stopPropagation()}>
+            <p className="text-xs sm:text-sm font-bold text-rose-300 max-w-sm">{fatalError}</p>
+            <button type="button" onClick={retryPlayback} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 px-4 py-2 text-xs font-black text-slate-950 transition active:scale-95">
+              <RotateCcw className="h-3.5 w-3.5" /><span>إعادة المحاولة</span>
+            </button>
+          </div>
+        ) : (!isPlaying || isEnded) && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/35 pointer-events-none transition-opacity">
             <button type="button" onClick={(e) => { e.stopPropagation(); togglePlay(); resetHideTimer(); }} className="pointer-events-auto focus:outline-none">
               {isEnded ? <div className="flex flex-col items-center gap-1.5 sm:gap-2 rounded-2xl bg-black/75 px-4 py-2.5 sm:px-5 sm:py-3 backdrop-blur-md border border-white/15 text-white shadow-2xl"><RotateCcw className="h-6 w-6 sm:h-7 sm:w-7 text-emerald-400" /><span className="text-xs font-bold font-sans">إعادة المشاهدة</span></div> : <div className="flex h-12 w-12 sm:h-16 sm:w-16 items-center justify-center rounded-full bg-emerald-500 text-slate-950 shadow-2xl shadow-emerald-500/40 ring-4 ring-emerald-400/30 transition transform hover:scale-105"><Play className="h-6 w-6 sm:h-7 sm:w-7 fill-current ml-0.5" /></div>}

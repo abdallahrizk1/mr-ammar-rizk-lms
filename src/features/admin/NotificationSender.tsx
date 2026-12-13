@@ -5,6 +5,7 @@ import { Bell, Send, CheckCircle2, History, AlertCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { PLATFORM_GRADES, formatGradeShort } from '@/lib/utils/grades';
+import { formatCairoDate } from '@/lib/utils/date-format';
 
 interface NotificationItem {
   id: string;
@@ -45,8 +46,8 @@ export function NotificationSender() {
       if (!session?.user) return;
 
       const [notifRes, coursesRes] = await Promise.all([
-        supabase.from('notifications').select('*').order('created_at', { ascending: false }).limit(20),
-        supabase.from('courses').select('id, title').is('deleted_at', null).order('title'),
+        supabase.from('notifications').select('id, title, body, target_type, target_grade_level, created_at').order('created_at', { ascending: false }).limit(20),
+        supabase.from('courses').select('id, title').eq('is_published', true).is('deleted_at', null).order('title'),
       ]);
 
       const err = notifRes.error || coursesRes.error;
@@ -232,7 +233,7 @@ export function NotificationSender() {
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5">{n.body}</div>
               </div>
-              <span className="text-[10px] text-slate-400 shrink-0 whitespace-nowrap">{n.created_at.split('T')[0]}</span>
+              <span className="text-[10px] text-slate-400 shrink-0 whitespace-nowrap">{formatCairoDate(n.created_at)}</span>
             </div>
           ))}
         </div>

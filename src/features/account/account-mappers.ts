@@ -16,6 +16,7 @@ import type {
 } from '@/lib/data/exam-types';
 
 export interface AccountDataBundle {
+  userId?: string;
   profile: StudentProfile;
   stats: StudentStats;
   enrolledCourses: EnrolledCourseItem[];
@@ -153,7 +154,8 @@ export function summarizeExamAttempts(rows: any[]) {
       id: row.id,
       examName: row.exams?.title || 'امتحان',
       totalQuestions: row.total_questions || 0,
-      score: Math.round(Number(row.score) || 0),
+      totalPoints: row.total_points != null ? Number(row.total_points) : undefined,
+      score: Number(Number(row.score || 0).toFixed(2)),
       percentage: Math.round(Number(row.score_percentage) || 0),
       solvedCount: row.solved_questions || 0,
       correctCount: row.correct_answers_count || 0,
@@ -172,11 +174,10 @@ export function summarizeExamAttempts(rows: any[]) {
   }
 
   let hasUnrevealedQuizMistakes = false;
-  let hasUnrevealedHomeworkMistakes = false;
+  const hasUnrevealedHomeworkMistakes = false;
   failedWithMistakesByExam.forEach((type, id) => {
-    if (!passedExamIds.has(id)) {
-      if (type === 'homework') hasUnrevealedHomeworkMistakes = true;
-      else hasUnrevealedQuizMistakes = true;
+    if (!passedExamIds.has(id) && type === 'quiz') {
+      hasUnrevealedQuizMistakes = true;
     }
   });
 

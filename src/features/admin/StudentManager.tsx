@@ -8,6 +8,7 @@ import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supaba
 import { PaginationControls } from '@/components/ui/PaginationControls';
 import { formatEducationType, formatGradeShort } from '@/lib/utils/grades';
 import { normalizeDigits } from '@/lib/utils/input-normalizer';
+import { formatCairoDate } from '@/lib/utils/date-format';
 import { StudentDetailModal } from './StudentDetailModal';
 import { StudentMobileCards } from './StudentMobileCards';
 
@@ -21,6 +22,7 @@ export interface AdminStudentProfile {
   grade_level: string;
   education_type: string;
   governorate: string;
+  gender?: string | null;
   review_status: string;
   is_verified_by_admin: boolean;
   instant_activation_banned: boolean;
@@ -38,6 +40,7 @@ export function StudentManager() {
   const [students, setStudents] = useState<AdminStudentProfile[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalStudents, setTotalStudents] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
@@ -65,11 +68,12 @@ export function StudentManager() {
       const to = from + PAGE_SIZE - 1;
       let query = supabase
         .from('profiles')
-        .select('*', { count: 'exact' })
+        .select('id, full_name, phone, parent_phone, grade_level, education_type, governorate, gender, review_status, is_verified_by_admin, instant_activation_banned, created_at', { count: 'exact' })
         .eq('role', 'student')
         .is('deleted_at', null)
         .order('created_at', { ascending: false });
 
+      if (genderFilter !== 'all') query = query.eq('gender', genderFilter);
       const safeSearch = normalizeDigits(debouncedQuery).replace(/[,().%*\\'"`;:_]/g, '').trim();
       if (safeSearch) {
         query = query.or(`full_name.ilike.%${safeSearch}%,phone.ilike.%${safeSearch}%,parent_phone.ilike.%${safeSearch}%`);
@@ -77,17 +81,12 @@ export function StudentManager() {
 
       const { data, count, error } = await query.range(from, to);
       if (error && (await handleProtectedRpcAuthFailure(error, supabase))) { router.replace('/admin/login'); return; }
-      if (data) {
-        setStudents(data);
-        setTotalStudents(count ?? data.length);
-      }
+      if (data) { setStudents(data); setTotalStudents(count ?? data.length); }
     } catch {}
     setIsLoading(false);
   };
 
-  useEffect(() => {
-    fetchStudents(currentPage);
-  }, [debouncedQuery, currentPage]);
+  useEffect(() => { fetchStudents(currentPage); }, [debouncedQuery, genderFilter, currentPage]);
 
   const toggleVerification = async (studentId: string, currentStatus: boolean) => {
     try {
@@ -112,14 +111,14 @@ export function StudentManager() {
   const exportStudentsToExcel = () => {
     if (students.length === 0) return;
     const bom = '\uFEFF';
-    let csv = `${bom}اسم الطالب,رقم هاتف الطالب,رقم ولي الأمر,الصف,نوع التعليم,المحافظة,حالة الحساب,تاريخ التسجيل\n`;
+    let csv = `${bom}اسم الطالب,النوع,رقم هاتف الطالب,رقم ولي الأمر,الصف,نوع التعليم,المحافظة,حالة الحساب,تاريخ التسجيل\n`;
 
     students.forEach((s) => {
       const statusLabel = s.review_status === 'suspended' ? 'موقوف' : s.is_verified_by_admin ? 'موثق ومعتمد' : 'بانتظار المراجعة';
       csv += [
-        sanitizeCsvCell(s.full_name), sanitizeCsvCell(s.phone), sanitizeCsvCell(s.parent_phone),
+        sanitizeCsvCell(s.full_name), sanitizeCsvCell(s.gender === 'female' ? 'طالبة' : 'طالب'), sanitizeCsvCell(s.phone), sanitizeCsvCell(s.parent_phone),
         sanitizeCsvCell(formatGradeShort(s.grade_level)), sanitizeCsvCell(formatEducationType(s.education_type)),
-        sanitizeCsvCell(s.governorate), sanitizeCsvCell(statusLabel), sanitizeCsvCell(s.created_at.split('T')[0] || ''),
+        sanitizeCsvCell(s.governorate), sanitizeCsvCell(statusLabel), sanitizeCsvCell(formatCairoDate(s.created_at)),
       ].join(',') + '\n';
     });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -154,15 +153,16 @@ export function StudentManager() {
         </button>
       </div>
 
-      <div className="relative">
-        <input
-          type="text"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="ابحث بالاسم أو هاتف الطالب/ولي الأمر..."
-          className="w-full rounded-xl border border-slate-300 bg-slate-50 dark:bg-[#071719] dark:border-teal-500/30 pl-3.5 pr-10 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-bio-teal"
-        />
-        <Search className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+      <div className="flex flex-col sm:flex-row gap-2">
+        <div className="relative flex-1">
+          <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="ابحث بالاسم أو هاتف الطالب/ولي الأمر..." className="w-full rounded-xl border border-slate-300 bg-slate-50 dark:bg-[#071719] dark:border-teal-500/30 pl-3.5 pr-10 py-2.5 text-base sm:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-bio-teal" />
+          <Search className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+        </div>
+        <select value={genderFilter} onChange={(e) => { setGenderFilter(e.target.value as 'all' | 'male' | 'female'); setCurrentPage(1); }} aria-label="تصفية حسب النوع" className="rounded-xl border border-slate-300 bg-slate-50 dark:bg-[#071719] dark:border-teal-500/30 px-3 py-2.5 text-base sm:text-xs font-bold text-slate-800 dark:text-white">
+          <option value="all">الكل (طلاب وطالبات)</option>
+          <option value="male">طلاب (ذكر)</option>
+          <option value="female">طالبات (أنثى)</option>
+        </select>
       </div>
 
       {isLoading ? (
@@ -191,7 +191,9 @@ export function StudentManager() {
             <tbody className="divide-y divide-slate-100 dark:divide-teal-500/10">
               {students.map((s) => (
                 <tr key={s.id} className="hover:bg-slate-50/50 dark:hover:bg-[#071719]/40">
-                  <td className="p-2.5 font-bold text-slate-900 dark:text-white">{s.full_name}</td>
+                  <td className="p-2.5 font-bold text-slate-900 dark:text-white">
+                    {s.full_name} <span className="text-[10px] font-normal text-slate-400">({s.gender === 'female' ? 'طالبة' : 'طالب'})</span>
+                  </td>
                   <td className="p-2.5 font-mono text-right" dir="ltr">{s.phone}</td>
                   <td className="p-2.5 font-mono text-right" dir="ltr">{s.parent_phone}</td>
                   <td className="p-2.5 text-slate-500">

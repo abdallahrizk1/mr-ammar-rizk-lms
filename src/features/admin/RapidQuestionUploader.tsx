@@ -5,10 +5,11 @@ import { AlertCircle } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { compressImageToWebp } from '@/lib/utils/image-compression';
-import { uploadValidatedWebpAction } from '@/app/actions/upload-actions';
+import { uploadValidatedWebpAction, cleanupOrphanAdminUploadAction } from '@/app/actions/upload-actions';
 import type { AdminExam, AdminQuestion } from './admin-types';
 import { QuestionUploadBox } from './QuestionUploadBox';
 import { AdminQuestionCardItem } from './AdminQuestionCardItem';
+import { AdminConfirmDeleteModal } from './AdminConfirmDeleteModal';
 
 interface RapidQuestionUploaderProps {
   exam: AdminExam;
@@ -30,6 +31,7 @@ export function RapidQuestionUploader({ exam }: RapidQuestionUploaderProps) {
   const [points, setPoints] = useState('1');
   const [isUploading, setIsUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [pendingDeleteQId, setPendingDeleteQId] = useState<string | null>(null);
   const previewUrlRef = useRef<string | null>(null);
 
   const setSafePreviewUrl = (nextUrl: string | null) => {
@@ -49,7 +51,7 @@ export function RapidQuestionUploader({ exam }: RapidQuestionUploaderProps) {
       if (!session?.user) { setIsLoading(false); return; }
       const { data, error } = await supabase
         .from('exam_questions')
-        .select('*')
+        .select('id, exam_id, image_url, correct_option, points, sort_order')
         .eq('exam_id', exam.id)
         .is('deleted_at', null)
         .order('sort_order', { ascending: true });
@@ -109,43 +111,38 @@ export function RapidQuestionUploader({ exam }: RapidQuestionUploaderProps) {
       formData.append('folder', 'questions');
       formData.append('file', imageFile);
 
-      const uploadRes = await uploadValidatedWebpAction(formData);
-      if (!uploadRes.success || !uploadRes.publicUrl) {
-        setErrorMsg(uploadRes.error || 'تعذر رفع صورة السؤال إلى خادم التخزين السحابي');
-        setIsUploading(false);
-        return;
-      }
+      let uploadedKey: string | undefined;
+      try {
+        const uploadRes = await uploadValidatedWebpAction(formData);
+        if (!uploadRes.success || !uploadRes.publicUrl) {
+          setErrorMsg(uploadRes.error || 'تعذر رفع صورة السؤال إلى خادم التخزين السحابي');
+          setIsUploading(false); return;
+        }
+        uploadedKey = uploadRes.fileKey;
+        const { data, error } = await supabase
+          .from('exam_questions')
+          .insert({
+            exam_id: exam.id, image_url: uploadRes.publicUrl, correct_option: correctOption.toLowerCase(),
+            points: Math.max(0.5, Number(points) || 1), sort_order: questions.length + 1,
+          })
+          .select('id, exam_id, image_url, correct_option, points, sort_order')
+          .single();
 
-      const { data, error } = await supabase
-        .from('exam_questions')
-        .insert({
-          exam_id: exam.id,
-          image_url: uploadRes.publicUrl,
-          correct_option: correctOption.toLowerCase(),
-          points: Math.max(0.5, Number(points) || 1),
-          sort_order: questions.length + 1,
-        })
-        .select()
-        .single();
-
-      if (error) {
-        await handleProtectedRpcAuthFailure(error, supabase);
-        setErrorMsg(error.message || 'تعذر حفظ السؤال في قاعدة البيانات');
-      } else if (data) {
-        setQuestions((prev) => [
-          ...prev,
-          {
-            id: data.id,
-            exam_id: data.exam_id,
-            image_url: data.image_url,
+        if (error) {
+          if (uploadedKey) void cleanupOrphanAdminUploadAction(uploadedKey);
+          await handleProtectedRpcAuthFailure(error, supabase);
+          setErrorMsg(error.message || 'تعذر حفظ السؤال في قاعدة البيانات');
+        } else if (data) {
+          setQuestions((prev) => [...prev, {
+            id: data.id, exam_id: data.exam_id, image_url: data.image_url,
             correct_option: (data.correct_option?.toUpperCase() || 'A') as 'A' | 'B' | 'C' | 'D',
-            points: data.points,
-            sort_order: data.sort_order,
-          },
-        ]);
-        setImageFile(null);
-        setSafePreviewUrl(null);
-        setCorrectOption('A');
+            points: data.points, sort_order: data.sort_order,
+          }]);
+          setImageFile(null); setSafePreviewUrl(null); setCorrectOption('A');
+        }
+      } catch {
+        if (uploadedKey) void cleanupOrphanAdminUploadAction(uploadedKey);
+        setErrorMsg('حدث خطأ أثناء رفع وحفظ السؤال');
       }
     } catch {
       setErrorMsg('حدث خطأ أثناء رفع وحفظ السؤال');
@@ -233,12 +230,20 @@ export function RapidQuestionUploader({ exam }: RapidQuestionUploaderProps) {
                 index={idx}
                 optionLabels={OPTION_LABELS}
                 onUpdateCorrectOption={handleUpdateCorrectOption}
-                onDeleteQuestion={handleDeleteQuestion}
+                onDeleteQuestion={(qId) => setPendingDeleteQId(qId)}
               />
             ))}
           </div>
         )}
       </div>
+      {pendingDeleteQId && (
+        <AdminConfirmDeleteModal
+          title="تأكيد حذف السؤال"
+          itemName="هذا السؤال من الامتحان"
+          onCancel={() => setPendingDeleteQId(null)}
+          onConfirm={() => { const id = pendingDeleteQId; setPendingDeleteQId(null); handleDeleteQuestion(id); }}
+        />
+      )}
     </div>
   );
 }

@@ -19,6 +19,9 @@ export function CourseHeader({ course, isAuthenticated }: CourseHeaderProps) {
           <img
             src={course.bannerImage || '/images/teacher-circle.png'}
             alt={course.title}
+            loading="lazy"
+            decoding="async"
+            onError={(e) => { e.currentTarget.src = '/images/teacher-circle.png'; }}
             className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl object-cover bg-slate-100 dark:bg-[#071719] shrink-0 border border-slate-200/80 dark:border-teal-500/20 shadow-sm"
           />
           <div>
@@ -82,7 +85,7 @@ export function CourseHeader({ course, isAuthenticated }: CourseHeaderProps) {
           )}
           {!course.isEnrolled && course.isFree && isAuthenticated === false && (
             <Link
-              href="/login"
+              href={`/login?redirect=${encodeURIComponent(`/courses/${course.id}`)}`}
               prefetch={false}
               onClick={() => setIsNavigating(true)}
               className="inline-flex items-center gap-1.5 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-4 py-2 text-xs font-bold shadow-sm transition active:scale-95"

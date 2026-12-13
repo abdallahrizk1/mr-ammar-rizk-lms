@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, ArrowRight, ShieldCheck, AlertCircle } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ShieldCheck, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { normalizeDigits, normalizePhoneNumber, sanitizePhoneInput } from '@/lib/utils/input-normalizer';
 import { createClient } from '@/lib/supabase/client';
@@ -26,46 +26,41 @@ export function MultiStepRegisterForm() {
     educationType: 'general', governorate: 'القاهرة', gender: 'male',
     parentPhone: '', password: '', confirmPassword: '',
   });
+  const [showPass, setShowPass] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSuccess, setIsSuccess] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const turnstileRef = useRef<HTMLDivElement | null>(null);
+  const widgetIdRef = useRef<string | null>(null);
+
+  const resetTurnstile = () => {
+    setTurnstileToken('');
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const ts = typeof window !== 'undefined' ? (window as any).turnstile : null;
+    if (ts && widgetIdRef.current) { try { ts.reset(widgetIdRef.current); } catch {} }
+  };
 
   useEffect(() => {
     if (step !== 3 || !TURNSTILE_SITE_KEY || typeof window === 'undefined') return;
-    let widgetId: string | null = null;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const getTs = () => (window as any).turnstile;
     const renderWidget = () => {
       const ts = getTs();
-      if (ts && turnstileRef.current && !widgetId) {
-        widgetId = ts.render(turnstileRef.current, {
-          sitekey: TURNSTILE_SITE_KEY,
-          callback: (tok: string) => setTurnstileToken(tok),
-          'expired-callback': () => setTurnstileToken(''),
-        });
+      if (ts && turnstileRef.current && !widgetIdRef.current) {
+        widgetIdRef.current = ts.render(turnstileRef.current, { sitekey: TURNSTILE_SITE_KEY, callback: (tok: string) => setTurnstileToken(tok), 'expired-callback': () => setTurnstileToken('') });
       }
     };
-    if (getTs()) {
-      renderWidget();
-    } else {
+    if (getTs()) renderWidget();
+    else {
       const existing = document.querySelector('script[data-turnstile="1"]');
       if (!existing) {
         const s = document.createElement('script');
-        s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-        s.async = true;
-        s.dataset.turnstile = '1';
-        s.onload = renderWidget;
+        s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true; s.dataset.turnstile = '1'; s.onload = renderWidget;
         document.head.appendChild(s);
-      } else {
-        existing.addEventListener('load', renderWidget, { once: true });
-      }
+      } else existing.addEventListener('load', renderWidget, { once: true });
     }
-    return () => {
-      const ts = getTs();
-      if (ts && widgetId) { try { ts.remove(widgetId); } catch {} }
-    };
+    return () => { const ts = getTs(); if (ts && widgetIdRef.current) { try { ts.remove(widgetIdRef.current); } catch {} widgetIdRef.current = null; } };
   }, [step]);
 
   const updateField = (field: keyof FullRegisterInput, value: string) => {
@@ -98,9 +93,19 @@ export function MultiStepRegisterForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (formData.password.length < 6) { setErrors({ password: 'كلمة السر يجب ألا تقل عن 6 خانات' }); return; }
-    if (formData.password !== formData.confirmPassword) { setErrors({ confirmPassword: 'كلمتا السر غير متطابقتين' }); return; }
-    if (TURNSTILE_SITE_KEY && !turnstileToken) { setErrors({ submit: 'يرجى إتمام التحقق الأمني أولاً' }); return; }
+    if (step < 3) { handleNext(); return; }
+    if (formData.password.length < 6 || formData.password.length > 128) {
+      setErrors({ password: 'كلمة السر يجب أن تتراوح بين 6 و 128 خانة' });
+      return;
+    }
+    if (formData.password !== formData.confirmPassword) {
+      setErrors({ confirmPassword: 'كلمتا السر غير متطابقتين' });
+      return;
+    }
+    if (TURNSTILE_SITE_KEY && !turnstileToken) {
+      setErrors({ submit: 'يرجى إتمام التحقق الأمني أولاً' });
+      return;
+    }
 
     setIsSubmitting(true);
     setErrors({});
@@ -111,6 +116,7 @@ export function MultiStepRegisterForm() {
     });
 
     if (!res.success) {
+      resetTurnstile();
       setErrors({ submit: res.error || 'حدث خطأ أثناء إنشاء الحساب' });
       setIsSubmitting(false);
       return;
@@ -119,16 +125,23 @@ export function MultiStepRegisterForm() {
     clearStudentClientCaches();
     try {
       const supabase = createClient();
-      const { data: signData } = await supabase.auth.signInWithPassword({ email: res.virtualEmail!, password: formData.password });
+      const { data: signData, error: signErr } = await supabase.auth.signInWithPassword({ email: res.virtualEmail!, password: formData.password });
+      if (signErr || !signData?.user?.id) {
+        setErrors({ submit: 'تم إنشاء الحساب بنجاح، لكن تعذر تسجيل الدخول تلقائياً. يرجى تسجيل الدخول الآن من صفحة الدخول.' });
+        setIsSubmitting(false);
+        return;
+      }
       resetClientSessionCache();
       await queryClient.cancelQueries({ queryKey: ['navbar-auth-session'] });
       queryClient.clear();
-      if (signData?.user?.id) {
-        syncStudentStorageOwner(signData.user.id);
-        await recordClientLoginSession(supabase);
-        await queryClient.invalidateQueries({ queryKey: ['navbar-auth-session'] });
-      }
-    } catch {}
+      syncStudentStorageOwner(signData.user.id);
+      await recordClientLoginSession(supabase);
+      await queryClient.invalidateQueries({ queryKey: ['navbar-auth-session'] });
+    } catch {
+      setErrors({ submit: 'تم إنشاء الحساب بنجاح، يرجى تسجيل الدخول يدوياً من صفحة تسجيل الدخول.' });
+      setIsSubmitting(false);
+      return;
+    }
 
     setIsSubmitting(false);
     setIsSuccess(true);
@@ -158,7 +171,7 @@ export function MultiStepRegisterForm() {
           <div className="space-y-3">
             <div>
               <label htmlFor="reg-full-name" className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">الاسم الثلاثي أو الرباعي للطالب *</label>
-              <input id="reg-full-name" name="fullName" type="text" autoComplete="name" value={formData.fullName} onChange={(e) => updateField('fullName', e.target.value)} placeholder="مثال: أحمد محمد علي" className={inputClass} />
+              <input id="reg-full-name" name="fullName" type="text" autoComplete="name" maxLength={80} value={formData.fullName} onChange={(e) => updateField('fullName', e.target.value)} placeholder="مثال: أحمد محمد علي" className={inputClass} />
               {errors.fullName && <p className="mt-1 text-xs text-rose-500">{errors.fullName}</p>}
             </div>
             <div>
@@ -166,7 +179,7 @@ export function MultiStepRegisterForm() {
               <input id="reg-phone" name="phone" type="tel" inputMode="numeric" autoComplete="tel" dir="ltr" value={formData.phone} onChange={(e) => updateField('phone', sanitizePhoneInput(e.target.value))} placeholder="010XXXXXXXX" className={`${inputClass} text-left`} />
               {errors.phone && <p className="mt-1 text-xs text-rose-500">{errors.phone}</p>}
             </div>
-            <button type="button" onClick={handleNext} className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl bg-bio-teal dark:bg-emerald-600 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition hover:bg-bio-deep dark:hover:bg-emerald-500 active:scale-95">
+            <button type="submit" className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl bg-bio-teal dark:bg-emerald-600 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition hover:bg-bio-deep dark:hover:bg-emerald-500 active:scale-95">
               <span>المتابعة للبيانات الدراسية</span><ArrowLeft className="h-4 w-4" />
             </button>
           </div>
@@ -175,36 +188,10 @@ export function MultiStepRegisterForm() {
         {step === 2 && (
           <div className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <AuthSelectField
-                id="reg-grade"
-                label="الصف الدراسي *"
-                value={formData.gradeId}
-                options={PLATFORM_GRADES}
-                onChange={(val) => updateField('gradeId', val)}
-                className="sm:col-span-2"
-              />
-              <AuthSelectField
-                id="reg-education-type"
-                label="نوع التعليم *"
-                value={formData.educationType}
-                options={EDUCATION_TYPES}
-                onChange={(val) => updateField('educationType', val)}
-              />
-              <AuthSelectField
-                id="reg-gender"
-                label="النوع *"
-                value={formData.gender}
-                options={[{ value: 'male', label: 'ذكر' }, { value: 'female', label: 'أنثى' }]}
-                onChange={(val) => updateField('gender', val)}
-              />
-              <AuthSelectField
-                id="reg-governorate"
-                label="المحافظة *"
-                value={formData.governorate}
-                options={EGYPTIAN_GOVERNORATES.map((gov) => ({ value: gov, label: gov }))}
-                onChange={(val) => updateField('governorate', val)}
-                className="sm:col-span-2"
-              />
+              <AuthSelectField id="reg-grade" label="الصف الدراسي *" value={formData.gradeId} options={PLATFORM_GRADES} onChange={(val) => updateField('gradeId', val)} className="sm:col-span-2" />
+              <AuthSelectField id="reg-education-type" label="نوع التعليم *" value={formData.educationType} options={EDUCATION_TYPES} onChange={(val) => updateField('educationType', val)} />
+              <AuthSelectField id="reg-gender" label="النوع *" value={formData.gender} options={[{ value: 'male', label: 'ذكر' }, { value: 'female', label: 'أنثى' }]} onChange={(val) => updateField('gender', val)} />
+              <AuthSelectField id="reg-governorate" label="المحافظة *" value={formData.governorate} options={EGYPTIAN_GOVERNORATES.map((gov) => ({ value: gov, label: gov }))} onChange={(val) => updateField('governorate', val)} className="sm:col-span-2" />
             </div>
             <div>
               <label htmlFor="reg-parent-phone" className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">رقم هاتف ولي الأمر (ممنوع تطابقه مع الطالب) *</label>
@@ -213,7 +200,7 @@ export function MultiStepRegisterForm() {
             </div>
             <div className="flex gap-2.5 pt-1">
               <button type="button" onClick={() => setStep(1)} className="flex items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-100 px-3 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-slate-700 transition hover:bg-slate-200 dark:border-teal-500/30 dark:bg-[#071719] dark:text-slate-300 dark:hover:bg-teal-950/40"><ArrowRight className="h-4 w-4" /><span>رجوع</span></button>
-              <button type="button" onClick={handleNext} className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-bio-teal dark:bg-emerald-600 py-2 sm:py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition hover:bg-bio-deep dark:hover:bg-emerald-500 active:scale-95"><span>المتابعة لكلمة السر</span><ArrowLeft className="h-4 w-4" /></button>
+              <button type="submit" className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-bio-teal dark:bg-emerald-600 py-2 sm:py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm transition hover:bg-bio-deep dark:hover:bg-emerald-500 active:scale-95"><span>المتابعة لكلمة السر</span><ArrowLeft className="h-4 w-4" /></button>
             </div>
           </div>
         )}
@@ -222,12 +209,17 @@ export function MultiStepRegisterForm() {
           <div className="space-y-2.5">
             <div>
               <label htmlFor="reg-password" className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">كلمة السر (6 خانات على الأقل) *</label>
-              <input id="reg-password" name="password" type="password" dir="ltr" autoComplete="new-password" value={formData.password} onChange={(e) => updateField('password', normalizeDigits(e.target.value))} placeholder="••••••••" className={`${inputClass} text-left`} />
+              <div className="relative">
+                <input id="reg-password" name="password" type={showPass ? 'text' : 'password'} maxLength={128} dir="ltr" autoComplete="new-password" value={formData.password} onChange={(e) => updateField('password', normalizeDigits(e.target.value))} placeholder="••••••••" className={`${inputClass} pl-10 text-left`} />
+                <button type="button" onClick={() => setShowPass((p) => !p)} aria-label={showPass ? 'إخفاء كلمة السر' : 'إظهار كلمة السر'} className="absolute left-3 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
+                  {showPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
               {errors.password && <p className="mt-1 text-xs text-rose-500">{errors.password}</p>}
             </div>
             <div>
               <label htmlFor="reg-confirm-password" className="mb-1 block text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-200">تأكيد كلمة السر *</label>
-              <input id="reg-confirm-password" name="confirmPassword" type="password" dir="ltr" autoComplete="new-password" value={formData.confirmPassword} onChange={(e) => updateField('confirmPassword', normalizeDigits(e.target.value))} placeholder="••••••••" className={`${inputClass} text-left`} />
+              <input id="reg-confirm-password" name="confirmPassword" type={showPass ? 'text' : 'password'} maxLength={128} dir="ltr" autoComplete="new-password" value={formData.confirmPassword} onChange={(e) => updateField('confirmPassword', normalizeDigits(e.target.value))} placeholder="••••••••" className={`${inputClass} text-left`} />
               {errors.confirmPassword && <p className="mt-1 text-xs text-rose-500">{errors.confirmPassword}</p>}
             </div>
             {TURNSTILE_SITE_KEY && <div ref={turnstileRef} className="flex justify-center py-1" />}

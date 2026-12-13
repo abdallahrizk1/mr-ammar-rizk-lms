@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { HelpCircle, X, MessageSquare } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
+import { useQuery } from '@tanstack/react-query';
+import { PLATFORM_SETTINGS_QUERY_KEY, fetchPlatformSettings } from '@/lib/utils/platform-settings';
 
 function formatSupportWhatsapp(raw?: string | null): string | null {
   const digits = String(raw || '').replace(/\D/g, '');
@@ -19,27 +20,13 @@ export function ForgotPasswordModal({
   isOpen: boolean;
   onClose: () => void;
 }) {
-  const [whatsappNumber, setWhatsappNumber] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    if (!isOpen || loaded) return;
-    let active = true;
-    const supabase = createClient();
-    supabase
-      .from('platform_settings')
-      .select('support_whatsapp')
-      .limit(1)
-      .maybeSingle()
-      .then(({ data }: { data: { support_whatsapp?: string | null } | null }) => {
-        if (!active) return;
-        setWhatsappNumber(formatSupportWhatsapp(data?.support_whatsapp));
-        setLoaded(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isOpen, loaded]);
+  const { data: settings, isFetched: loaded } = useQuery({
+    queryKey: PLATFORM_SETTINGS_QUERY_KEY,
+    queryFn: fetchPlatformSettings,
+    enabled: isOpen,
+    staleTime: 60 * 60 * 1000,
+  });
+  const whatsappNumber = formatSupportWhatsapp(settings?.support_whatsapp);
 
   if (!isOpen) return null;
 

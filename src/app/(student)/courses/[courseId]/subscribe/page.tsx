@@ -10,7 +10,7 @@ import { InvoiceSummaryStep } from '@/features/payments/InvoiceSummaryStep';
 import { CenterCodeMethod } from '@/features/payments/CenterCodeMethod';
 import { VodafoneInstapayMethod } from '@/features/payments/VodafoneInstapayMethod';
 import { InstantActivationCelebration } from '@/features/payments/InstantActivationCelebration';
-import { loadCourseDetailTree } from '@/features/courses/course-detail-loader';
+import { loadCourseSubscribeSummary } from '@/features/courses/course-detail-loader';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 
@@ -47,7 +47,7 @@ export default function CourseSubscribePage({ params }: PageProps) {
       return cached?.find((c) => c.id === courseId) ?? null;
     },
     queryFn: async () => {
-      const payload = await loadCourseDetailTree(courseId || '');
+      const payload = await loadCourseSubscribeSummary(courseId || '');
       if (!payload.isAuthenticated) {
         queryClient.invalidateQueries({ queryKey: ['subscribe-auth-session'] });
         return null;
@@ -65,7 +65,7 @@ export default function CourseSubscribePage({ params }: PageProps) {
   const [isCenterCodeActivation, setIsCenterCodeActivation] = useState(false);
   const [isPendingReviewOnly, setIsPendingReviewOnly] = useState(false);
 
-  const isFree = !!course?.isFree;
+  const isFree = !!course?.isFree || (course?.price ?? 0) <= 0;
   const isAlreadyEnrolled = !!course?.isEnrolled;
 
   const [isEnrollingFree, setIsEnrollingFree] = useState(false);
@@ -192,7 +192,7 @@ export default function CourseSubscribePage({ params }: PageProps) {
                   {freeError}
                 </div>
               )}
-              <InvoiceSummaryStep course={course} onProceed={isFree ? handleFreeActivation : () => setCurrentStep(2)} />
+              <InvoiceSummaryStep course={course} isSubmitting={isEnrollingFree} onProceed={isFree ? handleFreeActivation : () => setCurrentStep(2)} />
             </>
           )}
 

@@ -44,7 +44,7 @@ export function CourseBuilder({ onSelectCourse, onCourseDeleted, selectedCourseI
         if (!session?.user) return { courses: [], error: 'انتهت الجلسة، يرجى إعادة تسجيل الدخول' };
         const { data, error } = await supabase
           .from('courses')
-          .select('*')
+          .select('id, title, description, price, is_free, grade_level, education_type, validity_days, is_bundle, is_suggested, thumbnail_url, is_published, created_at')
           .is('deleted_at', null)
           .order('created_at', { ascending: false });
         if (error) {
@@ -136,6 +136,8 @@ export function CourseBuilder({ onSelectCourse, onCourseDeleted, selectedCourseI
           queryClient.invalidateQueries({ queryKey: ['admin-courses-list'] }),
           queryClient.invalidateQueries({ queryKey: ['admin-dashboard-stats'] }),
           queryClient.invalidateQueries({ queryKey: ['admin-audit-logs-trash'] }),
+          queryClient.invalidateQueries({ queryKey: ['available-courses-landing'] }),
+          queryClient.invalidateQueries({ queryKey: ['student-courses-list'] }),
         ]);
         onSelectCourse(data);
         setIsModalOpen(false);
@@ -158,6 +160,8 @@ export function CourseBuilder({ onSelectCourse, onCourseDeleted, selectedCourseI
         queryClient.invalidateQueries({ queryKey: ['admin-courses-list'] }),
         queryClient.invalidateQueries({ queryKey: ['admin-audit-logs-trash'] }),
         queryClient.invalidateQueries({ queryKey: ['admin-dashboard-stats'] }),
+        queryClient.invalidateQueries({ queryKey: ['available-courses-landing'] }),
+        queryClient.invalidateQueries({ queryKey: ['student-courses-list'] }),
       ]);
     } catch { setActionError('حدث خطأ أثناء حذف الكورس'); }
   };

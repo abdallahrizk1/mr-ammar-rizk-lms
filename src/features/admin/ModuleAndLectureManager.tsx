@@ -8,32 +8,24 @@ import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supaba
 import type { AdminCourse, AdminModule, AdminLesson } from './admin-types';
 import { ModuleModals } from './ModuleModals';
 import { ModuleAccordionItem } from './ModuleAccordionItem';
+import { AdminConfirmDeleteModal } from './AdminConfirmDeleteModal';
 
-interface ModuleAndLectureManagerProps {
-  course: AdminCourse;
-  onSelectLesson: (lesson: AdminLesson) => void;
-  selectedLessonId?: string;
-}
+interface ModuleAndLectureManagerProps { course: AdminCourse; onSelectLesson: (lesson: AdminLesson) => void; selectedLessonId?: string; }
 
-export function ModuleAndLectureManager({
-  course,
-  onSelectLesson,
-  selectedLessonId,
-}: ModuleAndLectureManagerProps) {
+export function ModuleAndLectureManager({ course, onSelectLesson, selectedLessonId }: ModuleAndLectureManagerProps) {
   const queryClient = useQueryClient();
   const [availableModules, setAvailableModules] = useState<AdminModule[]>([]);
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({});
   const [actionError, setActionError] = useState<string | null>(null);
-
   const [isNewModuleModalOpen, setIsNewModuleModalOpen] = useState(false);
   const [newModuleTitle, setNewModuleTitle] = useState('');
   const [isLinkModuleModalOpen, setIsLinkModuleModalOpen] = useState(false);
   const [selectedModuleToLink, setSelectedModuleToLink] = useState('');
-
   const [isNewLessonModalOpen, setIsNewLessonModalOpen] = useState(false);
   const [activeModuleIdForLesson, setActiveModuleIdForLesson] = useState<string>('');
   const [newLessonTitle, setNewLessonTitle] = useState('');
   const [passPercent, setPassPercent] = useState('50');
+  const [pendingDelete, setPendingDelete] = useState<{ kind: 'module' | 'lesson'; id: string; title: string } | null>(null);
 
   const getAuthedClient = async () => {
     const supabase = createClient();
@@ -53,7 +45,7 @@ export function ModuleAndLectureManager({
         if (!supabase) return { modules: [], lessonsMap: {}, error: null };
         const { data: mapData, error: mapErr } = await supabase
           .from('course_modules_map')
-          .select('sort_order, modules(id, title, created_at, deleted_at, lessons(*))')
+          .select('sort_order, modules(id, title, created_at, deleted_at, lessons(id, module_id, title, sort_order, required_pass_percentage, publish_at, deleted_at))')
           .eq('course_id', course.id)
           .order('sort_order', { ascending: true });
 
@@ -115,10 +107,12 @@ export function ModuleAndLectureManager({
       const supabase = await getAuthedClient();
       if (!supabase) return;
       const currentLessons = lessonsMap[activeModuleIdForLesson] || [];
+      const parsedPass = passPercent.trim() === '' ? 50 : Math.min(100, Math.max(0, Number(passPercent)));
+      const safePass = Number.isFinite(parsedPass) ? parsedPass : 50;
       const { data: lesson, error } = await supabase
         .from('lessons')
-        .insert({ module_id: activeModuleIdForLesson, title: newLessonTitle.trim(), required_pass_percentage: Number(passPercent) || 50, sort_order: currentLessons.length + 1 })
-        .select()
+        .insert({ module_id: activeModuleIdForLesson, title: newLessonTitle.trim(), required_pass_percentage: safePass, sort_order: currentLessons.length + 1 })
+        .select('id, module_id, title, sort_order, required_pass_percentage, publish_at')
         .single();
       if (error) { await handleProtectedRpcAuthFailure(error, supabase); setActionError(error.message); return; }
       if (lesson) {
@@ -141,23 +135,34 @@ export function ModuleAndLectureManager({
     } catch {}
   };
 
-  const handleDeleteModule = async (moduleId: string) => {
+  const executeDeleteModule = async (moduleId: string) => {
     try {
       const supabase = await getAuthedClient();
       if (!supabase) return;
-      if (course.is_bundle) await supabase.from('course_modules_map').delete().eq('course_id', course.id).eq('module_id', moduleId);
-      else await supabase.from('modules').update({ deleted_at: new Date().toISOString() }).eq('id', moduleId);
+      const { count } = await supabase.from('course_modules_map').select('course_id', { count: 'exact', head: true }).eq('module_id', moduleId);
+      if (course.is_bundle || (count ?? 0) > 1) {
+        await supabase.from('course_modules_map').delete().eq('course_id', course.id).eq('module_id', moduleId);
+      } else {
+        await supabase.from('modules').update({ deleted_at: new Date().toISOString() }).eq('id', moduleId);
+      }
       await refreshTree();
     } catch {}
   };
 
-  const handleDeleteLesson = async (lessonId: string) => {
+  const executeDeleteLesson = async (lessonId: string) => {
     try {
       const supabase = await getAuthedClient();
       if (!supabase) return;
       await supabase.from('lessons').update({ deleted_at: new Date().toISOString() }).eq('id', lessonId);
       await refreshTree();
     } catch {}
+  };
+
+  const handleConfirmPendingDelete = async () => {
+    if (!pendingDelete) return;
+    const target = pendingDelete; setPendingDelete(null);
+    if (target.kind === 'module') await executeDeleteModule(target.id);
+    else await executeDeleteLesson(target.id);
   };
 
   return (
@@ -178,7 +183,7 @@ export function ModuleAndLectureManager({
               onClick={async () => {
                 const sb = await getAuthedClient();
                 if (!sb) return;
-                const { data } = await sb.from('modules').select('*').is('deleted_at', null);
+                const { data } = await sb.from('modules').select('id, title').is('deleted_at', null);
                 if (data) setAvailableModules(data);
                 setIsLinkModuleModalOpen(true);
               }}
@@ -203,42 +208,36 @@ export function ModuleAndLectureManager({
         <div className="space-y-3">
           {modules.map((m, idx) => (
             <ModuleAccordionItem
-              key={m.id}
-              module={m}
-              index={idx}
-              lessons={lessonsMap[m.id] || []}
-              isExpanded={expandedModules[m.id] !== false}
+              key={m.id} module={m} index={idx} lessons={lessonsMap[m.id] || []} isExpanded={expandedModules[m.id] !== false}
               selectedLessonId={selectedLessonId}
               onToggleExpand={() => setExpandedModules((prev) => ({ ...prev, [m.id]: !(prev[m.id] !== false) }))}
               onAddLesson={() => { setActiveModuleIdForLesson(m.id); setIsNewLessonModalOpen(true); }}
               onSelectLesson={onSelectLesson}
-              onDeleteModule={handleDeleteModule}
-              onDeleteLesson={handleDeleteLesson}
+              onDeleteModule={(modId) => setPendingDelete({ kind: 'module', id: modId, title: m.title })}
+              onDeleteLesson={(lId) => setPendingDelete({ kind: 'lesson', id: lId, title: (lessonsMap[m.id] || []).find((l) => l.id === lId)?.title || 'المحاضرة' })}
             />
           ))}
         </div>
       )}
 
       <ModuleModals
-        isNewModuleModalOpen={isNewModuleModalOpen}
-        setIsNewModuleModalOpen={setIsNewModuleModalOpen}
-        newModuleTitle={newModuleTitle}
-        setNewModuleTitle={setNewModuleTitle}
-        handleCreateModule={handleCreateModule}
-        isNewLessonModalOpen={isNewLessonModalOpen}
-        setIsNewLessonModalOpen={setIsNewLessonModalOpen}
-        newLessonTitle={newLessonTitle}
-        setNewLessonTitle={setNewLessonTitle}
-        passPercent={passPercent}
-        setPassPercent={setPassPercent}
-        handleCreateLesson={handleCreateLesson}
-        isLinkModuleModalOpen={isLinkModuleModalOpen}
-        setIsLinkModuleModalOpen={setIsLinkModuleModalOpen}
-        selectedModuleToLink={selectedModuleToLink}
-        setSelectedModuleToLink={setSelectedModuleToLink}
-        availableModules={availableModules}
-        handleLinkExistingModule={handleLinkExistingModule}
+        isNewModuleModalOpen={isNewModuleModalOpen} setIsNewModuleModalOpen={setIsNewModuleModalOpen}
+        newModuleTitle={newModuleTitle} setNewModuleTitle={setNewModuleTitle} handleCreateModule={handleCreateModule}
+        isNewLessonModalOpen={isNewLessonModalOpen} setIsNewLessonModalOpen={setIsNewLessonModalOpen}
+        newLessonTitle={newLessonTitle} setNewLessonTitle={setNewLessonTitle} passPercent={passPercent}
+        setPassPercent={setPassPercent} handleCreateLesson={handleCreateLesson}
+        isLinkModuleModalOpen={isLinkModuleModalOpen} setIsLinkModuleModalOpen={setIsLinkModuleModalOpen}
+        selectedModuleToLink={selectedModuleToLink} setSelectedModuleToLink={setSelectedModuleToLink}
+        availableModules={availableModules} handleLinkExistingModule={handleLinkExistingModule}
       />
+      {pendingDelete && (
+        <AdminConfirmDeleteModal
+          title={pendingDelete.kind === 'module' ? 'تأكيد حذف / فك ارتباط الباب' : 'تأكيد حذف المحاضرة'}
+          itemName={pendingDelete.title}
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={handleConfirmPendingDelete}
+        />
+      )}
     </div>
   );
 }

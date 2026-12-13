@@ -1,5 +1,13 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { verifyJwtOnEdge } from '@/lib/supabase/edge-jwt';
+import {
+  verifyJwtOnEdge,
+  b64UrlToBytes,
+  extractSupabaseSessions,
+  refreshSupabaseSessionOnEdge,
+  applyRefreshedAuthCookie,
+  encodeRefreshedAuthCookies,
+  type RefreshedEdgeSession,
+} from '@/lib/supabase/edge-jwt';
 
 const ADMIN_ROUTE_PERMISSIONS: Record<string, string> = {
   '/admin/payments': 'manage_payments',
@@ -13,80 +21,6 @@ const ADMIN_ROUTE_PERMISSIONS: Record<string, string> = {
 
 const SUPER_ADMIN_ONLY_PREFIXES = ['/admin/staff', '/admin/audit-logs'];
 const AUTH_REDIRECT_PATHS = new Set(['/', '/login', '/register']);
-
-function cleanRawString(input: string): string {
-  let str = input.trim();
-  let changed = true;
-  while (changed) {
-    changed = false;
-    if ((str.startsWith('"') && str.endsWith('"')) || (str.startsWith("'") && str.endsWith("'"))) {
-      str = str.slice(1, -1).trim();
-      changed = true;
-    }
-    try {
-      const decoded = decodeURIComponent(str);
-      if (decoded !== str) { str = decoded.trim(); changed = true; }
-    } catch {}
-  }
-  return str;
-}
-
-function b64UrlToBytes(b64Url: string): Uint8Array {
-  let cleaned = cleanRawString(b64Url);
-  if (cleaned.startsWith('base64-')) cleaned = cleanRawString(cleaned.slice(7));
-  const base64 = cleaned.replace(/-/g, '+').replace(/_/g, '/');
-  const raw = atob(base64 + '='.repeat((4 - (base64.length % 4)) % 4));
-  const bytes = new Uint8Array(raw.length);
-  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-  return bytes;
-}
-
-function parseTokenFromRaw(combined: string): string | null {
-  if (!combined) return null;
-  const str = cleanRawString(combined);
-  if (str.startsWith('base64-')) {
-    try {
-      const parsed = JSON.parse(new TextDecoder().decode(b64UrlToBytes(str)));
-      if (parsed.access_token) return String(parsed.access_token).trim();
-      if (parsed.session?.access_token) return String(parsed.session.access_token).trim();
-      if (Array.isArray(parsed) && typeof parsed[0] === 'string') return parsed[0].trim();
-    } catch {}
-  }
-  try {
-    const parsed = JSON.parse(str);
-    if (parsed.access_token) return String(parsed.access_token).trim();
-    if (parsed.session?.access_token) return String(parsed.session.access_token).trim();
-    if (Array.isArray(parsed) && typeof parsed[0] === 'string') return parsed[0].trim();
-  } catch {}
-  return str.split('.').length === 3 ? str : null;
-}
-
-function extractSupabaseTokens(request: NextRequest): string[] {
-  const tokens: string[] = [];
-  const addToken = (t: string | null) => { if (t && !tokens.includes(t)) tokens.push(t); };
-  const baseNames: string[] = [];
-  for (const cookie of request.cookies.getAll()) {
-    if (cookie.name.includes('-auth-token')) {
-      const dotIdx = cookie.name.lastIndexOf('.');
-      const base = dotIdx > 0 && /^\d+$/.test(cookie.name.slice(dotIdx + 1)) ? cookie.name.slice(0, dotIdx) : cookie.name;
-      if (!baseNames.includes(base)) baseNames.push(base);
-    }
-  }
-  for (const baseName of baseNames) {
-    const chunks: string[] = [];
-    for (let i = 0; ; i++) {
-      const chunk = request.cookies.get(`${baseName}.${i}`)?.value;
-      if (!chunk) break;
-      chunks.push(chunk);
-    }
-    if (chunks.length > 0) addToken(parseTokenFromRaw(chunks.join('')));
-    const single = request.cookies.get(baseName)?.value;
-    if (single && single.trim() !== '' && single !== '""') addToken(parseTokenFromRaw(single));
-  }
-  const directToken = request.cookies.get('sb-access-token')?.value;
-  if (directToken) addToken(parseTokenFromRaw(directToken));
-  return tokens;
-}
 
 function getSafeStudentRedirect(param: string | null, baseUrl: string): string {
   const cleaned = (param || '').replace(/[\u0000-\u001f\u007f]/g, '').trim();
@@ -118,18 +52,63 @@ function getSafeAdminRedirect(param: string | null, baseUrl: string): string {
   }
 }
 
-function withDynamicNoStore(res: NextResponse): NextResponse {
+function withDynamicNoStore(res: NextResponse, refreshed?: RefreshedEdgeSession | null, isHttps = false, existingCookieNames: string[] = []): NextResponse {
   res.headers.set('Cache-Control', 'private, no-store, max-age=0, must-revalidate');
   res.headers.set('Vary', 'Cookie');
+  if (refreshed) applyRefreshedAuthCookie(res, refreshed, isHttps, existingCookieNames);
   return res;
+}
+
+function nextWithRefreshedCookies(request: NextRequest, refreshed: RefreshedEdgeSession | null, isHttps: boolean, existingCookieNames: string[]): NextResponse {
+  if (!refreshed || !request.headers) return withDynamicNoStore(NextResponse.next(), refreshed, isHttps, existingCookieNames);
+  const nextCookies = encodeRefreshedAuthCookies(refreshed);
+  const prefix = `${refreshed.cookieName}.`;
+  const merged = request.cookies.getAll().filter((c) => c.name !== refreshed.cookieName && !c.name.startsWith(prefix));
+  for (const nc of nextCookies) merged.push(nc);
+  const headers = new Headers(request.headers);
+  headers.set('cookie', merged.map((c) => `${c.name}=${c.value}`).join('; '));
+  return withDynamicNoStore(NextResponse.next({ request: { headers } }), refreshed, isHttps, existingCookieNames);
+}
+
+function withPublicLandingCache(res: NextResponse): NextResponse {
+  res.headers.set('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+  res.headers.set('Vary', 'Cookie');
+  return res;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function resolveVerifiedPayloads(request: NextRequest, secret?: string): Promise<{ payloads: Record<string, any>[]; refreshed: RefreshedEdgeSession | null; hasAnyCookie: boolean; existingCookieNames: string[] }> {
+  const existingCookieNames = request.cookies.getAll().map((c) => c.name);
+  const { tokens, refreshCandidates } = extractSupabaseSessions(
+    request.cookies,
+    (raw) => new TextDecoder().decode(b64UrlToBytes(raw))
+  );
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const payloads: Record<string, any>[] = [];
+  for (const token of tokens) {
+    const payload = await verifyJwtOnEdge(token, b64UrlToBytes, secret);
+    if (payload) payloads.push(payload);
+  }
+  if (payloads.length > 0 || refreshCandidates.length === 0) {
+    return { payloads, refreshed: null, hasAnyCookie: tokens.length > 0 || refreshCandidates.length > 0, existingCookieNames };
+  }
+  for (const candidate of refreshCandidates) {
+    const refreshed = await refreshSupabaseSessionOnEdge(candidate, secret);
+    if (refreshed) {
+      return { payloads: [refreshed.payload], refreshed, hasAnyCookie: true, existingCookieNames };
+    }
+  }
+  return { payloads: [], refreshed: null, hasAnyCookie: true, existingCookieNames };
 }
 
 export async function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const cleanPath = pathname.replace(/\/+$/, '') || '/';
   const fullRedirectPath = `${pathname}${search || ''}`;
+  const isHttps = request.url.startsWith('https://');
   const secret = process.env.SUPABASE_JWT_SECRET;
-  const isStudentRoute = cleanPath === '/dashboard' || cleanPath.startsWith('/dashboard/') ||
+  const isStudentRoute =
+    cleanPath === '/dashboard' || cleanPath.startsWith('/dashboard/') ||
     cleanPath === '/account' || cleanPath.startsWith('/account/') ||
     cleanPath === '/forum' || cleanPath.startsWith('/forum/') ||
     /^\/courses\/[^/]+\/(?:subscribe|exam)(?:\/|$)/.test(cleanPath);
@@ -137,42 +116,40 @@ export async function middleware(request: NextRequest) {
 
   try {
     if (AUTH_REDIRECT_PATHS.has(cleanPath)) {
-      const tokens = extractSupabaseTokens(request);
-      if (tokens.length > 0) {
+      const { payloads, refreshed, hasAnyCookie, existingCookieNames } = await resolveVerifiedPayloads(request, secret);
+      if (payloads.length > 0) {
         let hasStaff = false;
         let hasStudent = false;
-        for (const token of tokens) {
-          const payload = await verifyJwtOnEdge(token, b64UrlToBytes, secret);
-          if (!payload) continue;
+        for (const payload of payloads) {
           const role = payload.app_metadata?.role;
           if (role === 'super_admin' || role === 'admin' || role === 'assistant') { hasStaff = true; break; }
           hasStudent = true;
         }
         const redirectParam = request.nextUrl.searchParams.get('redirect');
-        if (hasStaff) return withDynamicNoStore(NextResponse.redirect(new URL(getSafeAdminRedirect(redirectParam, request.url), request.url)));
-        if (hasStudent) return withDynamicNoStore(NextResponse.redirect(new URL(getSafeStudentRedirect(redirectParam, request.url), request.url)));
+        if (hasStaff) return withDynamicNoStore(NextResponse.redirect(new URL(getSafeAdminRedirect(redirectParam, request.url), request.url)), refreshed, isHttps, existingCookieNames);
+        if (hasStudent) return withDynamicNoStore(NextResponse.redirect(new URL(getSafeStudentRedirect(redirectParam, request.url), request.url)), refreshed, isHttps, existingCookieNames);
+      }
+      if (cleanPath === '/' && !hasAnyCookie) {
+        return withPublicLandingCache(NextResponse.next());
       }
       return withDynamicNoStore(NextResponse.next());
     }
 
     if (cleanPath === '/admin/login') {
-      const tokens = extractSupabaseTokens(request);
-      for (const token of tokens) {
-        const payload = await verifyJwtOnEdge(token, b64UrlToBytes, secret);
+      const { payloads, refreshed, existingCookieNames } = await resolveVerifiedPayloads(request, secret);
+      for (const payload of payloads) {
         const role = payload?.app_metadata?.role;
         if (role === 'super_admin' || role === 'admin' || role === 'assistant') {
           const dest = getSafeAdminRedirect(request.nextUrl.searchParams.get('redirect'), request.url);
-          return withDynamicNoStore(NextResponse.redirect(new URL(dest, request.url)));
+          return withDynamicNoStore(NextResponse.redirect(new URL(dest, request.url)), refreshed, isHttps, existingCookieNames);
         }
       }
       return withDynamicNoStore(NextResponse.next());
     }
 
     if (isStudentRoute) {
-      const tokens = extractSupabaseTokens(request);
-      for (const token of tokens) {
-        if (await verifyJwtOnEdge(token, b64UrlToBytes, secret)) return withDynamicNoStore(NextResponse.next());
-      }
+      const { payloads, refreshed, existingCookieNames } = await resolveVerifiedPayloads(request, secret);
+      if (payloads.length > 0) return nextWithRefreshedCookies(request, refreshed, isHttps, existingCookieNames);
       const loginUrl = new URL('/login', request.url);
       loginUrl.searchParams.set('redirect', fullRedirectPath);
       return withDynamicNoStore(NextResponse.redirect(loginUrl));
@@ -182,33 +159,31 @@ export async function middleware(request: NextRequest) {
       return isCoursesRoute ? withDynamicNoStore(NextResponse.next()) : NextResponse.next();
     }
 
-    const tokens = extractSupabaseTokens(request);
-    if (tokens.length === 0) {
+    const { payloads, refreshed, existingCookieNames } = await resolveVerifiedPayloads(request, secret);
+    if (payloads.length === 0) {
       const loginUrl = new URL('/admin/login', request.url);
       loginUrl.searchParams.set('redirect', fullRedirectPath);
       return withDynamicNoStore(NextResponse.redirect(loginUrl));
     }
 
     let staffUnauthorized: NextResponse | null = null;
-    for (const token of tokens) {
-      const payload = await verifyJwtOnEdge(token, b64UrlToBytes, secret);
-      if (!payload) continue;
+    for (const payload of payloads) {
       const role = payload.app_metadata?.role;
       const permissions = payload.app_metadata?.permissions || {};
       if (role !== 'super_admin' && role !== 'admin' && role !== 'assistant') continue;
-      if (cleanPath === '/admin/unauthorized') return withDynamicNoStore(NextResponse.next());
+      if (cleanPath === '/admin/unauthorized') return nextWithRefreshedCookies(request, refreshed, isHttps, existingCookieNames);
       if (SUPER_ADMIN_ONLY_PREFIXES.some((prefix) => cleanPath === prefix || cleanPath.startsWith(`${prefix}/`))) {
-        if (role === 'super_admin') return withDynamicNoStore(NextResponse.next());
-        staffUnauthorized = withDynamicNoStore(NextResponse.redirect(new URL('/admin/unauthorized', request.url)));
+        if (role === 'super_admin') return nextWithRefreshedCookies(request, refreshed, isHttps, existingCookieNames);
+        staffUnauthorized = withDynamicNoStore(NextResponse.redirect(new URL('/admin/unauthorized', request.url)), refreshed, isHttps, existingCookieNames);
         continue;
       }
-      if (role === 'super_admin' || role === 'admin') return withDynamicNoStore(NextResponse.next());
+      if (role === 'super_admin' || role === 'admin') return nextWithRefreshedCookies(request, refreshed, isHttps, existingCookieNames);
       let authorized = true;
       for (const [prefix, permKey] of Object.entries(ADMIN_ROUTE_PERMISSIONS)) {
         if ((cleanPath === prefix || cleanPath.startsWith(`${prefix}/`)) && permissions[permKey] !== true) { authorized = false; break; }
       }
-      if (authorized) return withDynamicNoStore(NextResponse.next());
-      staffUnauthorized = withDynamicNoStore(NextResponse.redirect(new URL('/admin/unauthorized', request.url)));
+      if (authorized) return nextWithRefreshedCookies(request, refreshed, isHttps, existingCookieNames);
+      staffUnauthorized = withDynamicNoStore(NextResponse.redirect(new URL('/admin/unauthorized', request.url)), refreshed, isHttps, existingCookieNames);
     }
 
     if (staffUnauthorized) return staffUnauthorized;

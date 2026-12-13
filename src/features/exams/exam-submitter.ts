@@ -7,8 +7,11 @@ export interface ServerExamSubmissionResponse {
   unauthenticated?: boolean;
   error?: string;
   score?: number;
+  totalPoints?: number;
   percentage?: number;
   passed?: boolean;
+  examType?: 'quiz' | 'homework';
+  lessonRequiredPassPercentage?: number;
   correctCount?: number;
   attemptId?: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -70,8 +73,11 @@ export async function submitServerExamAttempt(params: {
       ok: true,
       attemptId: params.attemptId,
       score: Number(data.score) || 0,
+      totalPoints: Number(data.total_points) > 0 ? Number(data.total_points) : undefined,
       percentage: Number(data.score_percentage) || 0,
       passed: !!data.passed,
+      examType: data.exam_type === 'homework' ? 'homework' : data.exam_type === 'quiz' ? 'quiz' : undefined,
+      lessonRequiredPassPercentage: typeof data.lesson_required_pass_percentage === 'number' ? data.lesson_required_pass_percentage : undefined,
       correctCount: Number(data.correct_answers_count) || 0,
       reviewData: rev ?? null,
       reviewQuestions: Array.isArray(rev?.questions) ? rev.questions : null,

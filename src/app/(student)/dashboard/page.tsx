@@ -118,7 +118,11 @@ export default function StudentDashboardPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-2.5 sm:gap-3 items-stretch">
         <div className="lg:col-span-8">
-          <WeeklyActivityChart videoProgress={videoProgress} examAttempts={recentExams} />
+          <WeeklyActivityChart
+            videoProgress={videoProgress}
+            dailyWatchActivity={dashboardData?.daily_watch_activity || []}
+            examAttempts={recentExams}
+          />
         </div>
 
         <div className="lg:col-span-4 relative overflow-hidden rounded-2xl border-2 border-[#134647] dark:border-emerald-500/40 bg-white p-3 sm:p-3.5 shadow-sm dark:bg-[#091D20] flex flex-col justify-between text-center">

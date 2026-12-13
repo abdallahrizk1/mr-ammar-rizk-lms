@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Shield, Smartphone, Laptop, Lock, CheckCircle2, AlertTriangle, History, KeyRound, Loader2 } from 'lucide-react';
+import { Shield, Smartphone, Laptop, Lock, CheckCircle2, AlertTriangle, History, KeyRound, Loader2, Eye, EyeOff } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession } from '@/lib/supabase/client-session';
 import { LoginSessionItem } from '@/lib/data/student-profile-data';
@@ -25,6 +25,7 @@ export function SecurityAndSessionsTab({
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPasswords, setShowPasswords] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const startIdx = (sessionPage - 1) * PAGE_SIZE;
@@ -35,18 +36,9 @@ export function SecurityAndSessionsTab({
   const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isUpdating) return;
-    if (!currentPassword) {
-      setStatusMsg({ type: 'error', text: 'يرجى إدخال كلمة السر الحالية' });
-      return;
-    }
-    if (newPassword.length < 6) {
-      setStatusMsg({ type: 'error', text: 'كلمة السر الجديدة يجب أن تكون 6 خانات على الأقل' });
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setStatusMsg({ type: 'error', text: 'كلمة السر وتأكيدها غير متطابقين' });
-      return;
-    }
+    if (!currentPassword) { setStatusMsg({ type: 'error', text: 'يرجى إدخال كلمة السر الحالية' }); return; }
+    if (newPassword.length < 6 || newPassword.length > 128) { setStatusMsg({ type: 'error', text: 'كلمة السر الجديدة يجب أن تتراوح بين 6 و 128 خانة' }); return; }
+    if (newPassword !== confirmPassword) { setStatusMsg({ type: 'error', text: 'كلمة السر وتأكيدها غير متطابقين' }); return; }
 
     setIsUpdating(true);
     setStatusMsg(null);
@@ -54,33 +46,19 @@ export function SecurityAndSessionsTab({
       const supabase = createClient();
       const { user } = await verifyClientSession({ supabase });
       const email = user?.email || (user?.phone ? phoneToVirtualEmail(user.phone) : (user?.user_metadata?.phone ? phoneToVirtualEmail(user.user_metadata.phone) : ''));
-      if (!email) {
-        setStatusMsg({ type: 'error', text: 'تعذر التحقق من جلسة المستخدم' });
-        return;
-      }
-      const { error: verifyErr } = await supabase.auth.signInWithPassword({
-        email,
-        password: currentPassword,
-      });
-      if (verifyErr) {
-        setStatusMsg({ type: 'error', text: 'كلمة السر الحالية غير صحيحة ❌' });
-        return;
-      }
+      if (!email) { setStatusMsg({ type: 'error', text: 'تعذر التحقق من جلسة المستخدم' }); return; }
+      const { error: verifyErr } = await supabase.auth.signInWithPassword({ email, password: currentPassword });
+      if (verifyErr) { setStatusMsg({ type: 'error', text: 'كلمة السر الحالية غير صحيحة ❌' }); return; }
       const { error: updateErr } = await supabase.auth.updateUser({ password: newPassword });
       if (updateErr) {
-        setStatusMsg({ type: 'error', text: updateErr.message || 'فشل تحديث كلمة السر' });
+        setStatusMsg({ type: 'error', text: updateErr.message?.toLowerCase().includes('different') ? 'كلمة السر الجديدة يجب أن تكون مختلفة عن الحالية' : 'فشل تحديث كلمة السر، يرجى المحاولة مجدداً' });
         return;
       }
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setStatusMsg({ type: 'success', text: 'تم تحديث كلمة السر بنجاح ✅' });
+      try { await supabase.auth.signOut({ scope: 'others' }); } catch {}
+      setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
+      setStatusMsg({ type: 'success', text: 'تم تحديث كلمة السر بنجاح وتأمين الجلسات الأخرى ✅' });
       setTimeout(() => setStatusMsg(null), 4000);
-    } catch {
-      setStatusMsg({ type: 'error', text: 'حدث خطأ أثناء تحديث كلمة السر' });
-    } finally {
-      setIsUpdating(false);
-    }
+    } catch { setStatusMsg({ type: 'error', text: 'حدث خطأ أثناء تحديث كلمة السر' }); } finally { setIsUpdating(false); }
   };
 
   return (
@@ -205,22 +183,28 @@ export function SecurityAndSessionsTab({
 
       {/* 3. Change Password Form */}
       <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20]">
-        <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-emerald-300 mb-2 flex items-center gap-2">
-          <KeyRound className="h-4 w-4 text-bio-teal dark:text-emerald-400" />
-          <span>تغيير كلمة السر</span>
-        </h2>
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-emerald-300 flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-bio-teal dark:text-emerald-400" />
+            <span>تغيير كلمة السر</span>
+          </h2>
+          <button type="button" onClick={() => setShowPasswords((p) => !p)} className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-500 hover:text-bio-teal dark:text-slate-400 dark:hover:text-emerald-300">
+            {showPasswords ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            <span>{showPasswords ? 'إخفاء' : 'إظهار'}</span>
+          </button>
+        </div>
         <form onSubmit={handlePasswordSubmit} className="space-y-3 max-w-md">
           <div>
             <label htmlFor="sec-current-password" className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">كلمة السر الحالية</label>
-            <input id="sec-current-password" name="currentPassword" type="password" autoComplete="current-password" dir="ltr" value={currentPassword} onChange={(e) => setCurrentPassword(normalizeDigits(e.target.value))} placeholder="••••••••" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-base sm:text-sm text-left text-slate-900 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white" />
+            <input id="sec-current-password" name="currentPassword" type={showPasswords ? 'text' : 'password'} maxLength={128} autoComplete="current-password" dir="ltr" value={currentPassword} onChange={(e) => setCurrentPassword(normalizeDigits(e.target.value))} placeholder="••••••••" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-base sm:text-sm text-left text-slate-900 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white" />
           </div>
           <div>
             <label htmlFor="sec-new-password" className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">كلمة السر الجديدة (6 خانات على الأقل)</label>
-            <input id="sec-new-password" name="newPassword" type="password" autoComplete="new-password" dir="ltr" value={newPassword} onChange={(e) => setNewPassword(normalizeDigits(e.target.value))} placeholder="••••••••" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-base sm:text-sm text-left text-slate-900 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white" />
+            <input id="sec-new-password" name="newPassword" type={showPasswords ? 'text' : 'password'} maxLength={128} autoComplete="new-password" dir="ltr" value={newPassword} onChange={(e) => setNewPassword(normalizeDigits(e.target.value))} placeholder="••••••••" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-base sm:text-sm text-left text-slate-900 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white" />
           </div>
           <div>
             <label htmlFor="sec-confirm-password" className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">تأكيد كلمة السر الجديدة</label>
-            <input id="sec-confirm-password" name="confirmPassword" type="password" autoComplete="new-password" dir="ltr" value={confirmPassword} onChange={(e) => setConfirmPassword(normalizeDigits(e.target.value))} placeholder="••••••••" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-base sm:text-sm text-left text-slate-900 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white" />
+            <input id="sec-confirm-password" name="confirmPassword" type={showPasswords ? 'text' : 'password'} maxLength={128} autoComplete="new-password" dir="ltr" value={confirmPassword} onChange={(e) => setConfirmPassword(normalizeDigits(e.target.value))} placeholder="••••••••" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3.5 py-2 text-base sm:text-sm text-left text-slate-900 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white" />
           </div>
           {statusMsg && (
             <div className={`flex items-center gap-2 rounded-xl p-2.5 text-xs font-bold ${statusMsg.type === 'success' ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'}`}>

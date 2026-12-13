@@ -5,13 +5,15 @@ import { Settings, Save, CheckCircle2, Phone, CreditCard, MessageSquare, ShieldA
 import { useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { normalizeDigits } from '@/lib/utils/input-normalizer';
+import { PLATFORM_SETTINGS_QUERY_KEY, DEFAULT_REFUND_POLICY } from '@/lib/utils/platform-settings';
 
 export function PlatformSettingsManager() {
   const queryClient = useQueryClient();
   const [vodafoneCash, setVodafoneCash] = useState('01011112222, 01033334444');
   const [instapayHandle, setInstapayHandle] = useState('ammar-rizk@instapay');
   const [supportWhatsapp, setSupportWhatsapp] = useState('01000000000');
-  const [refundPolicy, setRefundPolicy] = useState('يحق للطالب استرداد المبلغ خلال 24 ساعة إذا لم يشاهد أكثر من محاضرة واحدة.');
+  const [refundPolicy, setRefundPolicy] = useState(DEFAULT_REFUND_POLICY);
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -22,7 +24,7 @@ export function PlatformSettingsManager() {
     setIsLoading(true);
     try {
       const supabase = createClient();
-      const { data, error } = await supabase.from('platform_settings').select('*').limit(1).single();
+      const { data, error } = await supabase.from('platform_settings').select('vodafone_cash_numbers, instapay_address, support_whatsapp, refund_policy_text, maintenance_mode').limit(1).single();
       if (error) {
         await handleProtectedRpcAuthFailure(error, supabase);
       } else if (data) {
@@ -57,15 +59,16 @@ export function PlatformSettingsManager() {
         return;
       }
 
-      const numbersArray = vodafoneCash
+      const numbersArray = normalizeDigits(vodafoneCash)
         .split(',')
-        .map((n) => n.trim())
+        .map((n) => n.replace(/[^\d+]/g, '').trim())
         .filter(Boolean);
 
+      const cleanSupportWa = normalizeDigits(supportWhatsapp).replace(/[^\d+]/g, '').trim();
       const payload = {
         vodafone_cash_numbers: numbersArray,
         instapay_address: instapayHandle.trim(),
-        support_whatsapp: supportWhatsapp.trim(),
+        support_whatsapp: cleanSupportWa,
         refund_policy_text: refundPolicy.trim(),
         maintenance_mode: maintenanceMode,
         updated_at: new Date().toISOString(),
@@ -77,7 +80,9 @@ export function PlatformSettingsManager() {
         await handleProtectedRpcAuthFailure(error, supabase);
         setSaveError(error.message || 'تعذر حفظ الإعدادات');
       } else {
-        await queryClient.invalidateQueries({ queryKey: ['platform_settings'] });
+        setVodafoneCash(numbersArray.join(', '));
+        setSupportWhatsapp(cleanSupportWa);
+        await queryClient.invalidateQueries({ queryKey: PLATFORM_SETTINGS_QUERY_KEY });
         setSaveSuccess(true);
         setTimeout(() => setSaveSuccess(false), 3000);
       }
@@ -124,9 +129,9 @@ export function PlatformSettingsManager() {
             <input
               type="text"
               value={vodafoneCash}
-              onChange={(e) => setVodafoneCash(e.target.value)}
+              onChange={(e) => setVodafoneCash(normalizeDigits(e.target.value))}
               placeholder="01011112222, 01033334444"
-              className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-xs dark:bg-[#071719] text-left font-mono"
+              className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-base sm:text-xs dark:bg-[#071719] text-left font-mono"
               dir="ltr"
               required
             />
@@ -147,7 +152,7 @@ export function PlatformSettingsManager() {
               value={instapayHandle}
               onChange={(e) => setInstapayHandle(e.target.value)}
               placeholder="username@instapay"
-              className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-xs dark:bg-[#071719] text-left font-mono"
+              className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-base sm:text-xs dark:bg-[#071719] text-left font-mono"
               dir="ltr"
               required
             />
@@ -161,9 +166,9 @@ export function PlatformSettingsManager() {
             <input
               type="text"
               value={supportWhatsapp}
-              onChange={(e) => setSupportWhatsapp(e.target.value)}
+              onChange={(e) => setSupportWhatsapp(normalizeDigits(e.target.value))}
               placeholder="01000000000"
-              className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-xs dark:bg-[#071719] text-left font-mono"
+              className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-base sm:text-xs dark:bg-[#071719] text-left font-mono"
               dir="ltr"
               required
             />
@@ -183,7 +188,7 @@ export function PlatformSettingsManager() {
               value={refundPolicy}
               onChange={(e) => setRefundPolicy(e.target.value)}
               rows={3}
-              className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-xs dark:bg-[#071719]"
+              className="w-full p-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 text-base sm:text-xs dark:bg-[#071719]"
             />
           </div>
 

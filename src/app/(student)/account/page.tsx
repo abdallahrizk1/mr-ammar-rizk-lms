@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -22,6 +22,7 @@ import { MistakesBankTab } from '@/features/account/MistakesBankTab';
 import { MobileAccountTabs } from '@/features/account/MobileAccountTabs';
 import type { StudentMistakeItem } from '@/lib/data/exam-types';
 import { loadStudentAccountData } from '@/features/account/account-data-loader';
+import { useAccountTabUnread } from '@/features/account/account-tab-unread';
 
 const VALID_TABS = new Set<string>(['profile', 'security', 'quizzes', 'homework', 'watch_history', 'mistakes']);
 
@@ -40,7 +41,7 @@ function AccountPageContent() {
     }
   }, [tabParam]);
 
-  const { data: bundle, isLoading } = useQuery({
+  const { data: bundle, isLoading, isError, refetch } = useQuery({
     queryKey: ['student-account-data'],
     queryFn: () => {
       const cachedDash = queryClient.getQueryData(['student-dashboard-data']);
@@ -51,15 +52,40 @@ function AccountPageContent() {
   });
 
   useEffect(() => {
-    if (!isLoading && !bundle) {
+    if (!isLoading && !isError && !bundle) {
       router.replace('/login?redirect=/account');
     }
-  }, [isLoading, bundle, router]);
+  }, [isLoading, isError, bundle, router]);
 
-  const mistakes = bundle?.mistakes || [];
-  const watchHistory = bundle?.watchHistory || [];
-  const quizResults = bundle?.quizResults || [];
-  const homeworkResults = bundle?.homeworkResults || [];
+  const mistakes = useMemo(() => bundle?.mistakes || [], [bundle?.mistakes]);
+  const watchHistory = useMemo(() => bundle?.watchHistory || [], [bundle?.watchHistory]);
+  const quizResults = useMemo(() => bundle?.quizResults || [], [bundle?.quizResults]);
+  const homeworkResults = useMemo(() => bundle?.homeworkResults || [], [bundle?.homeworkResults]);
+
+  const currentTabIds = useMemo(
+    () => ({
+      quizzes: quizResults.map((item) => item.id),
+      homework: homeworkResults.map((item) => item.id),
+      watch_history: watchHistory.map((item) => item.id),
+      mistakes: mistakes.map((item) => item.id),
+    }),
+    [quizResults, homeworkResults, watchHistory, mistakes]
+  );
+
+  const { unreadCounts, markTabSeen } = useAccountTabUnread({
+    userScope: bundle ? (bundle.userId || bundle.profile.phone) : null,
+    activeTab,
+    currentIds: currentTabIds,
+    ready: Boolean(bundle && !isLoading),
+  });
+
+  const handleSelectTab = useCallback(
+    (id: AccountTabId) => {
+      markTabSeen(id);
+      setActiveTab(id);
+    },
+    [markTabSeen]
+  );
 
   const handleMistakesUpdated = (updated: StudentMistakeItem[]) => {
     if (bundle) {
@@ -73,15 +99,22 @@ function AccountPageContent() {
   const tabsConfig = [
     { id: 'profile', label: 'الملف الشخصي والاشتراكات', icon: User },
     { id: 'security', label: 'الأمان وتاريخ الدخول', icon: Shield },
-    { id: 'quizzes', label: 'نتائج الامتحانات', icon: Award, badge: quizResults.length },
-    { id: 'homework', label: 'نتائج الواجب', icon: BookOpen, badge: homeworkResults.length },
-    { id: 'watch_history', label: 'مشاهدات الفيديوهات', icon: Video, badge: watchHistory.length },
-    { id: 'mistakes', label: 'غلطاتي', icon: AlertCircle, badge: mistakes.length },
+    { id: 'quizzes', label: 'نتائج الامتحانات', icon: Award, badge: unreadCounts.quizzes },
+    { id: 'homework', label: 'نتائج الواجب', icon: BookOpen, badge: unreadCounts.homework },
+    { id: 'watch_history', label: 'مشاهدات الفيديوهات', icon: Video, badge: unreadCounts.watch_history },
+    { id: 'mistakes', label: 'غلطاتي', icon: AlertCircle, badge: unreadCounts.mistakes },
   ];
 
   return (
     <div className="space-y-3 sm:space-y-4" dir="rtl">
-      {(isLoading || !bundle) ? (
+      {isError ? (
+        <div className="rounded-2xl border border-rose-500/30 bg-white p-8 text-center space-y-3 dark:bg-[#091D20]">
+          <p className="text-xs font-bold text-rose-600 dark:text-rose-400">تعذر تحميل بيانات الحساب حالياً، تأكد من اتصالك بالإنترنت.</p>
+          <button type="button" onClick={() => refetch()} className="rounded-xl bg-bio-teal px-4 py-2 text-xs font-bold text-white hover:bg-bio-deep transition">
+            إعادة المحاولة
+          </button>
+        </div>
+      ) : (isLoading || !bundle) ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-xs font-bold text-slate-400 dark:border-teal-500/20 dark:bg-[#091D20]">
           جاري تحميل بيانات حسابك التعليمي من المنصة...
         </div>
@@ -94,7 +127,7 @@ function AccountPageContent() {
           <MobileAccountTabs
             tabs={tabsConfig}
             activeTab={activeTab}
-            onSelectTab={(id) => setActiveTab(id)}
+            onSelectTab={handleSelectTab}
           />
 
           {/* Desktop Tabs navigation bar */}
@@ -107,7 +140,7 @@ function AccountPageContent() {
                   <button
                     key={tab.id}
                     type="button"
-                    onClick={() => setActiveTab(tab.id as AccountTabId)}
+                    onClick={() => handleSelectTab(tab.id as AccountTabId)}
                     className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold transition active:scale-95 ${
                       isActive
                         ? 'bg-bio-teal text-white dark:bg-emerald-600 shadow-sm'
@@ -116,12 +149,8 @@ function AccountPageContent() {
                   >
                     <Icon className="h-4 w-4 shrink-0" />
                     <span>{tab.label}</span>
-                    {typeof tab.badge === 'number' && tab.badge > 0 && (
-                      <span
-                        className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${
-                          isActive ? 'bg-white text-bio-teal' : 'bg-rose-500 text-white'
-                        }`}
-                      >
+                    {!isActive && typeof tab.badge === 'number' && tab.badge > 0 && (
+                      <span className="rounded-full bg-rose-500 px-1.5 py-0.2 text-[10px] font-black text-white">
                         {tab.badge}
                       </span>
                     )}

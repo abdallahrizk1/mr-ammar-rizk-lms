@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { resetStudentPasswordAction } from '@/app/actions/admin-actions';
 import { formatEducationType, formatGradeLevel } from '@/lib/utils/grades';
+import { normalizeDigits } from '@/lib/utils/input-normalizer';
 import type { AdminStudentProfile } from './StudentManager';
 
 interface StudentDetailModalProps {
@@ -72,17 +73,12 @@ export function StudentDetailModal({ student, onClose, onRefresh }: StudentDetai
 
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newPassword || newPassword.length < 6) return;
-    setIsResetting(true);
-    setResetSuccess(false);
-    setResetError('');
-    const res = await resetStudentPasswordAction(student.id, newPassword);
-    if (res.success) {
-      setResetSuccess(true);
-      setNewPassword('');
-    } else {
-      setResetError(res.error || 'تعذر تحديث كلمة المرور');
-    }
+    const cleanPass = normalizeDigits(newPassword);
+    if (!cleanPass || cleanPass.length < 6) return;
+    setIsResetting(true); setResetSuccess(false); setResetError('');
+    const res = await resetStudentPasswordAction(student.id, cleanPass);
+    if (res.success) { setResetSuccess(true); setNewPassword(''); }
+    else setResetError(res.error || 'تعذر تحديث كلمة المرور');
     setIsResetting(false);
   };
 
@@ -178,7 +174,7 @@ export function StudentDetailModal({ student, onClose, onRefresh }: StudentDetai
             <div><strong>رقم ولي الأمر:</strong> <span dir="ltr" className="font-mono">{student.parent_phone}</span></div>
             <div><strong>المحافظة:</strong> {student.governorate}</div>
             <div><strong>الصف:</strong> {gradeLabel}</div>
-            <div><strong>النوع:</strong> {eduLabel}</div>
+            <div><strong>النوع:</strong> {eduLabel} • {student.gender === 'female' ? 'طالبة' : 'طالب'}</div>
           </div>
 
           <div className="p-3 rounded-xl border border-slate-200 dark:border-teal-500/20 space-y-2">
@@ -219,7 +215,7 @@ export function StudentDetailModal({ student, onClose, onRefresh }: StudentDetai
           <form onSubmit={handleResetPassword} className="p-3 rounded-xl border space-y-2">
             <div className="font-bold flex items-center gap-1.5"><Key className="h-4 w-4 text-bio-teal dark:text-emerald-400" /><span>تغيير كلمة سر الطالب (في حال نسيانها)</span></div>
             <div className="flex gap-2">
-              <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="كلمة السر الجديدة (6 خانات+)..." className="flex-1 p-2 rounded-xl border dark:bg-[#071719] text-xs" dir="ltr" />
+              <input type="password" maxLength={128} value={newPassword} onChange={(e) => setNewPassword(normalizeDigits(e.target.value))} placeholder="كلمة السر الجديدة (6 خانات+)..." className="flex-1 p-2 rounded-xl border dark:bg-[#071719] text-base sm:text-xs" dir="ltr" />
               <button type="submit" disabled={isResetting || newPassword.length < 6} className="px-3 py-2 bg-bio-teal text-white rounded-xl font-bold disabled:opacity-50">{isResetting ? 'جارٍ...' : 'تحديث'}</button>
             </div>
             {resetSuccess && <p className="text-emerald-600 font-bold">تم تحديث كلمة سر الطالب بنجاح!</p>}
@@ -229,7 +225,7 @@ export function StudentDetailModal({ student, onClose, onRefresh }: StudentDetai
           <div className="p-3 rounded-xl border space-y-2">
             <div className="font-bold flex items-center gap-1.5"><Unlock className="h-4 w-4 text-amber-500" /><span>فتح استثنائي لمحاضرة معينة</span></div>
             <div className="flex gap-2">
-              <select value={selectedLessonToUnlock} onChange={(e) => setSelectedLessonToUnlock(e.target.value)} className="flex-1 p-2 rounded-xl border dark:bg-[#071719] text-xs">
+              <select value={selectedLessonToUnlock} onChange={(e) => setSelectedLessonToUnlock(e.target.value)} className="flex-1 p-2 rounded-xl border dark:bg-[#071719] text-base sm:text-xs">
                 <option value="">اختر المحاضرة لفتحها للطالب...</option>
                 {lessons.map((l) => (<option key={l.id} value={l.id}>{l.label}</option>))}
               </select>

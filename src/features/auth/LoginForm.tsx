@@ -10,6 +10,7 @@ import { createClient } from '@/lib/supabase/client';
 import { syncStudentStorageOwner } from '@/lib/utils/student-storage';
 import { resetClientSessionCache } from '@/lib/supabase/client-session';
 import { recordClientLoginSession, sanitizeSameOriginRedirect } from '@/lib/utils/device-session';
+import { checkStudentLoginRateLimitAction } from '@/app/actions/auth-actions';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
 
 const MAX_FAILED_ATTEMPTS = 5;
@@ -69,6 +70,13 @@ export function LoginForm() {
     setErrorMsg('');
 
     try {
+      const rateCheck = await checkStudentLoginRateLimitAction(cleanPhone);
+      if (!rateCheck.allowed) {
+        setErrorMsg(rateCheck.error || 'تم حظر محاولات الدخول مؤقتاً لكثرة الطلبات');
+        setIsSubmitting(false);
+        return;
+      }
+
       const supabase = createClient();
       const virtualEmail = phoneToVirtualEmail(cleanPhone);
       queryClient.clear();
@@ -95,6 +103,20 @@ export function LoginForm() {
 
       const userRole = data.user?.app_metadata?.role;
       const isStaffUser = userRole === 'super_admin' || userRole === 'admin' || userRole === 'assistant';
+      if (!isStaffUser && data.user?.id) {
+        const { data: prof } = await supabase
+          .from('profiles')
+          .select('review_status, deleted_at')
+          .eq('id', data.user.id)
+          .maybeSingle();
+        if (prof?.deleted_at || prof?.review_status === 'suspended') {
+          await supabase.auth.signOut();
+          resetClientSessionCache();
+          setErrorMsg('تم إيقاف هذا الحساب مؤقتاً، يرجى التواصل مع الإدارة أو الدعم الفني');
+          setIsSubmitting(false);
+          return;
+        }
+      }
       resetClientSessionCache();
       if (data.user?.id) {
         syncStudentStorageOwner(data.user.id);
@@ -176,6 +198,7 @@ export function LoginForm() {
               id="login-password"
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
+              maxLength={128}
               dir="ltr"
               disabled={isLocked}
               value={password}

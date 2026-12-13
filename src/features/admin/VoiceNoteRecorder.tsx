@@ -8,11 +8,14 @@ interface VoiceNoteRecorderProps {
   onClear: () => void;
 }
 
+const MAX_RECORD_SECONDS = 180;
+
 export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorderProps) {
   const [isRecording, setIsRecording] = useState(false);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
+  const [recError, setRecError] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -51,18 +54,28 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
   }, []);
 
   const startRecording = async () => {
+    setRecError(null);
+    if (typeof window === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setRecError('المتصفح الحالي لا يدعم التسجيل الصوتي، يرجى استخدام متصفح أحدث أو السماح بالمايك.');
+      return;
+    }
     try {
       revokeCurrentAudioUrl();
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
 
-      const mimeType = MediaRecorder.isTypeSupported('audio/mp4')
+      const preferredMime = MediaRecorder.isTypeSupported('audio/mp4')
         ? 'audio/mp4'
         : MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
-        : 'audio/webm';
+        : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')
+        ? 'audio/ogg;codecs=opus'
+        : '';
 
-      const mediaRecorder = new MediaRecorder(stream, { mimeType });
+      const mediaRecorder = preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
+      const resolvedMime = mediaRecorder.mimeType || preferredMime || 'audio/mp4';
       mediaRecorderRef.current = mediaRecorder;
       audioChunksRef.current = [];
 
@@ -71,7 +84,7 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
       };
 
       mediaRecorder.onstop = () => {
-        const finalBlob = new Blob(audioChunksRef.current, { type: mimeType });
+        const finalBlob = new Blob(audioChunksRef.current, { type: resolvedMime });
         const url = URL.createObjectURL(finalBlob);
         recordedUrlRef.current = url;
         setRecordedUrl(url);
@@ -83,10 +96,29 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
       setIsRecording(true);
       setRecordSeconds(0);
       timerRef.current = setInterval(() => {
-        setRecordSeconds((sec) => sec + 1);
+        setRecordSeconds((sec) => {
+          const next = sec + 1;
+          if (next >= MAX_RECORD_SECONDS) {
+            if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+              mediaRecorderRef.current.stop();
+            }
+            setIsRecording(false);
+            if (timerRef.current) clearInterval(timerRef.current);
+            setRecError('تم الوصول للحد الأقصى للتسجيل (3 دقائق) وحفظ الريكورد تلقائياً.');
+          }
+          return next;
+        });
       }, 1000);
-    } catch {
+    } catch (err: unknown) {
       stopActiveStream();
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        setRecError('تم رفض إذن الميكروفون. يرجى السماح للموقع باستخدام المايك من إعدادات المتصفح.');
+      } else if (name === 'NotFoundError') {
+        setRecError('لم يتم العثور على ميكروفون متصل بهذا الجهاز.');
+      } else {
+        setRecError('تعذر بدء التسجيل الصوتي، يرجى التحقق من إذن المايك والمحاولة مجدداً.');
+      }
     }
   };
 
@@ -140,6 +172,8 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
           </span>
         )}
       </div>
+
+      {recError && <p className="text-[11px] font-bold text-rose-600 dark:text-rose-400">{recError}</p>}
 
       {!recordedUrl ? (
         <div>

@@ -69,7 +69,7 @@ export function AddLessonItemModal(p: AddLessonItemModalProps) {
                 const match = targetType ? p.exams.find((x) => x.exam_type === targetType) : undefined;
                 p.setSelectedExamId(match ? match.id : '');
               }}
-              className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]"
+              className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719]"
             >
               <option value="video">فيديو الشرح الأساسي</option>
               <option value="solution_video">فيديو حل (كويز / واجب)</option>
@@ -90,7 +90,7 @@ export function AddLessonItemModal(p: AddLessonItemModalProps) {
                   const match = p.exams.find((x) => x.exam_type === k);
                   p.setSelectedExamId(match ? match.id : '');
                 }}
-                className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]"
+                className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719]"
               >
                 <option value="quiz">حل الكويز</option>
                 <option value="homework">حل الواجب</option>
@@ -101,13 +101,13 @@ export function AddLessonItemModal(p: AddLessonItemModalProps) {
 
         <div>
           <label className="text-[11px] font-bold block mb-1">عنوان العنصر *</label>
-          <input type="text" value={p.title} onChange={(e) => p.setTitle(e.target.value)} placeholder="مثال: محاضرة الحركة في اتجاه واحد" className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]" required />
+          <input type="text" value={p.title} onChange={(e) => p.setTitle(e.target.value)} placeholder="مثال: محاضرة الحركة في اتجاه واحد" className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719]" required />
         </div>
 
         {isExamItem ? (
           <div>
             <label className="text-[11px] font-bold block mb-1">ربط بالامتحان المنشأ *</label>
-            <select value={p.selectedExamId} onChange={(e) => p.setSelectedExamId(e.target.value)} className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]" required>
+            <select value={p.selectedExamId} onChange={(e) => p.setSelectedExamId(e.target.value)} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719]" required>
               <option value="">{candidateExams.length ? '-- اختر الامتحان --' : 'أنشئ امتحاناً مطابقاً لهذا النوع أولاً'}</option>
               {candidateExams.map((ex) => <option key={ex.id} value={ex.id}>{ex.title}</option>)}
             </select>
@@ -143,7 +143,7 @@ export function AddLessonItemModal(p: AddLessonItemModalProps) {
                 {isVideoLike && p.videoProvider === 'youtube_unlisted' ? 'رابط فيديو يوتيوب غير المدرج (أو VIDEO_ID) *' : 'رابط الملف العام في Cloudflare R2 / URL *'}
               </label>
               <div className="flex gap-1.5">
-                <input type="text" value={p.r2Path} onChange={(e) => { p.setR2Path(e.target.value); p.onClearYtVerification(); }} placeholder={isVideoLike && p.videoProvider === 'youtube_unlisted' ? 'https://youtu.be/xxxxxxxxxxx' : 'https://media.yourdomain.com/courses/.../master.m3u8'} className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719] text-left" dir="ltr" required />
+                <input type="text" value={p.r2Path} onChange={(e) => { p.setR2Path(e.target.value); p.onClearYtVerification(); }} placeholder={isVideoLike && p.videoProvider === 'youtube_unlisted' ? 'https://youtu.be/xxxxxxxxxxx' : 'https://media.yourdomain.com/courses/.../master.m3u8'} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719] text-left" dir="ltr" required />
                 {isVideoLike && p.videoProvider === 'youtube_unlisted' && (
                   <button type="button" disabled={p.isCheckingYt || !extractYouTubeVideoId(p.r2Path)} onClick={p.onVerifyYouTube} className="inline-flex items-center gap-1 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 px-3 text-xs font-bold text-white shrink-0">
                     <Search className="h-3.5 w-3.5" /><span>{p.isCheckingYt ? '...' : 'فحص'}</span>
@@ -156,7 +156,7 @@ export function AddLessonItemModal(p: AddLessonItemModalProps) {
             {isVideoLike && (
               <div>
                 <label className="text-[11px] font-bold block mb-1">مدة الفيديو (بالدقائق)</label>
-                <input type="number" min={1} max={600} value={p.durationMinutes} onChange={(e) => { p.setDurationMinutes(e.target.value); p.setExactDurationSec(null); }} className="w-full rounded-xl border p-2 text-xs dark:bg-[#071719]" dir="ltr" />
+                <input type="number" min={1} max={600} value={p.durationMinutes} onChange={(e) => { p.setDurationMinutes(e.target.value); p.setExactDurationSec(null); }} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719]" dir="ltr" />
               </div>
             )}
 

@@ -26,6 +26,10 @@ export function MobileAccountTabs({
 
   const activeItem = tabs.find((t) => t.id === activeTab) || tabs[0];
   const ActiveIcon = activeItem.icon;
+  const totalUnread = tabs.reduce(
+    (sum, tab) => (tab.id !== activeTab && typeof tab.badge === 'number' && tab.badge > 0 ? sum + tab.badge : sum),
+    0
+  );
 
   const handleSelect = (id: string) => {
     onSelectTab(id as AccountTabId);
@@ -60,6 +64,11 @@ export function MobileAccountTabs({
           aria-label="تبديل أقسام الحساب"
         >
           <span>{isOpen ? 'إخفاء الأقسام' : 'كل الأقسام (6)'}</span>
+          {!isOpen && totalUnread > 0 && (
+            <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-black text-white leading-none">
+              {totalUnread}
+            </span>
+          )}
           <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
         </button>
       </div>
@@ -111,7 +120,7 @@ export function MobileAccountTabs({
                   </div>
 
                   <div className="flex items-center gap-2 shrink-0">
-                    {typeof tab.badge === 'number' && tab.badge > 0 && (
+                    {!isActive && typeof tab.badge === 'number' && tab.badge > 0 && (
                       <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black text-white">
                         {tab.badge}
                       </span>

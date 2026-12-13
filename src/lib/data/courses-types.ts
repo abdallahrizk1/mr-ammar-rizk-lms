@@ -20,6 +20,20 @@ export interface LectureMaterials {
     fileUrl: string;
     downloadUrl: string;
   };
+  extraVideos?: Array<{
+    id: string;
+    title: string;
+    duration: string;
+    durationSec: number;
+    hlsUrl: string;
+    videoProvider?: 'cloudflare_r2' | 'youtube_unlisted';
+  }>;
+  extraPdfs?: Array<{
+    id: string;
+    title: string;
+    pagesCount: number;
+    fileUrl: string;
+  }>;
   quiz: {
     id: string;
     title: string;
@@ -45,6 +59,7 @@ export interface LectureMaterials {
     title: string;
     description: string;
     questionsCount: number;
+    durationMinutes?: number;
     totalGrade: number;
     passingScorePercent?: number;
     isSubmitted: boolean;

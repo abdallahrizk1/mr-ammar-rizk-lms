@@ -19,6 +19,9 @@ export function CourseCard({ course }: CourseCardProps) {
           <img
             src={course.bannerImage || '/images/teacher-circle.png'}
             alt={course.title}
+            loading="lazy"
+            decoding="async"
+            onError={(e) => { e.currentTarget.src = '/images/teacher-circle.png'; }}
             className="h-12 w-12 rounded-xl object-cover bg-slate-100 dark:bg-[#071719] shrink-0 border border-slate-100 dark:border-teal-500/20"
           />
           <div className="min-w-0">

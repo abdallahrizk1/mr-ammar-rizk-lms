@@ -7,6 +7,7 @@ import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supaba
 import { extractYouTubeVideoId } from '@/lib/utils/youtube-url';
 import { inspectYouTubeUnlistedAction } from '@/app/actions/hls-upload-actions';
 import { AddLessonItemModal } from './AddLessonItemModal';
+import { AdminConfirmDeleteModal } from './AdminConfirmDeleteModal';
 import type { AdminLesson, AdminLessonItem } from './admin-types';
 
 interface LessonItemManagerProps { lesson: AdminLesson; courseId?: string; }
@@ -33,6 +34,7 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [exams, setExams] = React.useState<{ id: string; title: string; exam_type?: string }[]>([]);
   const [selectedExamId, setSelectedExamId] = React.useState<string>('');
+  const [pendingDeleteItem, setPendingDeleteItem] = React.useState<AdminLessonItem | null>(null);
 
   const isVideoLike = itemType === 'video' || itemType === 'solution_video';
   const isSolutionLike = itemType === 'solution_video' || itemType === 'solution_pdf';
@@ -88,7 +90,7 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
     if (!res.success || !res.videoId) { setVerifiedYtId(null); setErrorMsg(res.error || 'رابط يوتيوب غير صالح'); return; }
     setR2Path(res.videoId); setVerifiedYtId(res.videoId);
     if (!title.trim() && res.title) setTitle(res.title);
-    setMediaMeta((prev) => ({ ...prev, thumbnailUrl: res.thumbnailUrl, authorName: res.authorName }));
+    setMediaMeta((prev) => { const next: Record<string, unknown> = { ...prev, authorName: res.authorName }; delete next.thumbnailUrl; delete next.thumbnail_url; return next; });
     setYtCheckMsg(`تم التحقق: ${res.title || res.videoId} (جاهز للتضمين ✅)`);
   };
 
@@ -121,8 +123,9 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
             setIsSaving(false); return;
           }
           finalPath = ytCheck.videoId; setVerifiedYtId(ytCheck.videoId);
-          finalMeta = { ...finalMeta, thumbnailUrl: ytCheck.thumbnailUrl, authorName: ytCheck.authorName };
+          finalMeta = { ...finalMeta, authorName: ytCheck.authorName };
         }
+        delete finalMeta.thumbnailUrl; delete finalMeta.thumbnail_url;
       }
 
       const computedDur = isVideoLike ? (exactDurationSec ?? Math.max(60, Math.round((Number(durationMinutes) || 30) * 60))) : 0;
@@ -168,7 +171,7 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
 
   const candidateUnlockExams = isSolutionLike ? exams.filter((x) => !x.exam_type || x.exam_type === solutionKind) : exams;
   const unlockExamSelectorNode = unlockAfterExam && (
-    <select value={selectedExamId} onChange={(e) => setSelectedExamId(e.target.value)} className="w-full rounded-lg border p-1.5 text-xs dark:bg-[#0D2628]" required>
+    <select value={selectedExamId} onChange={(e) => setSelectedExamId(e.target.value)} className="w-full rounded-lg border p-1.5 text-base sm:text-xs dark:bg-[#0D2628]" required>
       <option value="">{candidateUnlockExams.length ? '-- اختر الامتحان لفتح العنصر بعده --' : 'أنشئ كويز أو واجب لهذه المحاضرة أولاً'}</option>
       {candidateUnlockExams.map((ex) => <option key={ex.id} value={ex.id}>{ex.title}</option>)}
     </select>
@@ -212,7 +215,7 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <button type="button" onClick={() => openModalForEdit(item)} title="تعديل العنصر" className="p-1 rounded-lg text-slate-400 hover:text-bio-teal dark:hover:text-emerald-400 transition"><Pencil className="h-3.5 w-3.5" /></button>
-                <button type="button" onClick={() => handleDeleteItem(item.id)} title="حذف العنصر" className="p-1 rounded-lg text-slate-400 hover:text-rose-500 transition"><Trash2 className="h-3.5 w-3.5" /></button>
+                <button type="button" onClick={() => setPendingDeleteItem(item)} title="حذف العنصر" className="p-1 rounded-lg text-slate-400 hover:text-rose-500 transition"><Trash2 className="h-3.5 w-3.5" /></button>
               </div>
             </div>
           ))}
@@ -229,6 +232,14 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
           unlockAfterExam={unlockAfterExam} setUnlockAfterExam={setUnlockAfterExam} exams={exams} unlockExamSelectorNode={unlockExamSelectorNode}
           selectedExamId={selectedExamId} setSelectedExamId={setSelectedExamId} isSaving={isSaving}
           onClose={() => { setIsModalOpen(false); setEditingItem(null); }} onSubmit={handleSaveItem}
+        />
+      )}
+      {pendingDeleteItem && (
+        <AdminConfirmDeleteModal
+          title="تأكيد حذف عنصر المحاضرة"
+          itemName={pendingDeleteItem.title}
+          onCancel={() => setPendingDeleteItem(null)}
+          onConfirm={() => { const id = pendingDeleteItem.id; setPendingDeleteItem(null); handleDeleteItem(id); }}
         />
       )}
     </div>

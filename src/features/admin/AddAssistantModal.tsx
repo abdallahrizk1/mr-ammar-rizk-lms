@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import {
   X, UserPlus, User, Phone, Lock, Eye, EyeOff, Shield, CheckSquare, Square, AlertCircle, Loader2,
 } from 'lucide-react';
+import { normalizeDigits } from '@/lib/utils/input-normalizer';
 import type { AdminPermissions } from './admin-types';
 
 interface AddAssistantModalProps {
@@ -110,7 +111,7 @@ export function AddAssistantModal({
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="مثال: أحمد مصطفى عبد الرحمن"
-                  className="w-full pr-10 pl-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 bg-slate-50/50 dark:bg-[#071719] text-xs sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-bio-teal/40 transition"
+                  className="w-full pr-10 pl-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 bg-slate-50/50 dark:bg-[#071719] text-base sm:text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-bio-teal/40 transition"
                   required
                   autoFocus
                 />
@@ -125,9 +126,9 @@ export function AddAssistantModal({
                   <input
                     type="tel"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
+                    onChange={(e) => setPhone(normalizeDigits(e.target.value))}
                     placeholder="010XXXXXXXX"
-                    className="w-full pr-10 pl-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 bg-slate-50/50 dark:bg-[#071719] text-xs sm:text-sm text-slate-900 dark:text-white text-left font-mono focus:outline-none focus:ring-2 focus:ring-bio-teal/40 transition"
+                    className="w-full pr-10 pl-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 bg-slate-50/50 dark:bg-[#071719] text-base sm:text-sm text-slate-900 dark:text-white text-left font-mono focus:outline-none focus:ring-2 focus:ring-bio-teal/40 transition"
                     dir="ltr"
                     required
                   />
@@ -142,12 +143,13 @@ export function AddAssistantModal({
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => setPassword(normalizeDigits(e.target.value))}
                     placeholder="••••••••"
-                    className="w-full pr-10 pl-10 py-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 bg-slate-50/50 dark:bg-[#071719] text-xs sm:text-sm text-slate-900 dark:text-white text-left font-mono focus:outline-none focus:ring-2 focus:ring-bio-teal/40 transition"
+                    className="w-full pr-10 pl-10 py-2.5 rounded-xl border border-slate-300 dark:border-teal-500/30 bg-slate-50/50 dark:bg-[#071719] text-base sm:text-sm text-slate-900 dark:text-white text-left font-mono focus:outline-none focus:ring-2 focus:ring-bio-teal/40 transition"
                     dir="ltr"
                     required
                     minLength={6}
+                    maxLength={128}
                   />
                   <button
                     type="button"

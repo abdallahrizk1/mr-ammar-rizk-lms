@@ -22,27 +22,31 @@ export function AuditLogsAndTrashBin() {
   const [activeTab, setActiveTab] = useState<'audit' | 'trash'>('audit');
   const [logsPage, setLogsPage] = useState(1);
   const [actionError, setActionError] = useState('');
+  const [cachedTrashItems, setCachedTrashItems] = useState<SoftDeletedItem[]>([]);
+
+  const includeTrash = activeTab === 'trash' || logsPage === 1;
 
   const { data, isLoading, refetch } = useQuery<{
     logs: AuditLogItem[];
     totalLogs: number;
-    trashItems: SoftDeletedItem[];
+    trashItems: SoftDeletedItem[] | null;
   }>({
-    queryKey: ['admin-audit-logs-trash', logsPage],
+    queryKey: ['admin-audit-logs-trash', logsPage, includeTrash],
     queryFn: async () => {
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase });
-      if (!session?.user) return { logs: [], totalLogs: 0, trashItems: [] };
+      if (!session?.user) return { logs: [], totalLogs: 0, trashItems: null };
 
       const { data: rpcData, error } = await supabase.rpc('get_admin_audit_logs_and_trash', {
         p_page: logsPage,
         p_page_size: LOGS_PAGE_SIZE,
+        p_include_trash: includeTrash,
       });
 
       if (error) {
         await handleProtectedRpcAuthFailure(error, supabase);
         setActionError(error.message || 'تعذر جلب سجل المراقبة وسلة المحذوفات');
-        return { logs: [], totalLogs: 0, trashItems: [] };
+        return { logs: [], totalLogs: 0, trashItems: null };
       }
 
       const payload = (rpcData || {}) as {
@@ -51,10 +55,13 @@ export function AuditLogsAndTrashBin() {
         trash_items?: SoftDeletedItem[];
       };
 
+      const nextTrash = includeTrash && Array.isArray(payload.trash_items) ? payload.trash_items : null;
+      if (nextTrash) setCachedTrashItems(nextTrash);
+
       return {
         logs: Array.isArray(payload.logs) ? payload.logs : [],
         totalLogs: Number(payload.total_logs || 0),
-        trashItems: Array.isArray(payload.trash_items) ? payload.trash_items : [],
+        trashItems: nextTrash,
       };
     },
     staleTime: 2 * 60 * 1000,
@@ -63,7 +70,7 @@ export function AuditLogsAndTrashBin() {
 
   const logs = data?.logs || [];
   const totalLogs = data?.totalLogs || 0;
-  const trashItems = data?.trashItems || [];
+  const trashItems = data?.trashItems ?? cachedTrashItems;
 
   const handleRestore = async (item: SoftDeletedItem) => {
     setActionError('');

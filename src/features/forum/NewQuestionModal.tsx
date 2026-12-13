@@ -51,15 +51,19 @@ export function NewQuestionModal({
     }
 
     const trimmed = text.trim();
-    if (!trimmed) {
-      setErrorMsg('يرجى كتابة نص السؤال بوضوح');
+    if (trimmed.length < 3) {
+      setErrorMsg('يرجى كتابة نص السؤال بوضوح (3 أحرف على الأقل)');
+      return;
+    }
+    if (trimmed.length > 2000) {
+      setErrorMsg('نص السؤال طويل جداً (الحد الأقصى 2000 حرف)');
       return;
     }
 
     setIsSubmitting(true);
     setErrorMsg('');
 
-    let finalImageUrl: string | undefined = undefined;
+    let finalImageKey: string | undefined = undefined;
     let uploadedFileKey: string | undefined = undefined;
 
     if (imageFile) {
@@ -69,8 +73,8 @@ export function NewQuestionModal({
         formData.append('file', imageFile);
         const uploadRes = await uploadValidatedWebpAction(formData);
 
-        if (uploadRes.success && (uploadRes.publicUrl || uploadRes.fileKey)) {
-          finalImageUrl = uploadRes.publicUrl || uploadRes.fileKey;
+        if (uploadRes.success && uploadRes.fileKey) {
+          finalImageKey = uploadRes.fileKey;
           uploadedFileKey = uploadRes.fileKey;
         } else {
           setErrorMsg(
@@ -93,8 +97,8 @@ export function NewQuestionModal({
       const res = await onSubmit({
         title: titleSnippet,
         text: trimmed,
-        imageUrl: finalImageUrl,
-        imageBlobUrl: finalImageUrl,
+        imageUrl: finalImageKey,
+        imageBlobUrl: finalImageKey,
       });
       if (res && res.ok === false) {
         if (uploadedFileKey) void cleanupOrphanForumUploadAction(uploadedFileKey);
@@ -143,6 +147,7 @@ export function NewQuestionModal({
               id="forum-question-text"
               name="questionText"
               rows={4}
+              maxLength={2000}
               disabled={isLimitReached}
               value={text}
               onChange={(e) => {
@@ -169,9 +174,22 @@ export function NewQuestionModal({
                 className="hidden"
               />
               {imageFile ? (
-                <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-bold">
-                  <FileCheck className="h-4 w-4" />
-                  <span>تم تجهيز الصورة: {imageFile.name}</span>
+                <div className="flex items-center justify-between gap-2 w-full text-emerald-600 dark:text-emerald-400 font-bold">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <FileCheck className="h-4 w-4 shrink-0" />
+                    <span className="truncate">تم تجهيز الصورة: {imageFile.name}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(ev) => {
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      setImageFile(null);
+                    }}
+                    className="shrink-0 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 px-2 py-0.5 text-[11px] font-bold text-rose-600 dark:text-rose-300"
+                  >
+                    إزالة
+                  </button>
                 </div>
               ) : (
                 <div className="flex items-center gap-1.5">

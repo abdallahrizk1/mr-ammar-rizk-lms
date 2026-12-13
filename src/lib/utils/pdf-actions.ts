@@ -77,8 +77,16 @@ export function buildPrintableDocumentHtml(title: string, pagesCount: number): s
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PDF_CACHE_TTL_MS = 30 * 60 * 1000;
+const PDF_CACHE_TTL_MS = 25 * 60 * 1000;
 const pdfUrlCache = new Map<string, { url: string; expiresAt: number }>();
+
+export function clearPdfUrlCache(): void {
+  pdfUrlCache.clear();
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('lms-clear-student-caches', clearPdfUrlCache);
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function resolveAuthorizedPdfUrl(
@@ -105,8 +113,18 @@ export async function resolveAuthorizedPdfUrl(
         if (msg.includes('LESSON_LOCKED')) return { url: null, isFallback: false, error: 'هذه المحاضرة مقفولة 🔒 — يجب الاشتراك واجتياز المحاضرة السابقة أولاً' };
         return { url: null, isFallback: false, error: 'تعذر تحميل رابط الملف حالياً' };
       }
-      pdfUrlCache.set(trimmed, { url: data.r2_path_or_url, expiresAt: Date.now() + PDF_CACHE_TTL_MS });
-      return { url: data.r2_path_or_url, isFallback: false };
+      let finalUrl = String(data.r2_path_or_url).trim();
+      if (!isDirectMediaUrl(finalUrl)) {
+        try {
+          const { resolveAuthorizedMediaUrlAction } = await import('@/app/actions/upload-actions');
+          const signed = await resolveAuthorizedMediaUrlAction(trimmed);
+          if (signed.success && signed.url) finalUrl = signed.url;
+        } catch {
+          return { url: null, isFallback: false, error: 'تعذر توليد رابط تحميل آمن للملف' };
+        }
+      }
+      pdfUrlCache.set(trimmed, { url: finalUrl, expiresAt: Date.now() + PDF_CACHE_TTL_MS });
+      return { url: finalUrl, isFallback: false };
     } catch {
       return { url: null, isFallback: false, error: 'تعذر الاتصال بالخادم لتحميل الملف' };
     }

@@ -44,6 +44,36 @@ export function checkServerRateLimit(key: string, maxRequests: number, windowMs:
   return true;
 }
 
+export async function checkPersistentRateLimit(
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<boolean> {
+  // Always enforce local isolate cap immediately as fast first-line guard
+  const localAllowed = checkServerRateLimit(key, maxRequests, windowMs);
+  if (!localAllowed) return false;
+
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return true;
+  }
+
+  try {
+    const adminClient = createAdminClient();
+    const windowSeconds = Math.max(1, Math.ceil(windowMs / 1000));
+    const { data, error } = await adminClient.rpc('check_persistent_rate_limit', {
+      p_key: key,
+      p_max: maxRequests,
+      p_window_seconds: windowSeconds,
+    });
+    if (!error && data && typeof data === 'object' && 'allowed' in data) {
+      return Boolean((data as { allowed?: boolean }).allowed);
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 export async function getCallerIp(): Promise<string> {
   try {
     const hdrs = await headers();
@@ -60,7 +90,19 @@ export async function getCallerIp(): Promise<string> {
 export async function verifyTurnstileToken(token?: string | null, remoteIp?: string): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET_KEY?.trim();
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim();
-  if (!secret || !siteKey) return true;
+
+  // Fail closed if partially misconfigured (only one key present)
+  if (Boolean(secret) !== Boolean(siteKey)) {
+    return false;
+  }
+
+  if (!secret || !siteKey) {
+    if (process.env.TURNSTILE_REQUIRED === 'true') return false;
+    if (process.env.NODE_ENV === 'production' && process.env.TURNSTILE_ALLOW_BYPASS !== 'true') {
+      return false;
+    }
+    return true;
+  }
   if (!token || !token.trim()) return false;
 
   try {
@@ -73,6 +115,7 @@ export async function verifyTurnstileToken(token?: string | null, remoteIp?: str
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: form.toString(),
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return false;
     const json = (await res.json()) as { success?: boolean };

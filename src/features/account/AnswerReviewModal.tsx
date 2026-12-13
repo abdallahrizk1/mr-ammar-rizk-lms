@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { X, CheckCircle2, XCircle, ChevronRight, ChevronLeft, ExternalLink, Download, Maximize2, Minimize2, AlertTriangle, ZoomIn } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { ExamResultSummary } from '@/lib/data/exam-types';
-import { openPdfExternally, downloadPdfFile } from '@/lib/utils/pdf-actions';
+import { escapeHtml } from '@/lib/utils/pdf-actions';
 import { fetchRawAttemptReview } from './account-mappers';
 import { ImageLightboxModal } from '@/components/ui/ImageLightboxModal';
 
@@ -33,24 +33,14 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
 
   const { data: reviewQueryResult, isLoading } = useQuery<{
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    data: any;
-    error: string | null;
+    data: any; error: string | null;
   }>({
-    queryKey: ['attempt-review', effectiveAttemptId],
-    enabled: isValidAttemptUuid,
-    queryFn: () => fetchRawAttemptReview(effectiveAttemptId!),
-    staleTime: 5 * 60 * 1000,
-    gcTime: 10 * 60 * 1000,
-    refetchOnWindowFocus: false,
+    queryKey: ['attempt-review', effectiveAttemptId], enabled: isValidAttemptUuid,
+    queryFn: () => fetchRawAttemptReview(effectiveAttemptId!), staleTime: 5 * 60 * 1000, gcTime: 10 * 60 * 1000, refetchOnWindowFocus: false,
   });
-
   const reviewData = reviewQueryResult?.data ?? null;
   const errorMsg = reviewQueryResult?.error ?? null;
-
-  const showBanner = (msg: string) => {
-    setBannerMsg(msg);
-    setTimeout(() => setBannerMsg(null), 3500);
-  };
+  const showBanner = (msg: string) => { setBannerMsg(msg); setTimeout(() => setBannerMsg(null), 3500); };
 
   const rawQuestions: any[] = reviewData?.questions || (result?.questions || []).map((q) => {
     const sIdx = result?.studentAnswers?.[q.id];
@@ -66,8 +56,24 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
 
   const answersRevealed = reviewData ? !!reviewData.answers_revealed : true;
   const score = reviewData?.attempt?.score ?? result?.score ?? 0;
-  const totalQuestions = reviewData?.attempt?.total_questions ?? result?.totalQuestions ?? rawQuestions.length;
+  const totalPoints = rawQuestions.length > 0
+    ? rawQuestions.reduce((acc, q) => acc + (Number(q.points) > 0 ? Number(q.points) : 1), 0)
+    : (reviewData?.attempt?.total_questions ?? result?.totalQuestions ?? 0);
   const percentage = reviewData?.attempt?.score_percentage ?? result?.percentage ?? 0;
+
+  const exportReviewSheet = (mode: 'external' | 'download') => {
+    if (!answersRevealed || rawQuestions.length === 0) return;
+    const rowsHtml = rawQuestions.map((q, idx) => {
+      const sOpt = q.selected_option ? OPTION_LABELS[OPTION_KEYS.indexOf(q.selected_option)] || q.selected_option : 'لم يُجب';
+      const cOpt = q.correct_option ? OPTION_LABELS[OPTION_KEYS.indexOf(q.correct_option)] || q.correct_option : '-';
+      return `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:10px;"><strong>س${idx + 1}:</strong> ${escapeHtml(q.question_text || 'سؤال مصوّر')}<br/><span style="color:#475569">إجابتك: ${escapeHtml(sOpt)} | الإجابة الصحيحة: ${escapeHtml(cOpt)} (${q.is_correct ? 'صحيحة' : 'خاطئة'})</span></div>`;
+    }).join('');
+    const html = `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"/><title>${escapeHtml(title)}</title></head><body style="font-family:Tahoma,Arial,sans-serif;padding:24px;max-width:820px;margin:auto;"><h2>${escapeHtml(title)} — الدرجة: ${score} / ${totalPoints} (${percentage}%)</h2>${rowsHtml}</body></html>`;
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+    if (mode === 'external') { window.open(url, '_blank', 'noopener,noreferrer'); showBanner('تم فتح ورقة مراجعة إجاباتك في نافذة جديدة 📄'); }
+    else { const a = document.createElement('a'); a.href = url; a.download = `${title.replace(/[\\/:*?"<>|]/g, '-')}.html`; document.body.appendChild(a); a.click(); document.body.removeChild(a); showBanner('تم تحميل ورقة مراجعة إجاباتك بنجاح ✅'); }
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
 
   const wrongCount = rawQuestions.filter((q) => q.is_correct === false).length;
   const correctCount = rawQuestions.filter((q) => q.is_correct === true).length;
@@ -89,7 +95,7 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
           <div className="min-w-0">
             <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-emerald-300 truncate">نموذج إجابة: {title}</h2>
             <div className="mt-1 flex items-center gap-2 text-xs">
-              <span className="font-bold text-bio-teal dark:text-emerald-400">الدرجة: {score} من {totalQuestions}</span>
+              <span className="font-bold text-bio-teal dark:text-emerald-400">الدرجة: {score} من {totalPoints}</span>
               <span>•</span>
               <span className="font-bold text-emerald-600 dark:text-emerald-400">النسبة: {percentage}%</span>
             </div>
@@ -98,12 +104,16 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
             <button type="button" onClick={() => setIsFullWindow((v) => !v)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-teal-500/30 bg-white dark:bg-[#091D20] px-2.5 py-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 transition">
               {isFullWindow ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}<span>{isFullWindow ? 'تصغير' : 'عرض كامل'}</span>
             </button>
-            <button type="button" onClick={() => { openPdfExternally(`نموذج إجابة ${title}`, totalQuestions); showBanner('تم فتح ملف نموذج الإجابة في نافذة خارجية مستقلة 📄'); }} className="inline-flex items-center gap-1 rounded-xl border border-bio-teal/30 dark:border-emerald-500/30 bg-bio-teal/5 hover:bg-bio-teal hover:text-white text-bio-teal dark:text-emerald-300 px-2.5 py-1.5 text-[11px] font-bold transition">
-              <ExternalLink className="h-3.5 w-3.5" /><span>فتح خارجياً</span>
-            </button>
-            <button type="button" onClick={() => { downloadPdfFile(`نموذج إجابة ${title}`, totalQuestions); showBanner('جاري تحميل ملف نموذج الإجابة إلى جهازك مباشرة ✅'); }} className="inline-flex items-center gap-1 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 text-white px-2.5 py-1.5 text-[11px] font-bold transition">
-              <Download className="h-3.5 w-3.5" /><span>تحميل</span>
-            </button>
+            {answersRevealed && rawQuestions.length > 0 && (
+              <>
+                <button type="button" onClick={() => exportReviewSheet('external')} className="inline-flex items-center gap-1 rounded-xl border border-bio-teal/30 dark:border-emerald-500/30 bg-bio-teal/5 hover:bg-bio-teal hover:text-white text-bio-teal dark:text-emerald-300 px-2.5 py-1.5 text-[11px] font-bold transition">
+                  <ExternalLink className="h-3.5 w-3.5" /><span>فتح خارجياً</span>
+                </button>
+                <button type="button" onClick={() => exportReviewSheet('download')} className="inline-flex items-center gap-1 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 text-white px-2.5 py-1.5 text-[11px] font-bold transition">
+                  <Download className="h-3.5 w-3.5" /><span>تحميل</span>
+                </button>
+              </>
+            )}
             <button type="button" onClick={onClose} className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-[#071719] transition" aria-label="إغلاق">
               <X className="h-5 w-5" />
             </button>

@@ -18,8 +18,8 @@ export function isAppleTouchDevice(): boolean {
 
 export function extractCleanLessonUuid(lessonId: string): string | null {
   if (!lessonId) return null;
-  const cleanLessonUuid = lessonId.match(/^[0-9a-fA-F-]{36}/)?.[0] || null;
-  return cleanLessonUuid && /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(cleanLessonUuid) ? cleanLessonUuid : null;
+  const clean = lessonId.match(/^[0-9a-fA-F-]{36}/)?.[0] || null;
+  return clean && /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(clean) ? clean : null;
 }
 
 export function shouldSaveWatchPosition(hasRestored: boolean, currentTimeSec: number): boolean {
@@ -39,12 +39,12 @@ export function readSavedPosition(storageKey: string): number {
 
 export async function syncLessonWatchCompletionRpc(
   rpcFn: (fn: string, args: Record<string, unknown>) => PromiseLike<unknown>,
-  lessonId: string, courseId: string | undefined, watchedSeconds: number
+  lessonId: string, courseId: string | undefined, watchedSeconds: number, isCompleted = true
 ): Promise<boolean> {
   const cleanLessonUuid = extractCleanLessonUuid(lessonId);
   const safeSeconds = Math.floor(Number.isFinite(watchedSeconds) ? watchedSeconds : 0);
   if (!cleanLessonUuid || safeSeconds <= 0) return false;
-  try { await rpcFn('record_lesson_watch_completion', { p_lesson_id: cleanLessonUuid, p_course_id: courseId || null, p_watched_seconds: safeSeconds }); return true; } catch { return false; }
+  try { await rpcFn('record_lesson_watch_completion', { p_lesson_id: cleanLessonUuid, p_course_id: courseId || null, p_watched_seconds: safeSeconds, p_is_completed: isCompleted }); return true; } catch { return false; }
 }
 
 interface UseWatchProgressSyncProps {
@@ -57,29 +57,25 @@ export function useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, 
   const isSolutionVideo = /-(?:sol-q|sol-hw)$/i.test(lessonId);
   const initialSavedSeconds = useMemo(() => readSavedPosition(storageKey), [storageKey]);
 
-  const prevStorageKeyRef = useRef<string>(storageKey);
-  const hasRestoredPositionRef = useRef<boolean>(false);
-  const completionSentRef = useRef<boolean>(false);
-  const ninetyPercentSyncedRef = useRef<boolean>(false);
-  const lastSavedAtRef = useRef<number>(0);
-  const lastDbSyncAtRef = useRef<number>(0);
-  const latestValidTimeRef = useRef<number>(Math.floor(initialSavedSeconds));
-  const maxSyncedSecRef = useRef<number>(Math.floor(initialSavedSeconds));
+  const prevStorageKeyRef = useRef<string>(storageKey); const hasRestoredPositionRef = useRef<boolean>(false);
+  const completionSentRef = useRef<boolean>(false); const ninetyPercentSyncedRef = useRef<boolean>(false);
+  const lastSavedAtRef = useRef<number>(0); const lastDbSyncAtRef = useRef<number>(0);
+  const latestValidTimeRef = useRef<number>(Math.floor(initialSavedSeconds)); const maxSyncedSecRef = useRef<number>(Math.floor(initialSavedSeconds));
+  const lastTickTimeRef = useRef<number>(Math.floor(initialSavedSeconds)); const actualPlayedSecRef = useRef<number>(Math.floor(initialSavedSeconds));
   const inFlightSyncRef = useRef<boolean>(false);
 
   if (prevStorageKeyRef.current !== storageKey) {
     prevStorageKeyRef.current = storageKey;
     const baseSaved = Math.floor(readSavedPosition(storageKey));
-    hasRestoredPositionRef.current = false; completionSentRef.current = false;
-    ninetyPercentSyncedRef.current = false; lastSavedAtRef.current = 0; lastDbSyncAtRef.current = 0;
-    latestValidTimeRef.current = baseSaved; maxSyncedSecRef.current = baseSaved; inFlightSyncRef.current = false;
+    hasRestoredPositionRef.current = false; completionSentRef.current = false; ninetyPercentSyncedRef.current = false;
+    lastSavedAtRef.current = 0; lastDbSyncAtRef.current = 0; latestValidTimeRef.current = baseSaved;
+    maxSyncedSecRef.current = baseSaved; lastTickTimeRef.current = baseSaved; actualPlayedSecRef.current = baseSaved; inFlightSyncRef.current = false;
   }
 
   const [playbackRate, setPlaybackRate] = useState<number>(() => {
     if (typeof window === 'undefined') return 1;
     try { const s = Number(localStorage.getItem(PREF_SPEED_KEY)); return ALLOWED_SPEEDS.includes(s) ? s : 1; } catch { return 1; }
   });
-
   const [volume, setVolume] = useState<number>(() => {
     if (typeof window === 'undefined') return 1;
     try { const raw = localStorage.getItem(PREF_VOLUME_KEY); if (raw === null) return 1; const v = Number(raw); return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; } catch { return 1; }
@@ -92,28 +88,29 @@ export function useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, 
   const syncToDatabase = useCallback((watchedSec: number, forceMilestone = false) => {
     if (isSolutionVideo) return;
     const cleanLessonUuid = extractCleanLessonUuid(lessonId);
-    const safeSec = Math.floor(Number.isFinite(watchedSec) ? watchedSec : 0);
-    if (!cleanLessonUuid || safeSec <= 0) return;
-    if (!forceMilestone && (inFlightSyncRef.current || safeSec < maxSyncedSecRef.current + 45)) return;
-    maxSyncedSecRef.current = Math.max(maxSyncedSecRef.current, safeSec);
+    const earnedSec = Math.floor(Math.min(Number.isFinite(watchedSec) ? watchedSec : 0, Math.max(actualPlayedSecRef.current, initialSavedSeconds) + 15));
+    if (!cleanLessonUuid || earnedSec <= 0) return;
+    if (!forceMilestone && (inFlightSyncRef.current || earnedSec < maxSyncedSecRef.current + 45)) return;
+    const prevMax = maxSyncedSecRef.current;
+    maxSyncedSecRef.current = Math.max(prevMax, earnedSec);
     lastDbSyncAtRef.current = Date.now();
     inFlightSyncRef.current = true;
     void (async () => {
       try {
         const supabase = createClient();
         const { session } = await verifyClientSession({ supabase, skipGetUser: true });
-        if (!session?.user) return;
-        const { error } = await supabase.rpc('record_lesson_watch_completion', { p_lesson_id: cleanLessonUuid, p_course_id: courseId || null, p_watched_seconds: safeSec });
-        if (error) await handleProtectedRpcAuthFailure(error, supabase);
-      } catch {} finally { inFlightSyncRef.current = false; }
+        if (!session?.user) { maxSyncedSecRef.current = prevMax; return; }
+        const { error } = await supabase.rpc('record_lesson_watch_completion', { p_lesson_id: cleanLessonUuid, p_course_id: courseId || null, p_watched_seconds: earnedSec, p_is_completed: forceMilestone });
+        if (error) { maxSyncedSecRef.current = prevMax; await handleProtectedRpcAuthFailure(error, supabase); }
+      } catch { maxSyncedSecRef.current = prevMax; } finally { inFlightSyncRef.current = false; }
     })();
-  }, [courseId, isSolutionVideo, lessonId]);
+  }, [courseId, initialSavedSeconds, isSolutionVideo, lessonId]);
 
   useEffect(() => {
     const baseSaved = Math.floor(readSavedPosition(storageKey));
-    hasRestoredPositionRef.current = false; completionSentRef.current = false;
-    ninetyPercentSyncedRef.current = false; lastSavedAtRef.current = 0; lastDbSyncAtRef.current = 0;
-    latestValidTimeRef.current = baseSaved; maxSyncedSecRef.current = baseSaved; inFlightSyncRef.current = false;
+    hasRestoredPositionRef.current = false; completionSentRef.current = false; ninetyPercentSyncedRef.current = false;
+    lastSavedAtRef.current = 0; lastDbSyncAtRef.current = 0; latestValidTimeRef.current = baseSaved;
+    maxSyncedSecRef.current = baseSaved; lastTickTimeRef.current = baseSaved; actualPlayedSecRef.current = baseSaved; inFlightSyncRef.current = false;
   }, [storageKey]);
 
   const restorePositionAndPrefsOnMetadata = useCallback((video: HTMLVideoElement) => {
@@ -138,6 +135,9 @@ export function useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, 
 
   const savePositionToStorage = useCallback((timeSec: number, force = false) => {
     if (!shouldSaveWatchPosition(hasRestoredPositionRef.current, timeSec)) return;
+    const delta = timeSec - lastTickTimeRef.current;
+    if (delta > 0 && delta <= 5) actualPlayedSecRef.current += delta;
+    lastTickTimeRef.current = timeSec;
     const floored = Math.floor(timeSec);
     latestValidTimeRef.current = floored;
     const now = Date.now();
@@ -148,12 +148,14 @@ export function useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, 
   }, [storageKey]);
 
   const checkCompletionMilestone = useCallback((timeSec: number, totalDurationSec: number) => {
-    if (totalDurationSec > 0 && timeSec >= totalDurationSec * COMPLETION_THRESHOLD_RATIO && !isSolutionVideo) {
-      maxSyncedSecRef.current = Math.max(maxSyncedSecRef.current, Math.floor(timeSec));
+    const minRequiredWatch = Math.min(30, totalDurationSec * 0.25);
+    const hasLegitWatch = actualPlayedSecRef.current >= minRequiredWatch;
+    if (totalDurationSec > 0 && timeSec >= totalDurationSec * COMPLETION_THRESHOLD_RATIO && hasLegitWatch && !isSolutionVideo) {
+      const watched = Math.min(Math.floor(totalDurationSec), Math.max(1, Math.floor(actualPlayedSecRef.current)));
       if (!completionSentRef.current && onLessonCompleteRef.current) {
-        completionSentRef.current = true; ninetyPercentSyncedRef.current = true; onLessonCompleteRef.current(lessonId, timeSec);
+        completionSentRef.current = true; ninetyPercentSyncedRef.current = true; onLessonCompleteRef.current(lessonId, watched);
       } else if (!ninetyPercentSyncedRef.current) {
-        ninetyPercentSyncedRef.current = true; syncToDatabase(timeSec, true);
+        ninetyPercentSyncedRef.current = true; syncToDatabase(watched, true);
       }
     }
   }, [isSolutionVideo, lessonId, syncToDatabase]);
@@ -162,7 +164,7 @@ export function useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, 
     if (!isPlaying) return;
     const timer = setInterval(() => {
       const v = videoRef.current;
-      if (v && !v.paused && v.currentTime > 0 && Date.now() - lastDbSyncAtRef.current >= 180_000) syncToDatabase(v.currentTime);
+      if (v && !v.paused && v.currentTime > 0 && Date.now() - lastDbSyncAtRef.current >= 180_000) syncToDatabase(v.currentTime, false);
     }, HEARTBEAT_INTERVAL_MS);
     return () => clearInterval(timer);
   }, [isPlaying, syncToDatabase, videoRef]);
@@ -171,14 +173,14 @@ export function useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         const t = videoRef.current?.currentTime || latestValidTimeRef.current;
-        if (t > 0) { savePositionToStorage(t, true); syncToDatabase(t); }
+        if (t > 0) { savePositionToStorage(t, true); syncToDatabase(t, false); }
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       const finalTime = videoRef.current?.currentTime || latestValidTimeRef.current;
-      if (finalTime > 0 && hasRestoredPositionRef.current) { savePositionToStorage(finalTime, true); syncToDatabase(finalTime); }
+      if (finalTime > 0 && hasRestoredPositionRef.current) { savePositionToStorage(finalTime, true); syncToDatabase(finalTime, false); }
     };
   }, [savePositionToStorage, syncToDatabase, videoRef]);
 
@@ -200,18 +202,13 @@ export function useWatchProgressSync({ lessonId, courseId, videoRef, isPlaying, 
     setIsMuted((prev) => {
       const next = !prev;
       if (!next && volume === 0) {
-        const restored = lastNonZeroVolumeRef.current > 0 ? lastNonZeroVolumeRef.current : 1;
-        setVolume(restored); try { localStorage.setItem(PREF_VOLUME_KEY, String(restored)); } catch {}
-        if (videoRef.current) { try { if (!isAppleTouchDevice()) videoRef.current.volume = restored; } catch {} }
+        const r = lastNonZeroVolumeRef.current > 0 ? lastNonZeroVolumeRef.current : 1;
+        setVolume(r); try { localStorage.setItem(PREF_VOLUME_KEY, String(r)); } catch {}
+        if (videoRef.current) { try { if (!isAppleTouchDevice()) videoRef.current.volume = r; } catch {} }
       }
       if (videoRef.current) videoRef.current.muted = next;
       return next;
     });
   }, [videoRef, volume]);
-
-  return {
-    initialSavedSeconds, hasRestoredPositionRef, completionSentRef, playbackRate, playbackRateRef, volume, isMuted,
-    restorePositionAndPrefsOnMetadata, savePositionToStorage, checkCompletionMilestone, syncToDatabase,
-    handlePlaybackRateChange, handleVolumeChange, toggleMute,
-  };
+  return { initialSavedSeconds, hasRestoredPositionRef, completionSentRef, playbackRate, playbackRateRef, volume, isMuted, restorePositionAndPrefsOnMetadata, savePositionToStorage, checkCompletionMilestone, syncToDatabase, handlePlaybackRateChange, handleVolumeChange, toggleMute };
 }

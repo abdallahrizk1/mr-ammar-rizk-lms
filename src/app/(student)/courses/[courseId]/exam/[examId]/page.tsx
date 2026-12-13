@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, use } from 'react';
+import React, { useState, useEffect, useRef, use } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -34,10 +34,6 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const resolvedSearchParams: any = searchParams && typeof (searchParams as any)?.then === 'function' ? use(searchParams as any) : searchParams || {};
   const { courseId, examId } = resolvedParams;
-  const isHomework = resolvedSearchParams?.type === 'homework';
-  const examTitle = isHomework ? 'واجب المحاضرة التطبيقي' : 'كويز المحاضرة التفاعلي';
-  const loginRedirectUrl = `/login?redirect=${encodeURIComponent(`/courses/${courseId}/exam/${examId}${isHomework ? '?type=homework' : ''}`)}`;
-
   const [attemptId, setAttemptId] = useState<string | null>(null);
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
   const [remainingSeconds, setRemainingSeconds] = useState(20 * 60);
@@ -50,6 +46,8 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
   const [submitError, setSubmitError] = useState('');
   const [currentIndex, setCurrentIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
+  const answersRef = useRef<Record<string, number>>({});
+  const [hydratedStorageKey, setHydratedStorageKey] = useState<string | null>(null);
   const [flagged, setFlagged] = useState<Record<string, boolean>>({});
   const [submissionResult, setSubmissionResult] = useState<ExamSubmissionResult | null>(null);
   const [wrongCount, setWrongCount] = useState(0);
@@ -59,10 +57,7 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
   const [retakeNonce, setRetakeNonce] = useState(0);
 
   const storageKey = attemptId ? `lms_exam_answers_${attemptId}` : `lms_exam_draft_${examId}`;
-
-  const isValidExamUuid = Boolean(
-    examId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(examId)
-  );
+  const isValidExamUuid = Boolean(examId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(examId));
 
   useEffect(() => {
     if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
@@ -71,8 +66,8 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
   const examSessionQuery = useQuery<StudentExamSessionPayload>({
     queryKey: ['student-exam-session', examId, retakeNonce],
     enabled: isValidExamUuid,
-    staleTime: 15_000,
-    gcTime: 15_000,
+    staleTime: 0,
+    gcTime: 0,
     refetchOnWindowFocus: false,
     retry: false,
     queryFn: async () => {
@@ -85,48 +80,45 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
     },
   });
 
+  const isHomework = examSessionQuery.data?.examType ? examSessionQuery.data.examType === 'homework' : resolvedSearchParams?.type === 'homework';
+  const examTitle = isHomework ? 'واجب المحاضرة التطبيقي' : 'كويز المحاضرة التفاعلي';
+  const loginRedirectUrl = `/login?redirect=${encodeURIComponent(`/courses/${courseId}/exam/${examId}${isHomework ? '?type=homework' : ''}`)}`;
+
   useEffect(() => {
-    if (!isValidExamUuid) {
-      setErrorMessage('معرّف الامتحان غير صحيح');
-      setIsLoading(false);
-      return;
-    }
-    if (examSessionQuery.isPending) {
-      setIsLoading(true);
-      return;
-    }
+    if (!isValidExamUuid) { setErrorMessage('معرّف الامتحان غير صحيح'); setIsLoading(false); return; }
+    if (examSessionQuery.isPending) { setIsLoading(true); return; }
     const res = examSessionQuery.data;
     if (res) {
       if (res.unauthenticated) router.replace(loginRedirectUrl);
-      setAttemptId(res.attemptId);
-      setRemainingSeconds(res.remainingSeconds);
-      setServerTitle(res.exam_title);
-      setPassingScorePercent(res.passingScorePercent);
-      setMaxAttempts(res.maxAttempts ?? null);
-      setPreviousAttemptsCount(res.previousAttemptsCount ?? 0);
-      setQuestions(res.questions);
-      setErrorMessage(res.errorMessage);
+      setAttemptId(res.attemptId); setRemainingSeconds(res.remainingSeconds); setServerTitle(res.exam_title);
+      setPassingScorePercent(res.passingScorePercent); setMaxAttempts(res.maxAttempts ?? null);
+      setPreviousAttemptsCount(res.previousAttemptsCount ?? 0); setQuestions(res.questions); setErrorMessage(res.errorMessage);
     }
     setIsLoading(false);
   }, [isValidExamUuid, examSessionQuery.isPending, examSessionQuery.data, loginRedirectUrl, router]);
 
   useEffect(() => {
+    answersRef.current = {};
+    setAnswers({});
+    setFlagged({});
+    if (!attemptId) { setHydratedStorageKey(null); return; }
     try {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.answers) setAnswers(parsed.answers);
+        if (parsed.answers) { answersRef.current = parsed.answers; setAnswers(parsed.answers); }
         if (parsed.flagged) setFlagged(parsed.flagged);
       }
-    } catch {}
-  }, [storageKey]);
+    } catch {} finally { setHydratedStorageKey(storageKey); }
+  }, [attemptId, storageKey]);
 
   useEffect(() => {
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!submissionResult && Object.keys(answers).length > 0) {
-        e.preventDefault(); e.returnValue = '';
-      }
-    };
+    const nextUrl = questions[currentIndex + 1]?.imageUrl;
+    if (nextUrl && typeof window !== 'undefined') { const img = new window.Image(); img.src = nextUrl; }
+  }, [questions, currentIndex]);
+
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => { if (!submissionResult && Object.keys(answers).length > 0) { e.preventDefault(); e.returnValue = ''; } };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [submissionResult, answers]);
@@ -134,35 +126,38 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
   const handleSelectChoice = (choiceIndex: number) => {
     const q = questions[currentIndex];
     if (!q) return;
-    const updated = { ...answers, [q.id]: choiceIndex };
-    setAnswers(updated);
+    const updated = { ...answersRef.current, [q.id]: choiceIndex };
+    answersRef.current = updated; setAnswers(updated);
     try { localStorage.setItem(storageKey, JSON.stringify({ answers: updated, flagged })); } catch {}
   };
 
   const handleToggleFlag = (questionId: string) => {
     const updated = { ...flagged, [questionId]: !flagged[questionId] };
     setFlagged(updated);
-    try { localStorage.setItem(storageKey, JSON.stringify({ answers, flagged: updated })); } catch {}
+    try { localStorage.setItem(storageKey, JSON.stringify({ answers: answersRef.current, flagged: updated })); } catch {}
   };
 
   const executeFinalSubmit = async () => {
     if (isSubmitting || !attemptId || submissionResult) return;
     setIsSubmitting(true); setSubmitError(''); setWarningCounts(null);
+    let latestAnswers = answersRef.current;
+    if (Object.keys(latestAnswers).length === 0) {
+      try { const saved = localStorage.getItem(storageKey); if (saved) { const p = JSON.parse(saved); if (p.answers) latestAnswers = p.answers; } } catch {}
+    }
     const optionLetters = ['a', 'b', 'c', 'd'];
     const mappedAnswers: Record<string, string> = {};
-    Object.entries(answers).forEach(([qId, idx]) => { mappedAnswers[qId] = optionLetters[idx] || 'a'; });
-    const solved = Object.keys(answers).length;
+    Object.entries(latestAnswers).forEach(([qId, idx]) => { mappedAnswers[qId] = optionLetters[idx] || 'a'; });
+    const solved = Object.keys(latestAnswers).length;
     try {
-      const res = await submitServerExamAttempt({ attemptId, mappedAnswers });
-      if (!res.ok) {
-        setSubmitError(res.error || 'تعذر تسليم الامتحان للخادم، إجاباتك محفوظة محلياً');
-        if (res.unauthenticated) router.replace(loginRedirectUrl);
-        return;
+      let res = await submitServerExamAttempt({ attemptId, mappedAnswers });
+      if (!res.ok && !res.unauthenticated) {
+        await new Promise((r) => setTimeout(r, 1200));
+        res = await submitServerExamAttempt({ attemptId, mappedAnswers });
       }
+      if (!res.ok) { setSubmitError(res.error || 'تعذر تسليم الامتحان للخادم، إجاباتك محفوظة محلياً'); if (res.unauthenticated) router.replace(loginRedirectUrl); return; }
       const score = res.score ?? 0, pct = res.percentage ?? 0, passed = !!res.passed, correct = res.correctCount ?? 0;
-      if (res.reviewData) {
-        try { queryClient.setQueryData(['attempt-review', attemptId], { data: res.reviewData, error: null }); } catch {}
-      }
+      const totalPoints = res.totalPoints ?? examSessionQuery.data?.totalPoints;
+      if (res.reviewData) try { queryClient.setQueryData(['attempt-review', attemptId], { data: res.reviewData, error: null }); } catch {}
       if (res.reviewQuestions) {
         const letterMap: Record<string, number> = { a: 0, b: 1, c: 2, d: 3 };
         const rqList = res.reviewQuestions;
@@ -179,13 +174,12 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: ['course-detail-tree', courseId] }),
           queryClient.invalidateQueries({ queryKey: ['student-dashboard-data'] }),
-          queryClient.invalidateQueries({ queryKey: ['student-dashboard'] }),
           queryClient.invalidateQueries({ queryKey: ['student-account-data'] }),
         ]);
       } catch {}
       const resolvedTitle = serverTitle || examTitle;
-      const result: ExamSubmissionResult = { attemptId, totalQuestions: questions.length, solvedCount: solved, correctCount: correct, score, percentage: pct, isPassed: passed, passingScorePercent };
-      recordExamSubmission({ examId, attemptId, attemptsUsed: previousAttemptsCount + 1, courseId, isHomework, score, total: questions.length, percentage: pct, isPassed: passed, examTitle: resolvedTitle, submittedAt: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) });
+      const result: ExamSubmissionResult = { attemptId, totalQuestions: questions.length, totalPoints, solvedCount: solved, correctCount: correct, score, percentage: pct, isPassed: passed, passingScorePercent, examType: res.examType ?? (isHomework ? 'homework' : 'quiz'), lessonRequiredPassPercentage: res.lessonRequiredPassPercentage };
+      recordExamSubmission({ examId, attemptId, attemptsUsed: previousAttemptsCount + 1, courseId, isHomework, score, total: totalPoints ?? questions.length, percentage: pct, isPassed: passed, examTitle: resolvedTitle, submittedAt: new Date().toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) });
       setWrongCount(questions.length - correct);
       setSubmissionResult(result);
       try { localStorage.removeItem(storageKey); localStorage.removeItem(`lms_exam_draft_${examId}`); } catch {}
@@ -217,7 +211,7 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
           </div>
         </div>
         <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto pt-1.5 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-teal-500/15 shrink-0">
-          <ExamTimer key={attemptId || 'init'} initialSeconds={remainingSeconds} isPaused={Boolean(submissionResult)} onTimeUp={executeFinalSubmit} />
+          <ExamTimer key={attemptId || 'init'} initialSeconds={remainingSeconds} isPaused={Boolean(submissionResult) || !attemptId || hydratedStorageKey !== storageKey} onTimeUp={executeFinalSubmit} />
           <button type="button" disabled={isSubmitting} onClick={handleRequestSubmit} className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-3.5 py-1.5 text-xs font-bold shadow-sm transition active:scale-95">
             {isSubmitting ? <div className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" /> : <CheckSquare className="h-3.5 w-3.5" />}
             <span>{isSubmitting ? 'جارٍ التسليم...' : 'إنهاء وتسليم'}</span>
@@ -237,7 +231,7 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
         <div className="lg:col-span-4"><QuestionNavigator questions={questions} currentIndex={currentIndex} answers={answers} flagged={flagged} onSelectIndex={(idx) => setCurrentIndex(idx)} onToggleFlag={handleToggleFlag} /></div>
       </div>
       {warningCounts && <UnansweredWarningModal unansweredCount={warningCounts.unanswered} flaggedCount={warningCounts.flagged} onCancel={() => setWarningCounts(null)} onConfirm={executeFinalSubmit} />}
-      {submissionResult && <ExamResultModal courseId={courseId} examTitle={displayTitle} result={submissionResult} wrongCount={wrongCount} canRetake={maxAttempts === null || (previousAttemptsCount + 1) < maxAttempts} onRetake={() => { try { localStorage.removeItem(`lms_exam_draft_${examId}`); } catch {} setAttemptId(null); setAnswers({}); setFlagged({}); setSubmissionResult(null); setWrongCount(0); setShowReviewModal(false); setSubmitError(''); setCurrentIndex(0); setRetakeNonce((n) => n + 1); }} onViewAnswers={() => setShowReviewModal(true)} />}
+      {submissionResult && <ExamResultModal courseId={courseId} examTitle={displayTitle} result={submissionResult} wrongCount={wrongCount} canRetake={maxAttempts === null || (previousAttemptsCount + 1) < maxAttempts} onRetake={() => { try { localStorage.removeItem(`lms_exam_draft_${examId}`); } catch {} answersRef.current = {}; setHydratedStorageKey(null); setAttemptId(null); setAnswers({}); setFlagged({}); setSubmissionResult(null); setWrongCount(0); setShowReviewModal(false); setSubmitError(''); setCurrentIndex(0); setRetakeNonce((n) => n + 1); }} onViewAnswers={() => setShowReviewModal(true)} />}
       {showReviewModal && attemptId && <AnswerReviewModal attemptId={attemptId} examName={displayTitle} onClose={() => setShowReviewModal(false)} />}
     </div>
   );

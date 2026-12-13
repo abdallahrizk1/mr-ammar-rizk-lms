@@ -1,18 +1,22 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { ShieldCheck, UserPlus, CheckSquare, Square } from 'lucide-react';
+import { ShieldCheck, UserPlus, CheckSquare, Square, Ban, CheckCircle2, Trash2, Key } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { createAssistantAccountAction, updateAssistantPermissionsAction } from '@/app/actions/admin-actions';
+import { toggleAssistantStatusAction, deleteAssistantAccountAction, resetAssistantPasswordAction } from '@/app/actions/staff-actions';
+import { normalizeDigits } from '@/lib/utils/input-normalizer';
 import type { AdminPermissions } from './admin-types';
 import { AddAssistantModal } from './AddAssistantModal';
+import { AdminConfirmDeleteModal } from './AdminConfirmDeleteModal';
 
 interface AssistantProfile {
   id: string;
   full_name: string;
   phone: string;
   role: string;
+  review_status?: string;
   permissions: AdminPermissions;
   created_at: string;
 }
@@ -44,6 +48,10 @@ export function StaffManager() {
   });
   const [isSaving, setIsSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+  const [pendingDelete, setPendingDelete] = useState<AssistantProfile | null>(null);
+  const [resetTargetId, setResetTargetId] = useState<string | null>(null);
+  const [resetPasswordVal, setResetPasswordVal] = useState('');
 
   const fetchAssistants = async () => {
     setIsLoading(true);
@@ -53,7 +61,7 @@ export function StaffManager() {
       if (!session?.user) { setIsLoading(false); return; }
       const { data, error } = await supabase
         .from('profiles')
-        .select('*')
+        .select('id, full_name, phone, role, review_status, permissions, created_at')
         .eq('role', 'assistant')
         .is('deleted_at', null)
         .order('created_at', { ascending: false });
@@ -68,64 +76,63 @@ export function StaffManager() {
     fetchAssistants();
   }, []);
 
-  const handleTogglePermission = (key: string) => {
-    setNewPermissions((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
+  const handleTogglePermission = (key: string) => setNewPermissions((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const handleSetAllPermissions = (enableAll: boolean) => {
     const updated: Record<string, boolean> = {};
-    PERMISSION_KEYS.forEach((p) => {
-      updated[p.key] = enableAll;
-    });
+    PERMISSION_KEYS.forEach((p) => { updated[p.key] = enableAll; });
     setNewPermissions(updated);
   };
 
-  const handleOpenModal = () => {
-    setErrorMsg('');
-    setIsModalOpen(true);
-  };
+  const handleOpenModal = () => { setErrorMsg(''); setIsModalOpen(true); };
 
   const handleCreateAssistant = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !phone.trim() || password.length < 6) return;
-
-    setIsSaving(true);
-    setErrorMsg('');
-    const res = await createAssistantAccountAction({
-      fullName: fullName.trim(),
-      phone: phone.trim(),
-      password,
-      permissions: newPermissions,
-    });
-
-    if (!res.success) {
-      setErrorMsg(res.error || 'حدث خطأ أثناء إنشاء حساب المساعد');
-      setIsSaving(false);
-      return;
-    }
-
-    setIsModalOpen(false);
-    setFullName('');
-    setPhone('');
-    setPassword('');
-    setIsSaving(false);
+    setIsSaving(true); setErrorMsg('');
+    const res = await createAssistantAccountAction({ fullName: fullName.trim(), phone: phone.trim(), password, permissions: newPermissions });
+    if (!res.success) { setErrorMsg(res.error || 'حدث خطأ أثناء إنشاء حساب المساعد'); setIsSaving(false); return; }
+    setIsModalOpen(false); setFullName(''); setPhone(''); setPassword(''); setIsSaving(false);
     fetchAssistants();
   };
 
   const handleUpdatePerm = async (assistantId: string, permKey: keyof AdminPermissions, currentVal: boolean) => {
     const assistant = assistants.find((a) => a.id === assistantId);
     if (!assistant) return;
-
     setErrorMsg('');
     const updated = { ...assistant.permissions, [permKey]: !currentVal };
     const res = await updateAssistantPermissionsAction(assistantId, updated);
-    if (!res.success) {
-      setErrorMsg(res.error || 'تعذر تحديث الصلاحيات');
-      return;
-    }
-    setAssistants((prev) =>
-      prev.map((a) => (a.id === assistantId ? { ...a, permissions: updated } : a))
-    );
+    if (!res.success) { setErrorMsg(res.error || 'تعذر تحديث الصلاحيات'); return; }
+    setAssistants((prev) => prev.map((a) => (a.id === assistantId ? { ...a, permissions: updated } : a)));
+  };
+
+  const handleToggleSuspend = async (a: AssistantProfile) => {
+    const suspend = a.review_status !== 'suspended';
+    setErrorMsg(''); setSuccessMsg('');
+    const res = await toggleAssistantStatusAction(a.id, suspend);
+    if (!res.success) { setErrorMsg(res.error || 'تعذر تحديث حالة الحساب'); return; }
+    setAssistants((prev) => prev.map((x) => (x.id === a.id ? { ...x, review_status: suspend ? 'suspended' : 'verified' } : x)));
+    setSuccessMsg(suspend ? `تم إيقاف حساب ${a.full_name}` : `تم تنشيط حساب ${a.full_name}`);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete) return;
+    setErrorMsg(''); setSuccessMsg('');
+    const res = await deleteAssistantAccountAction(pendingDelete.id);
+    if (!res.success) { setErrorMsg(res.error || 'تعذر حذف المساعد'); setPendingDelete(null); return; }
+    setAssistants((prev) => prev.filter((x) => x.id !== pendingDelete.id));
+    setSuccessMsg(`تم حذف حساب المساعد ${pendingDelete.full_name}`);
+    setPendingDelete(null);
+  };
+
+  const handleResetPass = async (assistantId: string) => {
+    const clean = normalizeDigits(resetPasswordVal);
+    if (clean.length < 6) { setErrorMsg('كلمة السر يجب أن تكون 6 خانات على الأقل'); return; }
+    setErrorMsg(''); setSuccessMsg('');
+    const res = await resetAssistantPasswordAction(assistantId, clean);
+    if (!res.success) { setErrorMsg(res.error || 'تعذر تحديث كلمة السر'); return; }
+    setResetTargetId(null); setResetPasswordVal('');
+    setSuccessMsg('تم تحديث كلمة سر المساعد بنجاح');
   };
 
   return (
@@ -152,9 +159,10 @@ export function StaffManager() {
       </div>
 
       {errorMsg && !isModalOpen && (
-        <div className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">
-          {errorMsg}
-        </div>
+        <div className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3 py-2 text-xs font-bold text-rose-700 dark:text-rose-300">{errorMsg}</div>
+      )}
+      {successMsg && !isModalOpen && (
+        <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-3 py-2 text-xs font-bold text-emerald-700 dark:text-emerald-300">{successMsg}</div>
       )}
 
       {isLoading ? (
@@ -167,15 +175,31 @@ export function StaffManager() {
         <div className="space-y-3">
           {assistants.map((a) => (
             <div key={a.id} className="p-4 rounded-xl border border-slate-200 dark:border-teal-500/20 bg-slate-50 dark:bg-[#071719] space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">{a.full_name}</h4>
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                    <span>{a.full_name}</span>
+                    {a.review_status === 'suspended' && <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600">موقوف ⛔</span>}
+                  </h4>
                   <span className="text-xs text-slate-400 font-mono" dir="ltr">{a.phone}</span>
                 </div>
-                <span className="text-[10px] font-black px-2 py-0.5 rounded bg-bio-teal/15 text-bio-teal dark:bg-emerald-500/20 dark:text-emerald-300">
-                  مساعد معتمد 🛡️
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <button type="button" onClick={() => { setResetTargetId(resetTargetId === a.id ? null : a.id); setResetPasswordVal(''); }} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 dark:border-teal-500/20 text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-[#091D20]">
+                    <Key className="h-3 w-3" /><span>كلمة السر</span>
+                  </button>
+                  <button type="button" onClick={() => handleToggleSuspend(a)} className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-bold text-white ${a.review_status === 'suspended' ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-amber-600 hover:bg-amber-500'}`}>
+                    {a.review_status === 'suspended' ? <CheckCircle2 className="h-3 w-3" /> : <Ban className="h-3 w-3" />}
+                    <span>{a.review_status === 'suspended' ? 'تنشيط' : 'إيقاف'}</span>
+                  </button>
+                  <button type="button" onClick={() => setPendingDelete(a)} aria-label="حذف المساعد" className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40"><Trash2 className="h-3.5 w-3.5" /></button>
+                </div>
               </div>
+              {resetTargetId === a.id && (
+                <div className="flex items-center gap-2 pt-1">
+                  <input type="password" maxLength={128} dir="ltr" value={resetPasswordVal} onChange={(e) => setResetPasswordVal(normalizeDigits(e.target.value))} placeholder="كلمة سر جديدة (6+ خانات)" className="flex-1 rounded-lg border border-slate-300 dark:border-teal-500/30 bg-white dark:bg-[#091D20] px-2.5 py-1.5 text-base sm:text-xs font-mono" />
+                  <button type="button" onClick={() => handleResetPass(a.id)} className="px-3 py-1.5 rounded-lg bg-bio-teal text-white text-xs font-bold">حفظ</button>
+                </div>
+              )}
 
               <div>
                 <span className="text-[11px] font-bold text-slate-500 block mb-1.5">صلاحيات المساعد:</span>
@@ -188,9 +212,7 @@ export function StaffManager() {
                         type="button"
                         onClick={() => handleUpdatePerm(a.id, p.key, isChecked)}
                         className={`flex items-center gap-1.5 p-2 rounded-lg text-xs font-bold border text-right transition cursor-pointer ${
-                          isChecked
-                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                            : 'border-slate-200 bg-white dark:bg-[#091D20] text-slate-400'
+                          isChecked ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-slate-200 bg-white dark:bg-[#091D20] text-slate-400'
                         }`}
                       >
                         {isChecked ? <CheckSquare className="h-4 w-4 text-emerald-500" /> : <Square className="h-4 w-4 text-slate-300" />}
@@ -206,22 +228,21 @@ export function StaffManager() {
       )}
 
       <AddAssistantModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        onSubmit={handleCreateAssistant}
-        errorMsg={errorMsg}
-        fullName={fullName}
-        setFullName={setFullName}
-        phone={phone}
-        setPhone={setPhone}
-        password={password}
-        setPassword={setPassword}
-        newPermissions={newPermissions}
-        onTogglePermission={handleTogglePermission}
-        onSetAllPermissions={handleSetAllPermissions}
-        permissionKeys={PERMISSION_KEYS}
-        isSaving={isSaving}
+        isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} onSubmit={handleCreateAssistant} errorMsg={errorMsg}
+        fullName={fullName} setFullName={setFullName} phone={phone} setPhone={setPhone} password={password} setPassword={setPassword}
+        newPermissions={newPermissions} onTogglePermission={handleTogglePermission} onSetAllPermissions={handleSetAllPermissions}
+        permissionKeys={PERMISSION_KEYS} isSaving={isSaving}
       />
+      {pendingDelete && (
+        <AdminConfirmDeleteModal
+          title="تأكيد حذف حساب المساعد"
+          itemName={pendingDelete.full_name}
+          description={`سيتم إيقاف وحذف حساب المساعد "${pendingDelete.full_name}" ولن يتمكن من الدخول للوحة التحكم.`}
+          confirmLabel="تأكيد الحذف"
+          onCancel={() => setPendingDelete(null)}
+          onConfirm={handleConfirmDelete}
+        />
+      )}
     </div>
   );
 }

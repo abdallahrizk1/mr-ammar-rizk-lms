@@ -64,6 +64,9 @@ interface UseHlsEngineProps {
   onDurationResolved: (d: number) => void; onRefreshManifest?: () => Promise<string | null>;
 }
 
+const withManifestCacheBuster = (url: string) =>
+  url.startsWith('/api/hls/') ? `${url}${url.includes('?') ? '&' : '?'}r=${Date.now()}` : url;
+
 export function useHlsEngine({
   videoRef, manifestUrl, lessonId, itemId, initialSavedSeconds, playbackRateRef, onDurationResolved, onRefreshManifest,
 }: UseHlsEngineProps) {
@@ -80,9 +83,11 @@ export function useHlsEngine({
   const [quality, setQuality] = useState<string>('تلقائي');
   const [autoQualityHeight, setAutoQualityHeight] = useState<number | null>(null);
   const [qualityOptions, setQualityOptions] = useState<string[]>(['تلقائي']);
+  const [fatalError, setFatalError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState<number>(0);
 
   const resetNetworkRetries = useCallback(() => {
-    retryCountRef.current = 0; refresh403CountRef.current = 0; mediaRetryCountRef.current = 0;
+    retryCountRef.current = 0; refresh403CountRef.current = 0; mediaRetryCountRef.current = 0; setFatalError(null);
     if (retryTimerRef.current) { clearTimeout(retryTimerRef.current); retryTimerRef.current = null; }
   }, []);
 
@@ -97,21 +102,20 @@ export function useHlsEngine({
         if (refreshed.success && refreshed.url) nextUrl = refreshed.url;
       }
       if (nextUrl) {
-        activeManifestUrlRef.current = nextUrl;
+        const refreshedUrl = withManifestCacheBuster(nextUrl);
+        activeManifestUrlRef.current = refreshedUrl; setFatalError(null);
         const resumeAt = videoRef.current?.currentTime || initialStartPosRef.current || 0;
-        if (hlsRef.current) {
-          hlsRef.current.loadSource(nextUrl); hlsRef.current.startLoad(resumeAt > 0 ? resumeAt : -1);
-          videoRef.current?.play().catch(() => {});
-        } else if (isNativeHlsRef.current && videoRef.current) {
-          const v = videoRef.current; const rate = playbackRateRef.current;
-          v.src = nextUrl; try { v.load(); } catch {}
-          seekNativeWhenReady(v, resumeAt, rate, true);
-        }
-      }
-    } catch {} finally { isRefreshing403Ref.current = false; }
+        if (hlsRef.current) { hlsRef.current.stopLoad(); hlsRef.current.loadSource(refreshedUrl); hlsRef.current.startLoad(resumeAt > 0 ? resumeAt : -1); videoRef.current?.play().catch(() => {}); }
+        else if (isNativeHlsRef.current && videoRef.current) { const v = videoRef.current; v.src = refreshedUrl; try { v.load(); } catch {} seekNativeWhenReady(v, resumeAt, playbackRateRef.current, true); }
+      } else if (refresh403CountRef.current >= 3) setFatalError('انتهت صلاحية رابط البث، اضغط إعادة المحاولة.');
+    } catch { if (refresh403CountRef.current >= 3) setFatalError('تعذر تحديث رابط البث، تأكد من اتصالك بالإنترنت.'); }
+    finally { isRefreshing403Ref.current = false; }
   }, [playbackRateRef, videoRef]);
 
   const scheduleRecovery = useCallback((action: () => void) => {
+    if (!retryTimerRef.current && retryCountRef.current >= BACKOFF_DELAYS_MS.length) {
+      setFatalError('تعذر تحميل الفيديو بسبب ضعف أو انقطاع الاتصال بالإنترنت.');
+    }
     if (retryTimerRef.current || retryCountRef.current >= BACKOFF_DELAYS_MS.length) return;
     const delay = getBackoffDelayMs(retryCountRef.current);
     retryCountRef.current += 1;
@@ -140,6 +144,7 @@ export function useHlsEngine({
       hls = new Hls(buildHlsConfig(initialStartPosRef.current));
       hlsRef.current = hls; hls.loadSource(manifestUrl); hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, (_e, data) => {
+        setFatalError(null);
         const heights = Array.from(new Set((data.levels || []).map((l) => l.height).filter((h): h is number => Number.isFinite(h) && h > 0))).sort((a, b) => b - a);
         setQualityOptions(heights.length > 1 ? ['تلقائي', ...heights.map((h) => `${h}p`)] : ['تلقائي']);
         const initialLvl = hls?.levels?.[hls.currentLevel >= 0 ? hls.currentLevel : 0];
@@ -151,9 +156,10 @@ export function useHlsEngine({
       hls.on(Hls.Events.ERROR, (_e, data) => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const status = data.response?.code ?? (data.networkDetails as any)?.status;
-        if (status === 403 && refresh403CountRef.current < 3) { refreshManifestAndResume(); return; }
+        const isAuthExpired = status === 403 || status === 401;
+        if (isAuthExpired && refresh403CountRef.current < 3) { refreshManifestAndResume(); return; }
         if (!data.fatal) return;
-        if (status === 403 && refresh403CountRef.current >= 3) { hls?.destroy(); hlsRef.current = null; return; }
+        if (isAuthExpired && refresh403CountRef.current >= 3) { hls?.destroy(); hlsRef.current = null; setFatalError('انتهت صلاحية رابط الفيديو، اضغط إعادة المحاولة.'); return; }
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
           scheduleRecovery(() => {
             const pos = videoRef.current?.currentTime || -1;
@@ -163,17 +169,18 @@ export function useHlsEngine({
           return;
         }
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetryCountRef.current < 2) { mediaRetryCountRef.current += 1; hls?.recoverMediaError(); }
-        else { hls?.destroy(); hlsRef.current = null; }
+        else { hls?.destroy(); hlsRef.current = null; setFatalError('حدث خطأ أثناء تشغيل الفيديو، اضغط إعادة المحاولة.'); }
       });
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       (video as HTMLVideoElement & { disableRemotePlayback?: boolean }).disableRemotePlayback = false;
       isNativeHlsRef.current = true; video.src = manifestUrl; try { video.load(); } catch {}
       fetch(manifestUrl).then((r) => (r.ok ? r.text() : '')).then((txt) => {
-        const parsed = parseNativeM3u8Levels(txt, manifestUrl);
-        nativeLevelsRef.current = parsed;
+        const parsed = parseNativeM3u8Levels(txt, manifestUrl); nativeLevelsRef.current = parsed;
         const labels = Object.keys(parsed).sort((a, b) => parseInt(b, 10) - parseInt(a, 10));
         setQualityOptions(labels.length > 1 ? ['تلقائي', ...labels] : ['تلقائي']);
       }).catch(() => {});
+    } else {
+      setFatalError('متصفحك الحالي لا يدعم تشغيل بث الفيديو HLS. يرجى التحديث أو استخدام Chrome/Safari.');
     }
 
     const handleOnline = () => {
@@ -183,7 +190,9 @@ export function useHlsEngine({
     };
     window.addEventListener('online', handleOnline);
     return () => { window.removeEventListener('online', handleOnline); resetNetworkRetries(); if (hls) { hls.destroy(); hlsRef.current = null; } };
-  }, [manifestUrl, handleNativeVideoErrorOrStall, playbackRateRef, refreshManifestAndResume, resetNetworkRetries, scheduleRecovery, videoRef]);
+  }, [manifestUrl, reloadNonce, handleNativeVideoErrorOrStall, playbackRateRef, refreshManifestAndResume, resetNetworkRetries, scheduleRecovery, videoRef]);
+
+  const retryPlayback = useCallback(() => { resetNetworkRetries(); setReloadNonce((n) => n + 1); }, [resetNetworkRetries]);
 
   const handleQualityChange = useCallback((newQuality: string) => {
     setQuality(newQuality); const hls = hlsRef.current;
@@ -200,6 +209,5 @@ export function useHlsEngine({
       v.src = targetUrl; try { v.load(); seekNativeWhenReady(v, savedTime, savedRate, wasPlaying); } catch {}
     }
   }, [playbackRateRef, videoRef]);
-
-  return { quality, autoQualityHeight, qualityOptions, handleQualityChange, handleNativeVideoErrorOrStall, resetNetworkRetries };
+  return { quality, autoQualityHeight, qualityOptions, fatalError, retryPlayback, handleQualityChange, handleNativeVideoErrorOrStall, resetNetworkRetries };
 }

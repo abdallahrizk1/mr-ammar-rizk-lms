@@ -11,7 +11,10 @@ export interface ExamSubmissionResult {
   solvedCount: number;
   correctCount: number;
   score: number;
+  totalPoints?: number;
   percentage: number;
   isPassed: boolean;
   passingScorePercent?: number;
+  examType?: 'quiz' | 'homework';
+  lessonRequiredPassPercentage?: number;
 }

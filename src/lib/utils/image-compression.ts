@@ -1,7 +1,7 @@
 /**
  * Client-Side In-Browser Image Compression Utility
- * Compresses any user-selected image (even 10MB+) via HTML Canvas
- * into high quality WebP format with size strictly below 500KB.
+ * Compresses any user-selected image via HTML Canvas into WebP (< 500KB),
+ * with automatic JPEG fallback for older iOS Safari browsers lacking WebP canvas encoding.
  */
 
 export interface CompressionOptions {
@@ -12,51 +12,62 @@ export interface CompressionOptions {
   minQuality?: number;
 }
 
-const DEFAULT_MAX_SIZE = 500 * 1024; // 500 KB limit
+const DEFAULT_MAX_SIZE = 500 * 1024;
 const DEFAULT_MAX_WIDTH = 1920;
 const DEFAULT_MAX_HEIGHT = 1920;
 const DEFAULT_INITIAL_QUALITY = 0.85;
 const DEFAULT_MIN_QUALITY = 0.45;
 
-/**
- * Loads a File object into an HTMLImageElement
- */
 function fileToImage(file: File): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('Failed to load image element'));
-      img.src = e.target?.result as string;
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(img);
     };
-    reader.onerror = () => reject(new Error('Failed to read image file'));
-    reader.readAsDataURL(file);
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('تعذر قراءة الصورة المختارة، تأكد من أنها ملف صورة صالح'));
+    };
+    img.src = objectUrl;
   });
 }
 
-/**
- * Converts canvas to a WebP Blob with specified quality
- */
-function canvasToWebpBlob(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
+function canvasToEncodedBlob(
+  canvas: HTMLCanvasElement,
+  mimeType: 'image/webp' | 'image/jpeg',
+  quality: number
+): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob(
       (blob) => {
         if (!blob) {
-          reject(new Error('Canvas to WebP blob conversion failed'));
+          reject(new Error('تعذر ضغط الصورة داخل المتصفح'));
           return;
         }
         resolve(blob);
       },
-      'image/webp',
+      mimeType,
       quality
     );
   });
 }
 
-/**
- * Compresses an image file in the browser to WebP under the target size limit.
- */
+async function encodePreferredFormat(
+  canvas: HTMLCanvasElement,
+  quality: number,
+  preferredMime: 'image/webp' | 'image/jpeg'
+): Promise<{ blob: Blob; mime: 'image/webp' | 'image/jpeg'; ext: 'webp' | 'jpg' }> {
+  const blob = await canvasToEncodedBlob(canvas, preferredMime, quality);
+  if (preferredMime === 'image/webp' && blob.type !== 'image/webp') {
+    const jpegBlob = await canvasToEncodedBlob(canvas, 'image/jpeg', quality);
+    return { blob: jpegBlob, mime: 'image/jpeg', ext: 'jpg' };
+  }
+  const actualMime = blob.type === 'image/jpeg' ? 'image/jpeg' : 'image/webp';
+  return { blob, mime: actualMime, ext: actualMime === 'image/jpeg' ? 'jpg' : 'webp' };
+}
+
 export async function compressImageToWebp(
   file: File,
   options: CompressionOptions = {}
@@ -73,7 +84,6 @@ export async function compressImageToWebp(
 
   const img = await fileToImage(file);
 
-  // Calculate scaled dimensions
   let { width, height } = img;
   if (width > maxWidth || height > maxHeight) {
     const ratio = Math.min(maxWidth / width, maxHeight / height);
@@ -86,35 +96,33 @@ export async function compressImageToWebp(
   canvas.height = height;
 
   const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Canvas 2D context is not available');
-  }
+  if (!ctx) throw new Error('Canvas 2D context is not available');
 
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, 0, 0, width, height);
 
-  let blob = await canvasToWebpBlob(canvas, quality);
+  let encoded = await encodePreferredFormat(canvas, quality, 'image/webp');
+  const activeMime = encoded.mime;
 
-  while (blob.size > maxSize && quality > minQuality) {
+  while (encoded.blob.size > maxSize && quality > minQuality) {
     quality = Math.max(minQuality, quality - 0.1);
-    blob = await canvasToWebpBlob(canvas, quality);
+    encoded = await encodePreferredFormat(canvas, quality, activeMime);
   }
 
-  while (blob.size > maxSize && (canvas.width > 300 || canvas.height > 300)) {
+  while (encoded.blob.size > maxSize && (canvas.width > 300 || canvas.height > 300)) {
     canvas.width = Math.round(canvas.width * 0.8);
     canvas.height = Math.round(canvas.height * 0.8);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    blob = await canvasToWebpBlob(canvas, minQuality);
+    encoded = await encodePreferredFormat(canvas, minQuality, activeMime);
   }
 
-  const originalNameWithoutExt = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
-  const webpFileName = `${originalNameWithoutExt}.webp`;
-
-  return new File([blob], webpFileName, {
-    type: 'image/webp',
+  const dotIdx = file.name.lastIndexOf('.');
+  const baseName = dotIdx > 0 ? file.name.substring(0, dotIdx) : file.name;
+  return new File([encoded.blob], `${baseName}.${encoded.ext}`, {
+    type: encoded.mime,
     lastModified: Date.now(),
   });
 }

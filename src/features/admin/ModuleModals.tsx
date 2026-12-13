@@ -57,7 +57,7 @@ export function ModuleModals({
               value={newModuleTitle}
               onChange={(e) => setNewModuleTitle(e.target.value)}
               placeholder="مثال: الوحدة الأولى: النظام البيئي المائي / التفاعلات الكيميائية"
-              className="w-full rounded-xl border border-slate-300 dark:border-teal-500/30 p-2 text-xs dark:bg-[#071719]"
+              className="w-full rounded-xl border border-slate-300 dark:border-teal-500/30 p-2 text-base sm:text-xs dark:bg-[#071719]"
               required
             />
             <div className="flex justify-end gap-2">
@@ -77,7 +77,7 @@ export function ModuleModals({
               value={newLessonTitle}
               onChange={(e) => setNewLessonTitle(e.target.value)}
               placeholder="مثال: المحاضرة 1: الخواص الكيميائية للماء"
-              className="w-full rounded-xl border border-slate-300 dark:border-teal-500/30 p-2 text-xs dark:bg-[#071719]"
+              className="w-full rounded-xl border border-slate-300 dark:border-teal-500/30 p-2 text-base sm:text-xs dark:bg-[#071719]"
               required
             />
             <div>
@@ -86,7 +86,7 @@ export function ModuleModals({
                 type="number"
                 value={passPercent}
                 onChange={(e) => setPassPercent(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 dark:border-teal-500/30 p-2 text-xs dark:bg-[#071719] text-left"
+                className="w-full rounded-xl border border-slate-300 dark:border-teal-500/30 p-2 text-base sm:text-xs dark:bg-[#071719] text-left"
                 dir="ltr"
               />
             </div>
@@ -105,7 +105,7 @@ export function ModuleModals({
             <select
               value={selectedModuleToLink}
               onChange={(e) => setSelectedModuleToLink(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 dark:border-teal-500/30 p-2 text-xs dark:bg-[#071719]"
+              className="w-full rounded-xl border border-slate-300 dark:border-teal-500/30 p-2 text-base sm:text-xs dark:bg-[#071719]"
             >
               <option value="">اختر الباب المطلوب ربطه...</option>
               {availableModules.map((m) => (

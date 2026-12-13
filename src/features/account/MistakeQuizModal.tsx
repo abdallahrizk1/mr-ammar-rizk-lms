@@ -156,7 +156,7 @@ export function MistakeQuizModal({ mistakes, onCompleteExam, onClose }: MistakeQ
 
               {currentQuestion.imageUrl && (
                 <div className="rounded-xl border border-bio-teal/20 bg-bio-teal/5 p-2 text-center space-y-1.5 dark:border-teal-500/20 dark:bg-[#071719]">
-                  <img src={currentQuestion.imageUrl} alt={currentQuestion.questionText} className="max-h-[340px] sm:max-h-[400px] w-full h-auto mx-auto rounded-lg object-contain cursor-zoom-in" onClick={() => setLightboxUrl(currentQuestion.imageUrl!)} />
+                  <img src={currentQuestion.imageUrl} alt={currentQuestion.questionText} loading="lazy" decoding="async" className="max-h-[340px] sm:max-h-[400px] w-full h-auto mx-auto rounded-lg object-contain cursor-zoom-in" onClick={() => setLightboxUrl(currentQuestion.imageUrl!)} />
                   <div className="flex justify-end"><button type="button" onClick={() => setLightboxUrl(currentQuestion.imageUrl!)} className="inline-flex items-center gap-1 rounded-lg bg-slate-900/80 hover:bg-slate-900 dark:bg-emerald-600 text-white px-2.5 py-1 text-[11px] font-bold"><ZoomIn className="h-3 w-3" /><span>تكبير الرسم</span></button></div>
                 </div>
               )}

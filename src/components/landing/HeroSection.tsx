@@ -1,5 +1,3 @@
-'use client';
-
 import React from 'react';
 import Link from 'next/link';
 
@@ -33,6 +31,10 @@ export function HeroSection() {
                 <img
                   src="/images/teacher-circle.png"
                   alt="الأستاذ عمار رزق"
+                  width={176}
+                  height={176}
+                  fetchPriority="high"
+                  decoding="async"
                   className="h-full w-full object-cover object-center"
                 />
               </div>

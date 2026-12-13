@@ -10,9 +10,11 @@ interface ExamTimerProps {
   onTick?: (remaining: number) => void;
 }
 
+const getNowMs = () => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+
 export function ExamTimer({ initialSeconds, isPaused = false, onTimeUp, onTick }: ExamTimerProps) {
   const [remaining, setRemaining] = useState<number>(initialSeconds);
-  const deadlineRef = useRef<number>(Date.now() + initialSeconds * 1000);
+  const deadlineRef = useRef<number>(getNowMs() + initialSeconds * 1000);
   const hasTriggeredTimeUpRef = useRef<boolean>(false);
   const onTimeUpRef = useRef(onTimeUp);
   const onTickRef = useRef(onTick);
@@ -23,17 +25,15 @@ export function ExamTimer({ initialSeconds, isPaused = false, onTimeUp, onTick }
   }, [onTimeUp, onTick]);
 
   useEffect(() => {
-    deadlineRef.current = Date.now() + initialSeconds * 1000;
+    deadlineRef.current = getNowMs() + initialSeconds * 1000;
     setRemaining(initialSeconds);
     hasTriggeredTimeUpRef.current = false;
   }, [initialSeconds]);
 
   const updateRemaining = useCallback(() => {
-    const nextRemaining = Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000));
+    const nextRemaining = Math.max(0, Math.ceil((deadlineRef.current - getNowMs()) / 1000));
     setRemaining(nextRemaining);
-    if (onTickRef.current) {
-      onTickRef.current(nextRemaining);
-    }
+    if (onTickRef.current) onTickRef.current(nextRemaining);
     if (nextRemaining === 0 && !hasTriggeredTimeUpRef.current) {
       hasTriggeredTimeUpRef.current = true;
       onTimeUpRef.current();
@@ -44,15 +44,10 @@ export function ExamTimer({ initialSeconds, isPaused = false, onTimeUp, onTick }
     if (isPaused) return;
     updateRemaining();
     const interval = setInterval(updateRemaining, 500);
-
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        updateRemaining();
-      }
+      if (document.visibilityState === 'visible') updateRemaining();
     };
-
     document.addEventListener('visibilitychange', handleVisibilityChange);
-
     return () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -66,7 +61,7 @@ export function ExamTimer({ initialSeconds, isPaused = false, onTimeUp, onTick }
     ? `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
     : `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 
-  const isUrgent = remaining <= 120; // Last 2 minutes
+  const isUrgent = remaining <= 120;
 
   return (
     <div

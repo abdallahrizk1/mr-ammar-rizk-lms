@@ -49,7 +49,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
         const from = (currentPage - 1) * PAGE_SIZE;
         const to = from + PAGE_SIZE - 1;
         const [examsRes, lessonsRes] = await Promise.all([
-          supabase.from('exams').select('*', { count: 'exact' }).is('deleted_at', null).order('created_at', { ascending: false }).range(from, to),
+          supabase.from('exams').select('id, lesson_id, title, exam_type, duration_minutes, pass_percentage, max_attempts, allow_review_before_pass, shuffle_questions, created_at', { count: 'exact' }).is('deleted_at', null).order('created_at', { ascending: false }).range(from, to),
           supabase.from('lessons').select('id, title, module_id, sort_order, required_pass_percentage, publish_at').is('deleted_at', null).limit(100),
         ]);
         const err = examsRes.error || lessonsRes.error;
@@ -91,6 +91,8 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
       const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
       if (!session?.user) { setActionError('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsSaving(false); return; }
       const parsedMax = maxAttempts.trim() ? Math.max(1, Math.round(Number(maxAttempts))) : null;
+      const parsedPass = passPercentage.trim() === '' ? 50 : Math.min(100, Math.max(0, Number(passPercentage)));
+      const safePass = Number.isFinite(parsedPass) ? parsedPass : 50;
       const { data, error } = await supabase
         .from('exams')
         .insert({
@@ -98,7 +100,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
           exam_type: examType,
           lesson_id: selectedLessonId,
           duration_minutes: Math.max(1, Number(durationMinutes) || 20),
-          pass_percentage: Math.min(100, Math.max(0, Number(passPercentage) || 50)),
+          pass_percentage: safePass,
           max_attempts: Number.isFinite(parsedMax as number) ? parsedMax : null,
           allow_review_before_pass: allowReviewBeforePass,
           shuffle_questions: shuffleQuestions,

@@ -2,23 +2,24 @@
 
 import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { MessageSquare, RefreshCw, Globe, Send, User, AlertCircle, ImageIcon } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
-import { uploadAdminVoiceReplyAction, getForumQuestionImageUrlAction } from '@/app/actions/upload-actions';
+import { uploadAdminVoiceReplyAction, getForumQuestionImageUrlAction, cleanupOrphanAdminUploadAction } from '@/app/actions/upload-actions';
 import { VoiceNoteRecorder } from './VoiceNoteRecorder';
 
 interface ForumQuestionItem {
   id: string; student_id: string; question_text: string; question_image_url: string | null;
   status: 'pending' | 'answered'; reply_text: string | null; reply_image_url?: string | null;
-  reply_voice_url?: string | null; is_public: boolean; created_at: string; student_name?: string;
+  reply_voice_url?: string | null; is_public: boolean; created_at: string; student_name?: string; student_phone?: string;
 }
 
 function isSafeImageUrl(url?: string | null): url is string {
   if (!url) return false;
   const t = url.trim();
   if (!t || t.startsWith('//') || t.startsWith('/\\') || t.includes('..')) return false;
-  return /^https?:\/\//i.test(t) || t.startsWith('/') || /^r2:\/\//i.test(t) || /^forum\//i.test(t);
+  return t.startsWith('/images/') || /^r2:\/\/forum\//i.test(t) || /^forum\//i.test(t);
 }
 
 function isPrivateR2ForumPath(url: string): boolean {
@@ -28,6 +29,7 @@ function isPrivateR2ForumPath(url: string): boolean {
 
 export function AdminForumManager() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [questions, setQuestions] = useState<ForumQuestionItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedQuestion, setSelectedQuestion] = useState<ForumQuestionItem | null>(null);
@@ -45,19 +47,24 @@ export function AdminForumManager() {
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase });
       if (!session?.user) { router.replace('/admin/login'); return; }
-      const { data, error } = await supabase
-        .from('forum_questions')
-        .select('id, student_id, question_text, question_image_url, status, reply_text, reply_image_url, reply_voice_url, is_public, created_at, profiles:student_id(full_name)')
-        .order('created_at', { ascending: false });
-      if (error && (await handleProtectedRpcAuthFailure(error, supabase))) { router.replace('/admin/login'); return; }
-      if (data) {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        setQuestions(data.map((q: any) => ({
-          id: q.id, student_id: q.student_id, question_text: q.question_text, question_image_url: q.question_image_url,
-          status: q.status, reply_text: q.reply_text, reply_image_url: q.reply_image_url, reply_voice_url: q.reply_voice_url,
-          is_public: q.is_public, created_at: q.created_at, student_name: q.profiles?.full_name || 'طالب المنصة',
-        })));
+      const rpcRes = await supabase.rpc('admin_get_forum_questions');
+      if (rpcRes.error && (await handleProtectedRpcAuthFailure(rpcRes.error, supabase))) { router.replace('/admin/login'); return; }
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let rows: any[] | null = Array.isArray(rpcRes.data) ? rpcRes.data : null;
+      if (!rows) {
+        const { data, error } = await supabase
+          .from('forum_questions')
+          .select('id, student_id, question_text, question_image_url, status, reply_text, reply_image_url, reply_voice_url, is_public, created_at, profiles:student_id(full_name)')
+          .order('created_at', { ascending: false }).limit(200);
+        if (error && (await handleProtectedRpcAuthFailure(error, supabase))) { router.replace('/admin/login'); return; }
+        rows = data || [];
       }
+      setQuestions((rows || []).map((q) => ({
+        id: q.id, student_id: q.student_id, question_text: q.question_text, question_image_url: q.question_image_url,
+        status: q.status, reply_text: q.reply_text, reply_image_url: q.reply_image_url, reply_voice_url: q.reply_voice_url,
+        is_public: q.is_public, created_at: q.created_at,
+        student_name: q.student_name || q.profiles?.full_name || 'طالب المنصة', student_phone: q.student_phone || undefined,
+      })));
     } catch { setErrorMsg('تعذر جلب الأسئلة'); }
     setIsLoading(false);
   };
@@ -67,9 +74,8 @@ export function AdminForumManager() {
   useEffect(() => {
     const raw = selectedQuestion?.question_image_url;
     if (!selectedQuestion || !isSafeImageUrl(raw)) { setResolvedQuestionImg(null); return; }
-    const directFallback = /^https?:\/\//i.test(raw) || raw.startsWith('/') ? raw : `/${raw.replace(/^r2:\/\//i, '')}`;
-    setResolvedQuestionImg(directFallback);
-    if (!isPrivateR2ForumPath(raw)) return;
+    if (!isPrivateR2ForumPath(raw)) { setResolvedQuestionImg(raw); return; }
+    setResolvedQuestionImg(null);
     let active = true;
     getForumQuestionImageUrlAction(selectedQuestion.id).then((res) => {
       if (active && res.success && res.url) setResolvedQuestionImg(res.url);
@@ -84,6 +90,7 @@ export function AdminForumManager() {
 
     setIsSending(true);
     setErrorMsg(null);
+    let uploadedVoiceKey: string | undefined;
     try {
       const supabase = createClient();
       const { session } = await verifyClientSession({ supabase });
@@ -98,9 +105,9 @@ export function AdminForumManager() {
         const voiceRes = await uploadAdminVoiceReplyAction(formData);
         if (!voiceRes.success || !voiceRes.publicUrl) {
           setErrorMsg(voiceRes.error || 'تعذر رفع التسجيل الصوتي إلى خادم التخزين R2');
-          setIsSending(false);
-          return;
+          setIsSending(false); return;
         }
+        uploadedVoiceKey = voiceRes.fileKey;
         voicePath = voiceRes.publicUrl;
       }
 
@@ -112,6 +119,7 @@ export function AdminForumManager() {
       }).eq('id', selectedQuestion.id);
 
       if (error) {
+        if (uploadedVoiceKey) void cleanupOrphanAdminUploadAction(uploadedVoiceKey);
         if (await handleProtectedRpcAuthFailure(error, supabase)) { router.replace('/admin/login'); return; }
         setErrorMsg(error.message || 'تعذر حفظ الرد');
       } else {
@@ -120,9 +128,11 @@ export function AdminForumManager() {
             ? { ...q, status: 'answered', reply_text: finalReplyText, reply_image_url: cleanReplyImg, reply_voice_url: voicePath, is_public: isPublic }
             : q
         )));
+        void queryClient.invalidateQueries({ queryKey: ['admin-dashboard-stats'] });
         setSelectedQuestion(null); setReplyText(''); setReplyImageUrl(''); setVoiceBlob(null);
       }
     } catch {
+      if (uploadedVoiceKey) void cleanupOrphanAdminUploadAction(uploadedVoiceKey);
       setErrorMsg('حدث خطأ أثناء إرسال الرد');
     }
     setIsSending(false);
@@ -207,9 +217,9 @@ export function AdminForumManager() {
                 </div>
                 <div>
                   <label className="text-xs font-bold block mb-1">نص الإجابة والتوضيح</label>
-                  <textarea value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="اكتب التوضيح أو ملخص الإجابة للطالب..." rows={3} className="w-full rounded-xl border p-2.5 text-xs dark:bg-[#0D2628]" />
+                  <textarea value={replyText} onChange={(e) => setReplyText(e.target.value)} placeholder="اكتب التوضيح أو ملخص الإجابة للطالب..." rows={3} className="w-full rounded-xl border p-2.5 text-base sm:text-xs dark:bg-[#0D2628]" />
                 </div>
-                <VoiceNoteRecorder onAudioRecorded={(blob) => setVoiceBlob(blob)} onClear={() => setVoiceBlob(null)} />
+                <VoiceNoteRecorder key={selectedQuestion.id} onAudioRecorded={(blob) => setVoiceBlob(blob)} onClear={() => setVoiceBlob(null)} />
                 <div className="flex items-center gap-2 p-2.5 rounded-xl border bg-white dark:bg-[#0D2628]">
                   <input type="checkbox" id="isPublicToggle" checked={isPublic} onChange={(e) => setIsPublic(e.target.checked)} className="h-4 w-4 rounded accent-bio-teal" />
                   <label htmlFor="isPublicToggle" className="text-xs font-bold cursor-pointer flex items-center gap-1.5">

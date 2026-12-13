@@ -12,6 +12,7 @@ interface DynamicCourse {
   title: string;
   grade_level: string;
   price: number;
+  is_free?: boolean;
   thumbnail_url: string | null;
   created_at: string;
   description: string | null;
@@ -28,7 +29,7 @@ export function AvailableCoursesSection() {
         const supabase = createClient();
         const { data, error } = await supabase
           .from('courses')
-          .select('id, title, grade_level, price, thumbnail_url, created_at, description')
+          .select('id, title, grade_level, price, is_free, thumbnail_url, created_at, description')
           .eq('is_published', true)
           .is('deleted_at', null)
           .order('created_at', { ascending: false });
@@ -46,7 +47,7 @@ export function AvailableCoursesSection() {
 
   const filteredCourses = courses.filter((c) => {
     if (activeFilter === 'all') return true;
-    if (activeFilter === 'free') return c.price === 0;
+    if (activeFilter === 'free') return Boolean(c.is_free || Number(c.price || 0) <= 0);
     return c.grade_level === activeFilter || c.grade_level === 'all';
   });
 
@@ -129,6 +130,9 @@ export function AvailableCoursesSection() {
                     <img
                       src={course.thumbnail_url || '/images/teacher-circle.png'}
                       alt={course.title}
+                      loading="lazy"
+                      decoding="async"
+                      onError={(e) => { e.currentTarget.src = '/images/teacher-circle.png'; }}
                       className="h-16 w-16 sm:h-20 sm:w-20 object-contain"
                     />
                   </div>
@@ -138,7 +142,7 @@ export function AvailableCoursesSection() {
                   </h3>
 
                   <div className="mt-1.5">
-                    {course.price === 0 ? (
+                    {(course.is_free || Number(course.price || 0) <= 0) ? (
                       <span className="inline-block rounded-md border border-rose-400 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 text-[11px] font-bold text-rose-600 dark:text-rose-400">
                         كورس مجاني
                       </span>

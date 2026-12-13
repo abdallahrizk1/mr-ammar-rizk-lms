@@ -51,15 +51,16 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
         let lastReadTimestamp: string | null = null;
         if (user) {
           const [{ data: notifData, error: notifErr }, { data: pRead }] = await Promise.all([
-            supabase.from('notifications').select('id, title, body, created_at').order('created_at', { ascending: false }).limit(5),
+            supabase.from('notifications').select('id, title, body, target_type, target_student_id, created_at').order('created_at', { ascending: false }).limit(15),
             supabase.from('profiles').select('last_notifications_read_at, created_at').eq('id', user.id).maybeSingle(),
           ]);
           if (notifErr) await handleProtectedRpcAuthFailure(notifErr, supabase);
           if (notifData && notifData.length > 0) {
-            notifs = notifData as NotificationItem[];
-            if (typeof window !== 'undefined' && notifs[0]?.id) {
-              try { localStorage.setItem('last_notified_id', String(notifs[0].id)); } catch {}
-            }
+            // Exclude private student notifications addressed to other students (e.g. when staff view navbar bell)
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            notifs = (notifData as any[])
+              .filter((n) => n.target_type !== 'student' || n.target_student_id === user.id)
+              .slice(0, 8) as NotificationItem[];
           }
           if (pRead) lastReadTimestamp = pRead.last_notifications_read_at || pRead.created_at || null;
         }
@@ -77,8 +78,9 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
         return EMPTY_AUTH;
       }
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: 2 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
+    refetchInterval: (query) => (isLoggedIn || !!query.state.data?.user ? 2 * 60 * 1000 : false),
   });
 
   const userLoggedIn = isLoggedIn || !!authData?.user;
@@ -87,9 +89,10 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
   const notifications = authData?.notifications || [];
   const lastReadMs = authData?.lastReadTimestamp ? new Date(authData.lastReadTimestamp).getTime() : 0;
   const effectiveLastReadMs = Math.max(lastReadMs, dismissedAtMs);
-  const hasUnread = effectiveLastReadMs > 0
-    ? notifications.some((n) => !!n.created_at && new Date(n.created_at).getTime() > effectiveLastReadMs)
-    : notifications.length > 0;
+  const unreadCount = effectiveLastReadMs > 0
+    ? notifications.filter((n) => !!n.created_at && new Date(n.created_at).getTime() > effectiveLastReadMs).length
+    : notifications.length;
+  const hasUnread = unreadCount > 0;
 
   useEffect(() => {
     const handleClickOutside = (e: PointerEvent) => {
@@ -187,7 +190,11 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
                   className="relative flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition hover:bg-slate-100 dark:border-teal-500/30 dark:bg-[#040D0E] dark:text-slate-200"
                 >
                   <Bell className="h-4 w-4" />
-                  {hasUnread && <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#091D20]" />}
+                  {hasUnread && (
+                    <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-black text-white ring-2 ring-white dark:ring-[#091D20]">
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </span>
+                  )}
                 </button>
                 <button
                   type="button"

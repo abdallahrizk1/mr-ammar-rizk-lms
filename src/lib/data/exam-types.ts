@@ -14,6 +14,7 @@ export interface ExamResultSummary {
   id: string;
   examName: string;
   totalQuestions: number;
+  totalPoints?: number;
   score: number;
   percentage: number;
   solvedCount: number;

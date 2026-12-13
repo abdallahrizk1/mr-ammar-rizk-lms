@@ -1,12 +1,10 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
-import { Play, ExternalLink, RotateCcw, RotateCw, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import { Play, ExternalLink, AlertTriangle, CheckCircle2 } from 'lucide-react';
 import { buildYouTubeThumbnailChain, buildYouTubeWatchUrl } from '@/lib/utils/youtube-url';
 import { isAppleTouchDevice } from './useWatchProgressSync';
 import { useYouTubePlayerBridge, describeYouTubeError } from './useYouTubePlayerBridge';
-
-const YT_QUICK_SPEEDS = [1, 1.25, 1.5, 1.75, 2];
 
 export interface YouTubeUnlistedPlayerProps {
   videoId: string;
@@ -55,8 +53,7 @@ function YouTubeUnlistedPlayerInner({
   const shouldMountBridge = hasActivated || isApple;
 
   const {
-    isReady, isStuckBuffering, errorCode, currentTimeSec, playbackRate, isCompleted,
-    skipCoalesced, changeSpeedSafe, markManualComplete, isSolutionVideo,
+    isStuckBuffering, errorCode, currentTimeSec, isCompleted, markManualComplete, isSolutionVideo,
   } = useYouTubePlayerBridge({
     videoId, lessonId, courseId, active: shouldMountBridge, autoPlayOnReady: hasActivated && !isApple,
     mountNodeRef, onLessonComplete,
@@ -153,71 +150,30 @@ function YouTubeUnlistedPlayerInner({
         </div>
       )}
 
-      {/* Clean External Action Bar — strictly outside the YouTube iframe (100% ToS-compliant & zero-freeze) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-500/20 bg-[#091D20] px-2.5 py-2 text-white" dir="ltr">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <a
-            href={watchOnYouTubeHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={handleExternalYouTubeClick}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 px-3 py-1.5 text-[11px] sm:text-xs font-black text-white shadow-sm transition active:scale-95"
-            dir="rtl"
-          >
-            <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-            <span>مشاهدة على يوتيوب (غير مدرج)</span>
-          </a>
+      {/* Clean External Action Bar — strictly outside the YouTube iframe (100% ToS-compliant) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-500/20 bg-[#091D20] px-2.5 py-2 text-white" dir="rtl">
+        <a
+          href={watchOnYouTubeHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={handleExternalYouTubeClick}
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 px-3 py-1.5 text-[11px] sm:text-xs font-black text-white shadow-sm transition active:scale-95"
+        >
+          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+          <span>مشاهدة على يوتيوب (غير مدرج)</span>
+        </a>
 
-          {!isSolutionVideo && (
-            <button
-              type="button"
-              disabled={isCompleted}
-              onClick={markManualComplete}
-              className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-60 disabled:cursor-default px-2.5 py-1.5 text-[11px] font-bold text-emerald-300 transition active:scale-95"
-              dir="rtl"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-              <span>{isCompleted ? 'تم تسجيل المشاهدة ✓' : 'أتممت المشاهدة'}</span>
-            </button>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+        {!isSolutionVideo && (
           <button
             type="button"
-            disabled={!isReady}
-            onClick={() => skipCoalesced(-10)}
-            className="inline-flex min-h-[40px] min-w-[44px] items-center justify-center gap-0.5 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-40 px-2.5 py-1.5 text-xs font-bold transition active:scale-95"
-            title="إرجاع 10 ثواني"
+            disabled={isCompleted}
+            onClick={markManualComplete}
+            className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 disabled:opacity-60 disabled:cursor-default px-2.5 py-1.5 text-[11px] font-bold text-emerald-300 transition active:scale-95"
           >
-            <RotateCcw className="h-3.5 w-3.5" /><span>-10s</span>
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            <span>{isCompleted ? 'تم تسجيل المشاهدة ✓' : 'أتممت المشاهدة'}</span>
           </button>
-          <button
-            type="button"
-            disabled={!isReady}
-            onClick={() => skipCoalesced(10)}
-            className="inline-flex min-h-[40px] min-w-[44px] items-center justify-center gap-0.5 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-40 px-2.5 py-1.5 text-xs font-bold transition active:scale-95"
-            title="تقديم 10 ثواني"
-          >
-            <RotateCw className="h-3.5 w-3.5" /><span>+10s</span>
-          </button>
-
-          <div className="flex items-center gap-0.5 rounded-xl bg-black/30 p-1 border border-white/10">
-            {YT_QUICK_SPEEDS.map((rate) => (
-              <button
-                key={rate}
-                type="button"
-                disabled={!isReady}
-                onClick={() => changeSpeedSafe(rate)}
-                className={`min-h-[32px] min-w-[36px] rounded-lg px-1.5 text-[11px] font-bold transition ${
-                  playbackRate === rate ? 'bg-emerald-500 text-slate-950 shadow-sm' : 'text-slate-300 hover:bg-white/10 disabled:opacity-40'
-                }`}
-              >
-                {rate}x
-              </button>
-            ))}
-          </div>
-        </div>
+        )}
       </div>
     </div>
   );

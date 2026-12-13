@@ -3,7 +3,7 @@
 import React from 'react';
 import { MessageSquare } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { createClient } from '@/lib/supabase/client';
+import { PLATFORM_SETTINGS_QUERY_KEY, fetchPlatformSettings } from '@/lib/utils/platform-settings';
 
 function formatSupportWhatsapp(raw?: string | null): string | null {
   const digits = String(raw || '').replace(/\D/g, '');
@@ -20,20 +20,14 @@ export function SupportWhatsappButton({
   label?: string;
   hideWhenUnconfigured?: boolean;
 }) {
-  const { data: waNumber = null, isLoading } = useQuery<string | null>({
-    queryKey: ['platform-support-whatsapp'],
-    queryFn: async () => {
-      const supabase = createClient();
-      const { data } = await supabase
-        .from('platform_settings')
-        .select('support_whatsapp')
-        .limit(1)
-        .maybeSingle();
-      return formatSupportWhatsapp(data?.support_whatsapp);
-    },
+  const { data: settings, isLoading } = useQuery({
+    queryKey: PLATFORM_SETTINGS_QUERY_KEY,
+    queryFn: fetchPlatformSettings,
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
   });
+
+  const waNumber = formatSupportWhatsapp(settings?.support_whatsapp);
 
   if (!waNumber) {
     if (hideWhenUnconfigured) return null;
