@@ -74,8 +74,12 @@ CREATE TABLE IF NOT EXISTS public.platform_settings (
   support_whatsapp TEXT NOT NULL DEFAULT '201000000000',
   refund_policy_text TEXT NOT NULL DEFAULT 'يحق للطالب استرداد قيمة الاشتراك خلال 48 ساعة من التفعيل في حال عدم مشاهدة أكثر من محاضرة واحدة.',
   maintenance_mode BOOLEAN NOT NULL DEFAULT false,
+  guide_videos JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(guide_videos) = 'object'),
+  social_links JSONB NOT NULL DEFAULT '{}'::jsonb CHECK (jsonb_typeof(social_links) = 'object'),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE public.platform_settings ADD COLUMN IF NOT EXISTS guide_videos JSONB NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE public.platform_settings ADD COLUMN IF NOT EXISTS social_links JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE public.platform_settings ENABLE ROW LEVEL SECURITY;
 INSERT INTO public.platform_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
 

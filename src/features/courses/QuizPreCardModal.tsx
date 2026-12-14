@@ -1,9 +1,11 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { X, Play, Award, BookOpen, Clock, HelpCircle, Eye, RotateCcw, Lock } from 'lucide-react';
 import { LectureMaterials } from '@/lib/data/courses-types';
+import { GuideVideoButton } from '@/components/ui/GuideVideoButton';
 import type { ExamReviewRequest } from './course-exam-meta-hydrator';
 
 interface QuizPreCardModalProps {
@@ -15,6 +17,7 @@ interface QuizPreCardModalProps {
 }
 
 export function QuizPreCardModal({ courseId, lecture, kind = 'quiz', onClose, onReviewExam }: QuizPreCardModalProps) {
+  const router = useRouter();
   const isHw = kind === 'homework';
   const quiz = isHw ? { ...lecture.homework, durationMinutes: lecture.homework.durationMinutes ?? 30 } : lecture.quiz;
   const hasSubmitted = Boolean(quiz.isSubmitted || quiz.isPassed);
@@ -32,6 +35,13 @@ export function QuizPreCardModal({ courseId, lecture, kind = 'quiz', onClose, on
     ? `/courses/${courseId}/exam/${quiz.id}?type=homework`
     : `/courses/${courseId}/exam/${quiz.id}`;
 
+  // JS route prefetch ONLY — zero DB/RPC calls so the exam timer never starts early
+  useEffect(() => {
+    if (quiz.id && !attemptsExhausted) {
+      router.prefetch(examHref);
+    }
+  }, [router, examHref, quiz.id, attemptsExhausted]);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-2.5 sm:p-4 overflow-y-auto" dir="rtl">
       <div className="flex flex-col max-h-[92dvh] w-full max-w-lg my-auto rounded-2xl sm:rounded-3xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 shadow-2xl overflow-hidden">
@@ -45,9 +55,12 @@ export function QuizPreCardModal({ courseId, lecture, kind = 'quiz', onClose, on
               <span className="text-[11px] text-slate-500 dark:text-teal-200/60 block truncate">{quiz.title}</span>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-[#071719] transition shrink-0" aria-label="إغلاق">
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <GuideVideoButton slot="exam_help" label="فيديو الشرح" variant="subtle" />
+            <button type="button" onClick={onClose} className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-[#071719] transition shrink-0" aria-label="إغلاق">
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5 flex-1">

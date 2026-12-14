@@ -1,28 +1,19 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
-import Link from 'next/link';
-import { ChevronRight, ChevronLeft, Calendar } from 'lucide-react';
+import React, { useState, useRef, useMemo } from 'react';
+import { ChevronRight, ChevronLeft } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
-import { LANDING_COURSE_FILTERS, formatGradeLevel } from '@/lib/utils/grades';
-
-interface DynamicCourse {
-  id: string;
-  title: string;
-  grade_level: string;
-  price: number;
-  is_free?: boolean;
-  thumbnail_url: string | null;
-  created_at: string;
-  description: string | null;
-}
+import { GRADE_TRACK_CARDS } from '@/lib/utils/grades';
+import { LandingGradeTracks } from './LandingGradeTracks';
+import { LandingCourseCard, type LandingCourseItem } from './LandingCourseCard';
 
 export function AvailableCoursesSection() {
   const [activeFilter, setActiveFilter] = useState('all');
   const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const trackSectionRef = useRef<HTMLDivElement>(null);
 
-  const { data: courses = [], isLoading } = useQuery<DynamicCourse[]>({
+  const { data: courses = [], isLoading } = useQuery<LandingCourseItem[]>({
     queryKey: ['available-courses-landing'],
     queryFn: async () => {
       try {
@@ -45,141 +36,141 @@ export function AvailableCoursesSection() {
     refetchOnReconnect: false,
   });
 
-  const filteredCourses = courses.filter((c) => {
-    if (activeFilter === 'all') return true;
-    if (activeFilter === 'free') return Boolean(c.is_free || Number(c.price || 0) <= 0);
-    return c.grade_level === activeFilter || c.grade_level === 'all';
-  });
+  const availableGradeCards = useMemo(() => {
+    const present = new Set(courses.map((c) => String(c.grade_level || '').trim()));
+    return GRADE_TRACK_CARDS.filter((card) => present.has(card.id));
+  }, [courses]);
+
+  const hasFreeCourse = useMemo(
+    () => courses.some((c) => Boolean(c.is_free || Number(c.price || 0) <= 0)),
+    [courses]
+  );
+
+  const dynamicFilters = useMemo(() => {
+    const items: Array<{ id: string; label: string }> = [{ id: 'all', label: 'الكل' }];
+    for (const card of availableGradeCards) {
+      items.push({ id: card.id, label: card.stage });
+    }
+    if (hasFreeCourse) {
+      items.push({ id: 'free', label: 'مجاني' });
+    }
+    return items;
+  }, [availableGradeCards, hasFreeCourse]);
+
+  const effectiveFilter = dynamicFilters.some((f) => f.id === activeFilter) ? activeFilter : 'all';
+  const showFilters = availableGradeCards.length >= 2 || (availableGradeCards.length >= 1 && hasFreeCourse);
+
+  const filteredCourses = useMemo(
+    () =>
+      courses.filter((c) => {
+        if (effectiveFilter === 'all') return true;
+        if (effectiveFilter === 'free') return Boolean(c.is_free || Number(c.price || 0) <= 0);
+        return c.grade_level === effectiveFilter || c.grade_level === 'all';
+      }),
+    [courses, effectiveFilter]
+  );
+
+  const handleSelectGradeCard = (gradeId: string) => {
+    setActiveFilter(gradeId);
+    trackSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const scroll = (direction: 'next' | 'prev') => {
     const el = scrollContainerRef.current;
     if (!el) return;
-    const distance = 280;
-    const delta = direction === 'next' ? -distance : distance;
-    el.scrollBy({ left: delta, behavior: 'smooth' });
+    el.scrollBy({ left: direction === 'next' ? -320 : 320, behavior: 'smooth' });
   };
 
   return (
-    <section className="py-4 sm:py-5 lg:py-6 bg-slate-50 dark:bg-[#071719] transition-colors" dir="rtl">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 mb-3 sm:mb-4">
-          <div>
-            <h2 className="text-base sm:text-lg lg:text-xl font-extrabold text-slate-900 dark:text-emerald-300">
-              كورساتنا المتاحة للعلوم والأحياء 🔬
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">
-              اختر صفك الدراسي وابدأ التعلم بأعلى معايير الفهم والتطبيق
-            </p>
-          </div>
+    <section id="courses" className="py-8 sm:py-10 bg-slate-50 dark:bg-[#071719] transition-colors" dir="rtl">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-8">
+        {!isLoading && (
+          <LandingGradeTracks
+            cards={availableGradeCards}
+            activeFilter={effectiveFilter}
+            onSelectGrade={handleSelectGradeCard}
+          />
+        )}
 
-          <div className="flex items-center gap-1.5 self-end md:self-auto">
-            <button
-              type="button"
-              onClick={() => scroll('prev')}
-              aria-label="السابق"
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 dark:border-teal-500/25 bg-white dark:bg-[#0D2628] text-slate-700 dark:text-slate-200 shadow-sm transition hover:bg-bio-teal hover:text-white dark:hover:bg-emerald-600"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => scroll('next')}
-              aria-label="التالي"
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 dark:border-teal-500/25 bg-white dark:bg-[#0D2628] text-slate-700 dark:text-slate-200 shadow-sm transition hover:bg-bio-teal hover:text-white dark:hover:bg-emerald-600"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
+        <div ref={trackSectionRef} className="space-y-4 scroll-mt-20">
+          <div className="flex items-end justify-between gap-3">
+            <div className="space-y-1">
+              <span className="text-xs font-bold text-bio-teal dark:text-emerald-400">
+                الكورسات المتاحة
+              </span>
+              <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
+                كورسات مستر عمار رزق
+              </h2>
+            </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 mb-3">
-          {LANDING_COURSE_FILTERS.map((f) => {
-            const isActive = activeFilter === f.id;
-            return (
+            <div className="hidden sm:flex items-center gap-2 shrink-0">
               <button
-                key={f.id}
                 type="button"
-                onClick={() => setActiveFilter(f.id)}
-                className={`rounded-xl px-2.5 py-1 text-xs font-bold transition-all shadow-sm ${
-                  isActive
-                    ? 'bg-bio-teal dark:bg-emerald-600 text-white shadow-sm'
-                    : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 dark:bg-[#0D2628] dark:text-slate-300 dark:border-teal-500/20 dark:hover:bg-[#123639]'
-                }`}
+                onClick={() => scroll('prev')}
+                aria-label="السابق"
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 dark:border-teal-500/25 bg-white dark:bg-[#0D2628] text-slate-700 dark:text-slate-200 shadow-sm transition hover:bg-bio-teal hover:text-white dark:hover:bg-emerald-600"
               >
-                {f.label}
+                <ChevronRight className="h-4 w-4" />
               </button>
-            );
-          })}
-        </div>
-
-        <div
-          ref={scrollContainerRef}
-          className="flex gap-2.5 sm:gap-3.5 overflow-x-auto scroll-smooth snap-x pb-2.5 pt-0.5 no-scrollbar"
-        >
-          {isLoading ? (
-            <div className="w-full py-8 text-center text-xs text-slate-400">جارٍ جلب الكورسات...</div>
-          ) : filteredCourses.length > 0 ? (
-            filteredCourses.map((course) => (
-              <div
-                key={course.id}
-                className="w-[225px] sm:w-[250px] shrink-0 snap-start flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-2.5 sm:p-3 shadow-sm dark:border-teal-500/20 dark:bg-[#0D2628] transition hover:shadow-md text-right"
+              <button
+                type="button"
+                onClick={() => scroll('next')}
+                aria-label="التالي"
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 dark:border-teal-500/25 bg-white dark:bg-[#0D2628] text-slate-700 dark:text-slate-200 shadow-sm transition hover:bg-bio-teal hover:text-white dark:hover:bg-emerald-600"
               >
-                <div>
-                  <div className="relative h-24 sm:h-28 w-full overflow-hidden rounded-xl bg-slate-100 dark:bg-[#071719] mb-2 flex items-center justify-center border border-slate-200/50 dark:border-teal-500/10">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={course.thumbnail_url || '/images/teacher-circle.png'}
-                      alt={course.title}
-                      loading="lazy"
-                      decoding="async"
-                      onError={(e) => { e.currentTarget.src = '/images/teacher-circle.png'; }}
-                      className="h-16 w-16 sm:h-20 sm:w-20 object-contain"
-                    />
-                  </div>
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
 
-                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white line-clamp-1">
-                    {course.title}
-                  </h3>
-
-                  <div className="mt-1.5">
-                    {(course.is_free || Number(course.price || 0) <= 0) ? (
-                      <span className="inline-block rounded-md border border-rose-400 bg-rose-50 dark:bg-rose-950/40 px-2 py-0.5 text-[11px] font-bold text-rose-600 dark:text-rose-400">
-                        كورس مجاني
-                      </span>
-                    ) : (
-                      <span className="text-xs sm:text-sm font-black text-bio-teal dark:text-emerald-400">
-                        {course.price} ج.م
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="mt-2 space-y-1 border-t border-slate-100 dark:border-teal-500/15 pt-1.5 text-[10px] sm:text-[11px] text-slate-500 dark:text-teal-200/60">
-                    <div className="flex items-center gap-1.5">
-                      <Calendar className="h-3 w-3 text-slate-400 dark:text-teal-300/60" />
-                      <span>{formatGradeLevel(course.grade_level)}</span>
-                    </div>
-                    {course.description && (
-                      <p className="line-clamp-1 text-[10px] text-slate-400">{course.description}</p>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-2.5">
-                  <Link
-                    href={`/courses/${course.id}`}
-                    prefetch={false}
-                    className="flex w-full items-center justify-center rounded-xl border border-bio-teal py-1 text-xs font-bold text-bio-teal transition hover:bg-bio-teal hover:text-white dark:border-emerald-500/50 dark:text-emerald-300 dark:hover:bg-emerald-600 dark:hover:text-white active:scale-95"
+          {!isLoading && showFilters && (
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+              {dynamicFilters.map((f) => {
+                const isActive = effectiveFilter === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setActiveFilter(f.id)}
+                    className={`min-h-[38px] whitespace-nowrap rounded-xl px-4 py-1.5 text-xs sm:text-sm font-bold transition ${
+                      isActive
+                        ? 'bg-[#134647] dark:bg-emerald-600 text-white shadow-sm'
+                        : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 dark:bg-[#0D2628] dark:text-slate-200 dark:border-teal-500/20 dark:hover:bg-[#123639]'
+                    }`}
                   >
-                    الدخول للكورس
-                  </Link>
-                </div>
-              </div>
-            ))
-          ) : (
-            <div className="w-full py-10 text-center text-xs sm:text-sm font-bold text-slate-500 dark:text-teal-200/70 border border-dashed rounded-2xl p-6">
-              سيتم نشر الكورسات قريباً 🔬
+                    {f.label}
+                  </button>
+                );
+              })}
             </div>
           )}
+
+          <div
+            ref={scrollContainerRef}
+            className="flex gap-3.5 sm:gap-4 overflow-x-auto scroll-smooth snap-x snap-mandatory pb-3 pt-1 no-scrollbar"
+          >
+            {isLoading ? (
+              Array.from({ length: 3 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="w-[86%] max-w-[340px] sm:w-[320px] shrink-0 snap-start rounded-2xl border border-slate-200 dark:border-teal-500/20 bg-white dark:bg-[#0D2628] overflow-hidden animate-pulse"
+                >
+                  <div className="aspect-video w-full bg-slate-200 dark:bg-[#071719]" />
+                  <div className="p-4 space-y-3">
+                    <div className="h-4 w-3/4 rounded bg-slate-200 dark:bg-teal-950" />
+                    <div className="h-3 w-1/2 rounded bg-slate-200 dark:bg-teal-950" />
+                    <div className="h-10 w-full rounded-xl bg-slate-200 dark:bg-teal-950" />
+                  </div>
+                </div>
+              ))
+            ) : filteredCourses.length > 0 ? (
+              filteredCourses.map((course) => <LandingCourseCard key={course.id} course={course} />)
+            ) : (
+              <div className="w-full py-12 text-center text-sm font-bold text-slate-500 dark:text-teal-200/70 border border-dashed border-slate-300 dark:border-teal-500/25 rounded-2xl p-6">
+                سيتم نشر الكورسات قريباً
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </section>

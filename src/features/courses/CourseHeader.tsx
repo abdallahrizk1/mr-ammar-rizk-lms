@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { BookOpen, CreditCard, Clock, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
 import { CourseItem } from '@/lib/data/courses-types';
+import { GuideVideoButton } from '@/components/ui/GuideVideoButton';
 
 interface CourseHeaderProps {
   course: CourseItem;
@@ -51,6 +52,7 @@ export function CourseHeader({ course, isAuthenticated }: CourseHeaderProps) {
                   غير مشترك
                 </span>
               )}
+              <GuideVideoButton slot="course_player_help" label="فيديو الشرح" variant="subtle" />
             </div>
 
             <h1 className="text-sm sm:text-lg font-black text-slate-900 dark:text-white mt-1">

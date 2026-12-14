@@ -10,7 +10,8 @@ import { InvoiceSummaryStep } from '@/features/payments/InvoiceSummaryStep';
 import { CenterCodeMethod } from '@/features/payments/CenterCodeMethod';
 import { VodafoneInstapayMethod } from '@/features/payments/VodafoneInstapayMethod';
 import { InstantActivationCelebration } from '@/features/payments/InstantActivationCelebration';
-import { loadCourseSubscribeSummary } from '@/features/courses/course-detail-loader';
+import { loadCourseSubscribeSummary, loadCourseDetailTree } from '@/features/courses/course-detail-loader';
+import { GuideVideoButton } from '@/components/ui/GuideVideoButton';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 
@@ -71,6 +72,19 @@ export default function CourseSubscribePage({ params }: PageProps) {
   const [isEnrollingFree, setIsEnrollingFree] = useState(false);
   const [freeError, setFreeError] = useState('');
 
+  const invalidateAfterActivation = (shouldPrefetchTree: boolean) => {
+    queryClient.invalidateQueries({ queryKey: ['student-courses-list'] });
+    queryClient.invalidateQueries({ queryKey: ['student-dashboard-data'] });
+    queryClient.invalidateQueries({ queryKey: ['student-account-data'] });
+    queryClient.invalidateQueries({ queryKey: ['course-detail-tree', courseId] });
+    queryClient.invalidateQueries({ queryKey: ['subscribe-course-detail', courseId] });
+    if (!courseId) return;
+    router.prefetch(`/courses/${courseId}`);
+    if (shouldPrefetchTree) {
+      void queryClient.prefetchQuery({ queryKey: ['course-detail-tree', courseId], queryFn: () => loadCourseDetailTree(courseId), staleTime: 5 * 60 * 1000 });
+    }
+  };
+
   const handleFreeActivation = async () => {
     if (!course?.id || isEnrollingFree) return;
     setIsEnrollingFree(true);
@@ -87,11 +101,7 @@ export default function CourseSubscribePage({ params }: PageProps) {
         return;
       }
       setJustActivated(true);
-      queryClient.invalidateQueries({ queryKey: ['student-courses-list'] });
-      queryClient.invalidateQueries({ queryKey: ['student-dashboard-data'] });
-      queryClient.invalidateQueries({ queryKey: ['student-account-data'] });
-      queryClient.invalidateQueries({ queryKey: ['course-detail-tree', courseId] });
-      queryClient.invalidateQueries({ queryKey: ['subscribe-course-detail', courseId] });
+      invalidateAfterActivation(true);
       setCurrentStep(2);
     } catch {
       setFreeError('تعذر الاتصال بالخادم لتفعيل الكورس المجاني');
@@ -101,14 +111,11 @@ export default function CourseSubscribePage({ params }: PageProps) {
   };
 
   const handleActivationComplete = (isCode: boolean, grantInstantAccess = true) => {
+    const pendingOnly = !isCode && !grantInstantAccess;
     setJustActivated(true);
     setIsCenterCodeActivation(isCode);
-    setIsPendingReviewOnly(!isCode && !grantInstantAccess);
-    queryClient.invalidateQueries({ queryKey: ['student-courses-list'] });
-    queryClient.invalidateQueries({ queryKey: ['student-dashboard-data'] });
-    queryClient.invalidateQueries({ queryKey: ['student-account-data'] });
-    queryClient.invalidateQueries({ queryKey: ['course-detail-tree', courseId] });
-    queryClient.invalidateQueries({ queryKey: ['subscribe-course-detail', courseId] });
+    setIsPendingReviewOnly(pendingOnly);
+    invalidateAfterActivation(!pendingOnly);
     setCurrentStep(3);
   };
 
@@ -198,12 +205,15 @@ export default function CourseSubscribePage({ params }: PageProps) {
 
           {!isFree && currentStep === 2 && (
             <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20] space-y-4">
-              <div>
-                <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-emerald-300 flex items-center gap-2">
-                  <CreditCard className="h-5 w-5 text-bio-teal dark:text-emerald-400" />
-                  <span>الخطوة 2: اختيار وسيلة الدفع والتفعيل</span>
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">اختر الطريقة الأنسب لك لتفعيل الكورس فوراً</p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm sm:text-base font-black text-slate-900 dark:text-emerald-300 flex items-center gap-2">
+                    <CreditCard className="h-5 w-5 text-bio-teal dark:text-emerald-400" />
+                    <span>الخطوة 2: اختيار طريقة الدفع</span>
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-teal-200/60 mt-0.5">اختار الطريقة الأنسب لتفعيل الكورس</p>
+                </div>
+                <GuideVideoButton slot="subscribe_help" label="فيديو الشرح" variant="subtle" />
               </div>
 
               <div className="grid grid-cols-2 gap-2">

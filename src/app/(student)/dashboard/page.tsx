@@ -5,34 +5,15 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CheckSquare, Lightbulb, Bookmark, BookOpen } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { createClient } from '@/lib/supabase/client';
-import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { STUDENT_DASHBOARD_QUERY_KEY, fetchStudentDashboardData } from '@/lib/utils/student-dashboard-query';
 import { WeeklyActivityChart } from '@/features/dashboard/WeeklyActivityChart';
 
 export default function StudentDashboardPage() {
   const router = useRouter();
 
   const { data: dashboardData, isLoading, refetch } = useQuery({
-    queryKey: ['student-dashboard-data'],
-    queryFn: async () => {
-      try {
-        const supabase = createClient();
-        const { session } = await verifyClientSession({ supabase });
-        if (!session?.user) {
-          return { __unauthenticated: true as const };
-        }
-        const { data, error } = await supabase.rpc('get_student_dashboard_data');
-        if (error && (await handleProtectedRpcAuthFailure(error, supabase))) {
-          return { __unauthenticated: true as const };
-        }
-        if (error) {
-          return { __error: error.message || 'تعذر تحميل بيانات لوحة التحكم' };
-        }
-        return data || { __error: 'تعذر تحميل بيانات لوحة التحكم' };
-      } catch {
-        return { __error: 'حدث خطأ في الاتصال بالخادم' };
-      }
-    },
+    queryKey: STUDENT_DASHBOARD_QUERY_KEY,
+    queryFn: fetchStudentDashboardData,
     staleTime: (query) => {
       const d = query.state.data as { __unauthenticated?: boolean; __error?: string } | undefined;
       return !d || d.__unauthenticated || d.__error ? 0 : 5 * 60 * 1000;

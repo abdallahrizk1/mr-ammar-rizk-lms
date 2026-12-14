@@ -89,3 +89,31 @@ export function isValidPlatformGrade(gradeLevel?: string | null): boolean {
   const val = String(gradeLevel ?? '').trim();
   return val === 'prep_3' || val === '1' || val === '2' || val === '3';
 }
+
+export type EducationTypeValue = 'general' | 'azhar' | 'languages';
+
+export function getAllowedEducationTypesForGrade(gradeLevel?: string | null): readonly EducationTypeValue[] {
+  const val = String(gradeLevel ?? '').trim();
+  if (val === '2') return ['azhar'];
+  if (val === '3') return ['general', 'azhar'];
+  return ['general', 'azhar', 'languages'];
+}
+
+export interface GradeTrackCardMeta {
+  id: 'prep_3' | '1' | '2' | '3';
+  stage: string;
+  subject: string;
+  trackHint: string;
+}
+
+export const GRADE_TRACK_CARDS: readonly GradeTrackCardMeta[] = [
+  { id: 'prep_3', stage: 'تالتة إعدادي', subject: 'العلوم', trackHint: 'تأسيس واضح' },
+  { id: '1', stage: 'أولى ثانوي', subject: 'العلوم المتكاملة', trackHint: 'النظام الجديد' },
+  { id: '2', stage: 'تانية ثانوي', subject: 'الأحياء', trackHint: 'أزهري' },
+  { id: '3', stage: 'تالتة ثانوي', subject: 'الأحياء', trackHint: 'عام وأزهري' },
+] as const;
+
+export function getGradeTrackCardMeta(gradeLevel?: string | null): GradeTrackCardMeta | null {
+  const val = String(gradeLevel ?? '').trim();
+  return GRADE_TRACK_CARDS.find((item) => item.id === val) ?? null;
+}

@@ -159,10 +159,18 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
               href={logoHref}
               prefetch={false}
               onClick={handleLogoClick}
-              className="flex items-center shrink-0"
+              className="flex items-center gap-2 min-w-0 shrink-0"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/images/logo-ammar.png" alt="شعار المنصة" width={32} height={32} className="h-7 sm:h-8 w-auto object-contain dark:brightness-0 dark:invert" />
+              <img src="/images/logo-ammar.png" alt="شعار مستر عمار رزق" width={36} height={36} className="h-8 sm:h-9 w-auto object-contain shrink-0 dark:brightness-0 dark:invert" />
+              <div className="flex flex-col text-right leading-tight min-w-0">
+                <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white whitespace-nowrap">
+                  مستر <span className="text-bio-teal dark:text-emerald-400">عمار رزق</span>
+                </span>
+                <span className="hidden sm:block text-[11px] font-semibold text-slate-500 dark:text-teal-200/70 whitespace-nowrap">
+                  علوم • علوم متكاملة • أحياء
+                </span>
+              </div>
             </Link>
           </div>
 
@@ -209,10 +217,10 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
               </div>
             ) : (
               <div className="flex items-center gap-1.5 sm:gap-2">
-                <Link href="/login" prefetch={false} className="flex items-center justify-center whitespace-nowrap rounded-xl border border-bio-teal/80 dark:border-emerald-500/50 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold text-bio-teal dark:text-emerald-300 transition hover:bg-bio-teal/10 dark:hover:bg-emerald-950/40 active:scale-95">
-                  تسجيل الدخول
+                <Link href="/login" prefetch={false} className="flex min-h-[38px] items-center justify-center whitespace-nowrap rounded-xl border border-bio-teal/80 dark:border-emerald-500/50 px-3 sm:px-4 py-1.5 text-xs font-bold text-bio-teal dark:text-emerald-300 transition hover:bg-bio-teal/10 dark:hover:bg-emerald-950/40 active:scale-95">
+                  دخول
                 </Link>
-                <Link href="/register" prefetch={false} className="flex items-center justify-center whitespace-nowrap rounded-xl bg-bio-teal dark:bg-emerald-600 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-bold text-white shadow-sm transition hover:bg-bio-deep dark:hover:bg-emerald-500 active:scale-95">
+                <Link href="/register" prefetch={false} className="flex min-h-[38px] items-center justify-center whitespace-nowrap rounded-xl bg-bio-teal dark:bg-emerald-600 px-3 sm:px-4 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-bio-deep dark:hover:bg-emerald-500 active:scale-95">
                   حساب جديد
                 </Link>
               </div>

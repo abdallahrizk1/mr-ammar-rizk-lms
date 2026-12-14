@@ -23,7 +23,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'الأستاذ عمار رزق',
+  title: 'مستر عمار رزق | علوم وعلوم متكاملة وأحياء',
   icons: {
     icon: '/images/logo-ammar.png',
     apple: '/images/logo-ammar.png',
@@ -42,7 +42,7 @@ export default function RootLayout({
           <ThemeProvider
             attribute="class"
             defaultTheme="light"
-            enableSystem
+            enableSystem={false}
             disableTransitionOnChange={true}
           >
             <InAppBrowserBanner />

@@ -19,6 +19,7 @@ import { QuizResultsTab } from '@/features/account/QuizResultsTab';
 import { HomeworkResultsTab } from '@/features/account/HomeworkResultsTab';
 import { WatchHistoryTab } from '@/features/account/WatchHistoryTab';
 import { MistakesBankTab } from '@/features/account/MistakesBankTab';
+import { GuideVideoButton } from '@/components/ui/GuideVideoButton';
 import { MobileAccountTabs } from '@/features/account/MobileAccountTabs';
 import type { StudentMistakeItem } from '@/lib/data/exam-types';
 import { loadStudentAccountData } from '@/features/account/account-data-loader';
@@ -189,14 +190,19 @@ function AccountPageContent() {
           )}
 
           {activeTab === 'mistakes' && (
-            <MistakesBankTab
-              mistakes={mistakes}
-              onMistakesUpdated={handleMistakesUpdated}
-              hasUnrevealedQuizMistakes={bundle.hasUnrevealedQuizMistakes}
-              hasUnrevealedHomeworkMistakes={bundle.hasUnrevealedHomeworkMistakes}
-              lockedQuizMistakesCount={bundle.lockedQuizMistakesCount}
-              lockedHomeworkMistakesCount={bundle.lockedHomeworkMistakesCount}
-            />
+            <div className="space-y-2.5">
+              <div className="flex justify-end empty:hidden">
+                <GuideVideoButton slot="mistakes_bank_help" label="فيديو الشرح" variant="subtle" />
+              </div>
+              <MistakesBankTab
+                mistakes={mistakes}
+                onMistakesUpdated={handleMistakesUpdated}
+                hasUnrevealedQuizMistakes={bundle.hasUnrevealedQuizMistakes}
+                hasUnrevealedHomeworkMistakes={bundle.hasUnrevealedHomeworkMistakes}
+                lockedQuizMistakesCount={bundle.lockedQuizMistakesCount}
+                lockedHomeworkMistakesCount={bundle.lockedHomeworkMistakesCount}
+              />
+            </div>
           )}
         </>
       )}
