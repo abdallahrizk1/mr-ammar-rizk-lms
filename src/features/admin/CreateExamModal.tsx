@@ -1,10 +1,16 @@
 'use client';
 
-import React from 'react';
-import type { AdminLesson } from './admin-types';
+import React, { useState, useEffect, useMemo } from 'react';
+import { formatGradeShort } from '@/lib/utils/grades';
+
+export interface CourseTreeCourseOpt { id: string; title: string; grade_level: string; }
+export interface CourseTreeModuleOpt { id: string; title: string; }
+export interface CourseTreeLinkOpt { course_id: string; module_id: string; }
+export interface CourseTreeLessonOpt { id: string; title: string; module_id: string; sort_order?: number; }
 
 interface CreateExamModalProps {
   isOpen: boolean;
+  editingExamId?: string | null;
   onClose: () => void;
   onSubmit: (e: React.FormEvent) => void;
   examType: 'quiz' | 'homework';
@@ -13,7 +19,10 @@ interface CreateExamModalProps {
   setTitle: (val: string) => void;
   selectedLessonId: string;
   setSelectedLessonId: (val: string) => void;
-  lessons: AdminLesson[];
+  courses: CourseTreeCourseOpt[];
+  modules: CourseTreeModuleOpt[];
+  courseModuleLinks: CourseTreeLinkOpt[];
+  lessons: CourseTreeLessonOpt[];
   durationMinutes: string;
   setDurationMinutes: (val: string) => void;
   passPercentage: string;
@@ -27,89 +36,106 @@ interface CreateExamModalProps {
   isSaving: boolean;
 }
 
-export function CreateExamModal({
-  isOpen,
-  onClose,
-  onSubmit,
-  examType,
-  setExamType,
-  title,
-  setTitle,
-  selectedLessonId,
-  setSelectedLessonId,
-  lessons,
-  durationMinutes,
-  setDurationMinutes,
-  passPercentage,
-  setPassPercentage,
-  maxAttempts,
-  setMaxAttempts,
-  allowReviewBeforePass,
-  setAllowReviewBeforePass,
-  shuffleQuestions,
-  setShuffleQuestions,
-  isSaving,
-}: CreateExamModalProps) {
-  if (!isOpen) return null;
+export function CreateExamModal(p: CreateExamModalProps) {
+  const [pickedCourseId, setPickedCourseId] = useState('');
+  const [pickedModuleId, setPickedModuleId] = useState('');
+
+  useEffect(() => {
+    if (!p.isOpen) return;
+    if (p.selectedLessonId) {
+      const lesson = p.lessons.find((l) => l.id === p.selectedLessonId);
+      if (lesson) {
+        setPickedModuleId(lesson.module_id);
+        const link = p.courseModuleLinks.find((lk) => lk.module_id === lesson.module_id);
+        if (link) setPickedCourseId(link.course_id);
+        return;
+      }
+    }
+    setPickedCourseId('');
+    setPickedModuleId('');
+  }, [p.isOpen, p.editingExamId, p.selectedLessonId, p.lessons, p.courseModuleLinks]);
+
+  const filteredModules = useMemo(() => {
+    if (!pickedCourseId) return [];
+    const allowedIds = new Set(p.courseModuleLinks.filter((lk) => lk.course_id === pickedCourseId).map((lk) => lk.module_id));
+    return p.modules.filter((m) => allowedIds.has(m.id));
+  }, [pickedCourseId, p.courseModuleLinks, p.modules]);
+
+  const filteredLessons = useMemo(() => {
+    if (!pickedModuleId) return [];
+    return p.lessons
+      .filter((l) => l.module_id === pickedModuleId)
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  }, [pickedModuleId, p.lessons]);
+
+  if (!p.isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" dir="rtl">
-      <form onSubmit={onSubmit} className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0D2628] p-5 space-y-3">
-        <h4 className="text-sm font-bold text-slate-900 dark:text-white">إنشاء امتحان أو واجب جديد</h4>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 overflow-y-auto" dir="rtl">
+      <form onSubmit={p.onSubmit} className="w-full max-w-md rounded-2xl bg-white dark:bg-[#0D2628] p-5 space-y-3 my-auto max-h-[92vh] overflow-y-auto">
+        <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+          {p.editingExamId ? 'تعديل إعدادات الامتحان أو الواجب' : 'إنشاء امتحان أو واجب جديد'}
+        </h4>
 
         <div>
           <label className="text-[11px] font-bold block mb-1">النوع</label>
           <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={() => setExamType('quiz')} className={`py-2 rounded-xl text-xs font-bold border ${examType === 'quiz' ? 'border-bio-teal bg-teal-50 text-bio-teal dark:bg-emerald-950/30 dark:text-emerald-300' : 'border-slate-200'}`}>كويز محاضرة</button>
-            <button type="button" onClick={() => setExamType('homework')} className={`py-2 rounded-xl text-xs font-bold border ${examType === 'homework' ? 'border-bio-teal bg-teal-50 text-bio-teal dark:bg-emerald-950/30 dark:text-emerald-300' : 'border-slate-200'}`}>واجب تطبيقي</button>
+            <button type="button" onClick={() => p.setExamType('quiz')} className={`py-2 rounded-xl text-xs font-bold border transition ${p.examType === 'quiz' ? 'border-amber-500 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300' : 'border-slate-200 dark:border-teal-500/20'}`}>كويز / امتحان</button>
+            <button type="button" onClick={() => p.setExamType('homework')} className={`py-2 rounded-xl text-xs font-bold border transition ${p.examType === 'homework' ? 'border-sky-500 bg-sky-50 text-sky-800 dark:bg-sky-950/40 dark:text-sky-300' : 'border-slate-200 dark:border-teal-500/20'}`}>واجب تطبيقي</button>
           </div>
         </div>
 
         <div>
-          <label className="text-[11px] font-bold block mb-1">عنوان الامتحان *</label>
-          <input type="text" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثال: كويز المحاضرة الأولى: الغلاف المائي والأكسجين الذائب" className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719]" required />
+          <label className="text-[11px] font-bold block mb-1">عنوان {p.examType === 'homework' ? 'الواجب' : 'الامتحان'} *</label>
+          <input type="text" value={p.title} onChange={(e) => p.setTitle(e.target.value)} placeholder={p.examType === 'homework' ? 'مثال: واجب المحاضرة الأولى' : 'مثال: كويز المحاضرة الأولى'} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719]" required />
         </div>
 
-        <div>
-          <label className="text-[11px] font-bold block mb-1">مربوط بأي محاضرة؟ *</label>
-          <select value={selectedLessonId} onChange={(e) => setSelectedLessonId(e.target.value)} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719]" required>
-            <option value="">اختر المحاضرة...</option>
-            {lessons.map((l) => (
-              <option key={l.id} value={l.id}>{l.title}</option>
-            ))}
+        <div className="space-y-2 rounded-xl bg-slate-50 dark:bg-[#071719] p-3 border border-slate-200 dark:border-teal-500/20">
+          <div className="text-[11px] font-bold text-slate-700 dark:text-teal-200">ربط بالمحاضرة (الكورس ← الباب ← المحاضرة) *</div>
+          <select value={pickedCourseId} onChange={(e) => { setPickedCourseId(e.target.value); setPickedModuleId(''); p.setSelectedLessonId(''); }} className="w-full rounded-xl border p-2 text-xs dark:bg-[#0D2628]" required>
+            <option value="">1. اختر الكورس...</option>
+            {p.courses.map((c) => <option key={c.id} value={c.id}>{formatGradeShort(c.grade_level)} • {c.title}</option>)}
+          </select>
+          <select value={pickedModuleId} onChange={(e) => { setPickedModuleId(e.target.value); p.setSelectedLessonId(''); }} disabled={!pickedCourseId} className="w-full rounded-xl border p-2 text-xs dark:bg-[#0D2628] disabled:opacity-50" required>
+            <option value="">{pickedCourseId ? (filteredModules.length ? '2. اختر الباب...' : 'لا توجد أبواب في هذا الكورس') : '2. اختر الكورس أولاً'}</option>
+            {filteredModules.map((m) => <option key={m.id} value={m.id}>{m.title}</option>)}
+          </select>
+          <select value={p.selectedLessonId} onChange={(e) => p.setSelectedLessonId(e.target.value)} disabled={!pickedModuleId} className="w-full rounded-xl border p-2 text-xs dark:bg-[#0D2628] disabled:opacity-50" required>
+            <option value="">{pickedModuleId ? (filteredLessons.length ? '3. اختر المحاضرة...' : 'لا توجد محاضرات في هذا الباب') : '3. اختر الباب أولاً'}</option>
+            {filteredLessons.map((l) => <option key={l.id} value={l.id}>{l.title}</option>)}
           </select>
         </div>
 
         <div className="grid grid-cols-3 gap-2.5">
           <div>
             <label className="text-[11px] font-bold block mb-1">المدة (دقيقة)</label>
-            <input type="number" min="1" value={durationMinutes} onChange={(e) => setDurationMinutes(e.target.value)} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719] text-left" dir="ltr" />
+            <input type="number" min="1" value={p.durationMinutes} onChange={(e) => p.setDurationMinutes(e.target.value)} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719] text-left" dir="ltr" />
           </div>
           <div>
             <label className="text-[11px] font-bold block mb-1">النجاح (%)</label>
-            <input type="number" min="0" max="100" value={passPercentage} onChange={(e) => setPassPercentage(e.target.value)} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719] text-left" dir="ltr" />
+            <input type="number" min="0" max="100" value={p.passPercentage} onChange={(e) => p.setPassPercentage(e.target.value)} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719] text-left" dir="ltr" />
           </div>
           <div>
             <label className="text-[11px] font-bold block mb-1">حد المحاولات</label>
-            <input type="number" min="1" placeholder="مفتوح" value={maxAttempts} onChange={(e) => setMaxAttempts(e.target.value)} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719] text-left" dir="ltr" />
+            <input type="number" min="1" placeholder="مفتوح" value={p.maxAttempts} onChange={(e) => p.setMaxAttempts(e.target.value)} className="w-full rounded-xl border p-2 text-base sm:text-xs dark:bg-[#071719] text-left" dir="ltr" />
           </div>
         </div>
 
         <div className="space-y-2 p-2.5 rounded-xl bg-slate-50 dark:bg-[#071719] border text-xs">
           <label className="flex items-center gap-2 cursor-pointer font-bold">
-            <input type="checkbox" checked={shuffleQuestions} onChange={(e) => setShuffleQuestions(e.target.checked)} className="h-4 w-4 rounded accent-bio-teal" />
-            <span>ترتيب الأسئلة عشوائياً لكل طالب (منع الغش)</span>
+            <input type="checkbox" checked={p.shuffleQuestions} onChange={(e) => p.setShuffleQuestions(e.target.checked)} className="h-4 w-4 rounded accent-bio-teal" />
+            <span>ترتيب الأسئلة عشوائياً لكل طالب</span>
           </label>
           <label className="flex items-center gap-2 cursor-pointer font-bold">
-            <input type="checkbox" checked={allowReviewBeforePass} onChange={(e) => setAllowReviewBeforePass(e.target.checked)} className="h-4 w-4 rounded accent-bio-teal" />
+            <input type="checkbox" checked={p.allowReviewBeforePass} onChange={(e) => p.setAllowReviewBeforePass(e.target.checked)} className="h-4 w-4 rounded accent-bio-teal" />
             <span>السماح بمراجعة الإجابات الصحيحة قبل الاجتياز</span>
           </label>
         </div>
 
         <div className="flex justify-end gap-2 pt-2">
-          <button type="button" onClick={onClose} className="px-3 py-1.5 rounded-lg border text-xs">إلغاء</button>
-          <button type="submit" disabled={isSaving} className="px-4 py-1.5 rounded-lg bg-bio-teal text-white text-xs font-bold">
-            {isSaving ? 'جارٍ الحفظ...' : 'إنشاء'}
+          <button type="button" onClick={p.onClose} className="px-3 py-1.5 rounded-lg border text-xs">إلغاء</button>
+          <button type="submit" disabled={p.isSaving} className="px-4 py-1.5 rounded-lg bg-bio-teal text-white text-xs font-bold">
+            {p.isSaving ? 'جارٍ الحفظ...' : (p.editingExamId ? 'حفظ التعديلات' : 'إنشاء')}
           </button>
         </div>
       </form>

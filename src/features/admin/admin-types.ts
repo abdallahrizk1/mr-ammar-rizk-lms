@@ -58,6 +58,7 @@ export interface AdminLessonItem {
   item_type: 'video' | 'pdf' | 'quiz' | 'homework' | 'solution_video' | 'solution_pdf';
   video_provider?: 'cloudflare_r2' | 'youtube_unlisted';
   solution_kind?: 'quiz' | 'homework' | null;
+  section_title?: string | null;
   media_meta?: Record<string, any>;
   sort_order: number;
   r2_path_or_url?: string | null;
@@ -77,6 +78,13 @@ export interface AdminExam {
   allow_review_before_pass?: boolean;
   shuffle_questions: boolean;
   questions_count?: number;
+  created_at?: string;
+  lesson_title?: string;
+  module_id?: string;
+  module_title?: string;
+  course_id?: string;
+  course_title?: string;
+  grade_level?: string;
 }
 
 export interface AdminQuestion {

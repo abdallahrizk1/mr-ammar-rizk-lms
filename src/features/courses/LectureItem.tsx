@@ -1,10 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Lock, PlayCircle, FileText, Award, BookOpen, Download, Eye, ExternalLink, ChevronDown } from 'lucide-react';
-import { LectureMaterials } from '@/lib/data/courses-types';
-import { LectureSolutionsBlock } from './LectureSolutionsBlock';
-import { LectureAssessmentActions } from './LectureAssessmentActions';
+import { Lock, ChevronDown, PlayCircle, Award, BookOpen, FolderOpen } from 'lucide-react';
+import type { LectureMaterials, LectureSection } from '@/lib/data/courses-types';
+import { LectureSectionItemRow } from './LectureSectionItemRow';
 import type { ExamReviewRequest } from './course-exam-meta-hydrator';
 
 interface LectureItemProps {
@@ -19,24 +18,64 @@ interface LectureItemProps {
   lockedLabel?: string;
 }
 
-export function LectureItem({ courseId, lecture, onPlayVideo, onOpenPdf, onOpenQuizModal, onReviewExam, reviewLoadingExamId, onNotify, lockedLabel }: LectureItemProps) {
+function getSectionStyle(title: string) {
+  if (title === 'الشرح') {
+    return {
+      bar: 'border-emerald-200/80 bg-emerald-50/70 dark:border-emerald-500/25 dark:bg-emerald-950/25',
+      title: 'text-emerald-900 dark:text-emerald-300',
+      icon: PlayCircle,
+    };
+  }
+  if (title === 'الكويز') {
+    return {
+      bar: 'border-amber-200/80 bg-amber-50/70 dark:border-amber-500/25 dark:bg-amber-950/25',
+      title: 'text-amber-900 dark:text-amber-300',
+      icon: Award,
+    };
+  }
+  if (title === 'الواجب') {
+    return {
+      bar: 'border-sky-200/80 bg-sky-50/70 dark:border-sky-500/25 dark:bg-sky-950/25',
+      title: 'text-sky-900 dark:text-sky-300',
+      icon: BookOpen,
+    };
+  }
+  return {
+    bar: 'border-teal-200/80 bg-teal-50/70 dark:border-teal-500/25 dark:bg-teal-950/25',
+    title: 'text-bio-teal dark:text-teal-300',
+    icon: FolderOpen,
+  };
+}
+
+function getSectionBadge(sec: LectureSection): string {
+  const passed = sec.items.some((i) => (i.itemType === 'quiz' || i.itemType === 'homework') && i.examMeta?.isPassed);
+  const submitted = sec.items.some((i) => (i.itemType === 'quiz' || i.itemType === 'homework') && i.examMeta?.isSubmitted);
+  if (passed) return 'تم الاجتياز ✅';
+  if (submitted) return 'تم التسليم ✅';
+  if (sec.items.length === 1) return 'عنصر واحد';
+  if (sec.items.length === 2) return 'عنصران';
+  return `${sec.items.length} عناصر`;
+}
+
+export function LectureItem({
+  courseId,
+  lecture,
+  onPlayVideo,
+  onOpenPdf,
+  onOpenQuizModal,
+  onReviewExam,
+  reviewLoadingExamId,
+  onNotify,
+  lockedLabel,
+}: LectureItemProps) {
   const [isOpen, setIsOpen] = useState(lecture.isUnlocked && lecture.order === 1);
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
 
-  const handleOpenExternalPdf = () => {
-    if (lecture.pdf.fileUrl && lecture.pdf.fileUrl !== '#') {
-      onOpenPdf(lecture.pdf.title, lecture.pdf.pagesCount, lecture.pdf.fileUrl, 'external');
-      return;
-    }
-    if (onNotify) onNotify('لم يتم إرفاق ملف PDF لهذه المحاضرة بعد');
+  const toggleSection = (title: string) => {
+    setOpenSections((prev) => ({ ...prev, [title]: !prev[title] }));
   };
 
-  const handleDownloadPdf = () => {
-    if (lecture.pdf.downloadUrl && lecture.pdf.downloadUrl !== '#') {
-      onOpenPdf(lecture.pdf.title, lecture.pdf.pagesCount, lecture.pdf.downloadUrl, 'download');
-      return;
-    }
-    if (onNotify) onNotify('لم يتم إرفاق ملف PDF لهذه المحاضرة بعد');
-  };
+  const sections = (lecture.sections || []).filter((s) => s.items.length > 0);
 
   return (
     <div
@@ -52,13 +91,13 @@ export function LectureItem({ courseId, lecture, onPlayVideo, onOpenPdf, onOpenQ
         tabIndex={0}
         onClick={() => {
           if (lecture.isUnlocked) { setIsOpen(!isOpen); return; }
-          if (onNotify) onNotify(`🔒 هذه المحاضرة مقفولة — ${lockedLabel || 'تتطلب الاشتراك واجتياز الكويز والواجب للمحاضرة السابقة أولاً'}`);
+          onNotify?.(`🔒 هذه المحاضرة مقفولة — ${lockedLabel || 'تتطلب الاشتراك واجتياز الكويز والواجب للمحاضرة السابقة أولاً'}`);
         }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             if (lecture.isUnlocked) setIsOpen(!isOpen);
-            else if (onNotify) onNotify(`🔒 هذه المحاضرة مقفولة — ${lockedLabel || 'تتطلب الاشتراك واجتياز الكويز والواجب للمحاضرة السابقة أولاً'}`);
+            else onNotify?.(`🔒 هذه المحاضرة مقفولة — ${lockedLabel || 'تتطلب الاشتراك واجتياز الكويز والواجب للمحاضرة السابقة أولاً'}`);
           }
         }}
         className={`flex items-center justify-between p-3.5 sm:p-4 gap-2 transition select-none cursor-pointer ${
@@ -84,7 +123,7 @@ export function LectureItem({ courseId, lecture, onPlayVideo, onOpenPdf, onOpenQ
             </div>
           ) : (
             <div className="flex items-center gap-2">
-              <span className="hidden md:inline-flex text-[11px] text-slate-400 font-medium">{isOpen ? 'إخفاء المحتويات' : 'عرض المحتويات'}</span>
+              <span className="hidden md:inline-flex text-[11px] text-slate-400 font-medium">{isOpen ? 'إخفاء' : 'عرض'}</span>
               <div className={`flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 dark:bg-[#071719] text-slate-600 dark:text-teal-300 transition ${isOpen ? 'text-bio-teal dark:text-emerald-400' : ''}`}>
                 <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
               </div>
@@ -94,133 +133,53 @@ export function LectureItem({ courseId, lecture, onPlayVideo, onOpenPdf, onOpenQ
       </div>
 
       {lecture.isUnlocked && isOpen && (
-        <div className="px-3.5 pb-3.5 sm:px-4 sm:pb-4 pt-1 space-y-2.5 border-t border-slate-100 dark:border-teal-500/15 animate-in fade-in duration-150">
-          {/* Element 1: Video */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-[#071719] p-3 border border-slate-200/70 dark:border-teal-500/15">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                <PlayCircle className="h-4 w-4" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-900 dark:text-white block">{lecture.video.title}</span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">
-                  {lecture.video.duration ? `المدة: ${lecture.video.duration}` : 'فيديو شرح المحاضرة'}
-                  {lecture.video.videoProvider === 'youtube_unlisted' ? ' • يوتيوب غير مدرج' : ' • بث مباشر فائق الوضوح'}
-                </span>
-              </div>
-            </div>
-            <button type="button" onClick={() => onPlayVideo(lecture.video.hlsUrl, lecture.video.title, lecture.id)} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-3.5 py-2 text-xs font-bold shadow-sm transition active:scale-95">
-              <PlayCircle className="h-3.5 w-3.5" /><span>مشاهدة المحاضرة</span>
-            </button>
-          </div>
+        <div className="px-3 pb-3 sm:px-4 sm:pb-4 pt-2 space-y-2 border-t border-slate-100 dark:border-teal-500/15">
+          {sections.length === 0 ? (
+            <p className="text-center text-xs text-slate-400 py-4">لم يتم إضافة محتوى لهذه المحاضرة بعد.</p>
+          ) : (
+            sections.map((sec) => {
+              const secOpen = !!openSections[sec.title];
+              const style = getSectionStyle(sec.title);
+              const Icon = style.icon;
+              return (
+                <div key={sec.title} className="rounded-xl border border-slate-200/80 dark:border-teal-500/20 overflow-hidden bg-slate-50/50 dark:bg-[#071719]/50">
+                  <button
+                    type="button"
+                    onClick={() => toggleSection(sec.title)}
+                    aria-expanded={secOpen}
+                    className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-right transition border-b ${secOpen ? style.bar : `${style.bar} border-b-transparent`}`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Icon className={`h-4 w-4 shrink-0 ${style.title}`} />
+                      <span className={`text-xs sm:text-sm font-black truncate ${style.title}`}>{sec.title}</span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 text-[11px] font-bold text-slate-500 dark:text-slate-300">
+                      <span>{getSectionBadge(sec)}</span>
+                      <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${secOpen ? 'rotate-180' : ''}`} />
+                    </div>
+                  </button>
 
-          {(lecture.extraVideos || []).map((ev) => (
-            <div key={ev.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-[#071719] p-3 border border-slate-200/70 dark:border-teal-500/15">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"><PlayCircle className="h-4 w-4" /></div>
-                <div>
-                  <span className="text-xs font-bold text-slate-900 dark:text-white block">{ev.title}</span>
-                  <span className="text-[10px] text-slate-400 block mt-0.5">المدة: {ev.duration}</span>
+                  {secOpen && (
+                    <div className="p-2.5 space-y-2">
+                      {sec.items.map((item) => (
+                        <LectureSectionItemRow
+                          key={item.id}
+                          courseId={courseId}
+                          lecture={lecture}
+                          item={item}
+                          onPlayVideo={onPlayVideo}
+                          onOpenPdf={onOpenPdf}
+                          onOpenQuizModal={onOpenQuizModal}
+                          onReviewExam={onReviewExam}
+                          reviewLoadingExamId={reviewLoadingExamId}
+                        />
+                      ))}
+                    </div>
+                  )}
                 </div>
-              </div>
-              <button type="button" onClick={() => onPlayVideo(ev.hlsUrl, ev.title, lecture.id)} className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-3.5 py-2 text-xs font-bold shadow-sm transition active:scale-95">
-                <PlayCircle className="h-3.5 w-3.5" /><span>مشاهدة الفيديو</span>
-              </button>
-            </div>
-          ))}
-
-          {/* Element 2: PDF */}
-          {lecture.pdf.fileUrl && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-[#071719] p-3 border border-slate-200/70 dark:border-teal-500/15">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
-                  <FileText className="h-4 w-4" />
-                </div>
-                <div>
-                  <span className="text-xs font-bold text-slate-900 dark:text-white block">{lecture.pdf.title}</span>
-                  <span className="text-[10px] text-slate-400 block mt-0.5">ملف المذكرة والملخص (PDF)</span>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button type="button" onClick={() => onOpenPdf(lecture.pdf.title, lecture.pdf.pagesCount, lecture.pdf.fileUrl, 'view')} className="inline-flex items-center gap-1 rounded-xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 text-xs font-bold hover:bg-slate-100 transition active:scale-95">
-                  <Eye className="h-3.5 w-3.5" /><span>عرض بالمنصة</span>
-                </button>
-                <button type="button" onClick={handleOpenExternalPdf} className="inline-flex items-center gap-1 rounded-xl border border-bio-teal/30 dark:border-emerald-500/30 bg-bio-teal/5 hover:bg-bio-teal hover:text-white text-bio-teal dark:text-emerald-300 px-2.5 py-1.5 text-xs font-bold transition active:scale-95">
-                  <ExternalLink className="h-3.5 w-3.5" /><span>فتح خارجياً</span>
-                </button>
-                <button type="button" onClick={handleDownloadPdf} className="inline-flex items-center gap-1 rounded-xl bg-bio-teal/10 hover:bg-bio-teal text-bio-teal hover:text-white dark:bg-emerald-500/10 dark:hover:bg-emerald-600 dark:text-emerald-300 dark:hover:text-white px-2.5 py-1.5 text-xs font-bold transition active:scale-95">
-                  <Download className="h-3.5 w-3.5" /><span>تحميل PDF</span>
-                </button>
-              </div>
-            </div>
+              );
+            })
           )}
-
-          {(lecture.extraPdfs || []).map((ep) => (
-            <div key={ep.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-[#071719] p-3 border border-slate-200/70 dark:border-teal-500/15">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400"><FileText className="h-4 w-4" /></div>
-                <div>
-                  <span className="text-xs font-bold text-slate-900 dark:text-white block">{ep.title}</span>
-                  <span className="text-[10px] text-slate-400 block mt-0.5">ملف إضافي (PDF)</span>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button type="button" onClick={() => onOpenPdf(ep.title, ep.pagesCount, ep.fileUrl, 'view')} className="inline-flex items-center gap-1 rounded-xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 text-slate-700 dark:text-slate-200 px-2.5 py-1.5 text-xs font-bold hover:bg-slate-100 transition active:scale-95"><Eye className="h-3.5 w-3.5" /><span>عرض بالمنصة</span></button>
-                <button type="button" onClick={() => onOpenPdf(ep.title, ep.pagesCount, ep.fileUrl, 'external')} className="inline-flex items-center gap-1 rounded-xl border border-bio-teal/30 dark:border-emerald-500/30 bg-bio-teal/5 hover:bg-bio-teal hover:text-white text-bio-teal dark:text-emerald-300 px-2.5 py-1.5 text-xs font-bold transition active:scale-95"><ExternalLink className="h-3.5 w-3.5" /><span>فتح خارجياً</span></button>
-                <button type="button" onClick={() => onOpenPdf(ep.title, ep.pagesCount, ep.fileUrl, 'download')} className="inline-flex items-center gap-1 rounded-xl bg-bio-teal/10 hover:bg-bio-teal text-bio-teal hover:text-white dark:bg-emerald-500/10 dark:hover:bg-emerald-600 dark:text-emerald-300 dark:hover:text-white px-2.5 py-1.5 text-xs font-bold transition active:scale-95"><Download className="h-3.5 w-3.5" /><span>تحميل PDF</span></button>
-              </div>
-            </div>
-          ))}
-
-          {/* Element 3: Quiz */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-[#071719] p-3 border border-slate-200/70 dark:border-teal-500/15">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                <Award className="h-4 w-4" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-900 dark:text-white block">{lecture.quiz.title}</span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">
-                  {lecture.quiz.id
-                    ? `${lecture.quiz.questionsCount} سؤال • ${lecture.quiz.durationMinutes} دقيقة${lecture.quiz.isPassed ? ` • تم الاجتياز بنتيجة ${lecture.quiz.studentScore ?? 0}/${lecture.quiz.questionsCount} ✅` : lecture.quiz.isSubmitted ? ` • تم التسليم (${lecture.quiz.studentScore ?? 0}/${lecture.quiz.questionsCount})` : ''}`
-                    : 'لم يتم إضافة كويز لهذه المحاضرة بعد'}
-                </span>
-              </div>
-            </div>
-            {lecture.quiz.id ? (
-              <LectureAssessmentActions kind="quiz" courseId={courseId} lecture={lecture} onOpenQuizModal={onOpenQuizModal} onReviewExam={onReviewExam} reviewLoadingExamId={reviewLoadingExamId} />
-            ) : (
-              <button type="button" disabled className="inline-flex items-center justify-center gap-1 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 px-3 py-1.5 text-xs font-bold cursor-not-allowed">
-                <Award className="h-3.5 w-3.5" /><span>غير متاح حالياً</span>
-              </button>
-            )}
-          </div>
-
-          {/* Element 4: Homework */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-[#071719] p-3 border border-slate-200/70 dark:border-teal-500/15">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400">
-                <BookOpen className="h-4 w-4" />
-              </div>
-              <div>
-                <span className="text-xs font-bold text-slate-900 dark:text-white block">{lecture.homework.title}</span>
-                <span className="text-[10px] text-slate-400 block mt-0.5">
-                  {lecture.homework.id
-                    ? `${lecture.homework.questionsCount} سؤال • الدرجة: ${lecture.homework.totalGrade}${lecture.homework.isSubmitted ? ` • تم التسليم (${lecture.homework.studentScore ?? 0}/${lecture.homework.totalGrade}) ✅` : ''}`
-                    : 'لم يتم إضافة واجب لهذه المحاضرة بعد'}
-                </span>
-              </div>
-            </div>
-            {lecture.homework.id ? (
-              <LectureAssessmentActions kind="homework" courseId={courseId} lecture={lecture} onOpenQuizModal={onOpenQuizModal} onReviewExam={onReviewExam} reviewLoadingExamId={reviewLoadingExamId} />
-            ) : (
-              <button type="button" disabled className="inline-flex items-center justify-center gap-1 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-400 dark:text-slate-500 px-3 py-1.5 text-xs font-bold cursor-not-allowed">
-                <BookOpen className="h-3.5 w-3.5" /><span>غير متاح حالياً</span>
-              </button>
-            )}
-          </div>
-
-          <LectureSolutionsBlock lecture={lecture} onPlayVideo={onPlayVideo} onOpenPdf={onOpenPdf} onNotify={onNotify} />
         </div>
       )}
     </div>

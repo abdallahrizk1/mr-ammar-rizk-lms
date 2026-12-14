@@ -20,6 +20,7 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
   const [itemType, setItemType] = React.useState<AdminLessonItem['item_type']>('video');
   const [videoProvider, setVideoProvider] = React.useState<'cloudflare_r2' | 'youtube_unlisted'>('cloudflare_r2');
   const [solutionKind, setSolutionKind] = React.useState<'quiz' | 'homework'>('quiz');
+  const [sectionTitle, setSectionTitle] = React.useState('الشرح');
   const [title, setTitle] = React.useState('');
   const [r2Path, setR2Path] = React.useState('');
   const [durationMinutes, setDurationMinutes] = React.useState('30');
@@ -40,7 +41,7 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
   const isSolutionLike = itemType === 'solution_video' || itemType === 'solution_pdf';
 
   const resetModalForAdd = () => {
-    setEditingItem(null); setItemType('video'); setVideoProvider('cloudflare_r2'); setSolutionKind('quiz');
+    setEditingItem(null); setItemType('video'); setVideoProvider('cloudflare_r2'); setSolutionKind('quiz'); setSectionTitle('الشرح');
     setTitle(''); setR2Path(''); setDurationMinutes('30'); setExactDurationSec(null); setMediaMeta({});
     setYtCheckMsg(null); setVerifiedYtId(null); setUnlockAfterExam(false); setSelectedExamId(''); setErrorMsg(null);
   };
@@ -49,6 +50,9 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
     setEditingItem(item); setItemType(item.item_type);
     const prov = item.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2';
     setVideoProvider(prov); setSolutionKind(item.solution_kind === 'homework' ? 'homework' : 'quiz');
+    const inferredSection = item.section_title?.trim()
+      || (item.item_type === 'quiz' ? 'الكويز' : item.item_type === 'homework' ? 'الواجب' : item.item_type.startsWith('solution_') ? (item.solution_kind === 'homework' ? 'الواجب' : 'الكويز') : 'الشرح');
+    setSectionTitle(inferredSection);
     setTitle(item.title || ''); const pathVal = item.r2_path_or_url || ''; setR2Path(pathVal);
     const durSec = Number(item.duration_seconds || 0);
     setExactDurationSec(durSec > 0 ? durSec : null);
@@ -81,49 +85,34 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
   };
 
   React.useEffect(() => { void fetchItems(); }, [lesson.id]);
-
   const handleVerifyYouTube = async () => {
     if (!r2Path.trim()) return;
     setIsCheckingYt(true); setYtCheckMsg(null); setErrorMsg(null);
-    const res = await inspectYouTubeUnlistedAction(r2Path.trim());
-    setIsCheckingYt(false);
+    const res = await inspectYouTubeUnlistedAction(r2Path.trim()); setIsCheckingYt(false);
     if (!res.success || !res.videoId) { setVerifiedYtId(null); setErrorMsg(res.error || 'رابط يوتيوب غير صالح'); return; }
     setR2Path(res.videoId); setVerifiedYtId(res.videoId);
     if (!title.trim() && res.title) setTitle(res.title);
     setMediaMeta((prev) => { const next: Record<string, unknown> = { ...prev, authorName: res.authorName }; delete next.thumbnailUrl; delete next.thumbnail_url; return next; });
     setYtCheckMsg(`تم التحقق: ${res.title || res.videoId} (جاهز للتضمين ✅)`);
   };
-
   const handleSaveItem = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) return;
+    e.preventDefault(); if (!title.trim()) return;
     setIsSaving(true); setErrorMsg(null);
     try {
-      const supabase = createClient();
-      const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
+      const supabase = createClient(); const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
       if (!session?.user) { setErrorMsg('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); setIsSaving(false); return; }
-
       const isExamItem = itemType === 'quiz' || itemType === 'homework';
-      if (isExamItem && !selectedExamId) {
-        setErrorMsg('يرجى اختيار الامتحان المطابق لنوع العنصر أولاً.');
-        setIsSaving(false); return;
-      }
-
+      if (isExamItem && !selectedExamId) { setErrorMsg('يرجى اختيار الامتحان المطابق لنوع العنصر أولاً.'); setIsSaving(false); return; }
       let finalPath = isExamItem ? null : (r2Path.trim() || null);
+      if (!isExamItem && !finalPath) { setErrorMsg(isVideoLike ? 'يرجى رفع فولدر الفيديو أو إدخال رابط جاهز أولاً.' : 'يرجى رفع ملف PDF أو إدخال رابط جاهز أولاً.'); setIsSaving(false); return; }
       let finalMeta = { ...mediaMeta };
-
       if (isVideoLike && videoProvider === 'youtube_unlisted') {
         const extracted = extractYouTubeVideoId(finalPath || '');
-        if (extracted && verifiedYtId === extracted) {
-          finalPath = extracted;
-        } else {
+        if (extracted && verifiedYtId === extracted) { finalPath = extracted; }
+        else {
           const ytCheck = await inspectYouTubeUnlistedAction(finalPath || '');
-          if (!ytCheck.success || !ytCheck.videoId) {
-            setErrorMsg(ytCheck.error || 'يرجى إدخال رابط يوتيوب غير مدرج صالح ومسموح بتضمينه.');
-            setIsSaving(false); return;
-          }
-          finalPath = ytCheck.videoId; setVerifiedYtId(ytCheck.videoId);
-          finalMeta = { ...finalMeta, authorName: ytCheck.authorName };
+          if (!ytCheck.success || !ytCheck.videoId) { setErrorMsg(ytCheck.error || 'يرجى إدخال رابط يوتيوب غير مدرج صالح ومسموح بتضمينه.'); setIsSaving(false); return; }
+          finalPath = ytCheck.videoId; setVerifiedYtId(ytCheck.videoId); finalMeta = { ...finalMeta, authorName: ytCheck.authorName };
         }
         delete finalMeta.thumbnailUrl; delete finalMeta.thumbnail_url;
       }
@@ -145,6 +134,7 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
         p_unlock_after_exam_id: targetUnlockExam, p_duration_seconds: computedDur,
         p_sort_order: editingItem ? editingItem.sort_order : items.length + 1,
         p_solution_kind: isSolutionLike ? solutionKind : null, p_media_meta: finalMeta,
+        p_section_title: sectionTitle.trim() || null,
       });
 
       if (error) { await handleProtectedRpcAuthFailure(error, supabase); setErrorMsg(error.message || 'تعذر حفظ العنصر'); }
@@ -206,6 +196,7 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
                     <span>{item.title}</span>
+                    {item.section_title && <span className="text-[10px] font-bold text-bio-teal dark:text-emerald-300 bg-bio-teal/10 dark:bg-emerald-500/15 px-1.5 py-0.5 rounded">{item.section_title}</span>}
                     {item.video_provider === 'youtube_unlisted' && <span className="text-[10px] text-rose-500 bg-rose-500/10 px-1.5 py-0.5 rounded">YouTube غير مدرج</span>}
                     {item.solution_kind && <span className="text-[10px] text-teal-600 dark:text-teal-300 bg-teal-500/10 px-1.5 py-0.5 rounded">{item.solution_kind === 'homework' ? 'حل الواجب' : 'حل الكويز'}</span>}
                     {item.unlock_after_exam_id && <span className="flex items-center gap-0.5 text-[10px] text-amber-600 bg-amber-500/10 px-1.5 py-0.5 rounded"><Lock className="h-2.5 w-2.5" /><span>يفتح بعد الامتحان</span></span>}
@@ -225,7 +216,9 @@ export function LessonItemManager({ lesson, courseId }: LessonItemManagerProps) 
       {isModalOpen && (
         <AddLessonItemModal
           lessonId={lesson.id} courseId={courseId} editingItemId={editingItem?.id ?? null} itemType={itemType} setItemType={setItemType}
-          solutionKind={solutionKind} setSolutionKind={setSolutionKind} videoProvider={videoProvider} setVideoProvider={setVideoProvider}
+          solutionKind={solutionKind} setSolutionKind={setSolutionKind} sectionTitle={sectionTitle} setSectionTitle={setSectionTitle}
+          existingSections={Array.from(new Set(items.map((i) => (i.section_title || '').trim()).filter(Boolean)))}
+          videoProvider={videoProvider} setVideoProvider={setVideoProvider}
           title={title} setTitle={setTitle} r2Path={r2Path} setR2Path={setR2Path} durationMinutes={durationMinutes}
           setDurationMinutes={setDurationMinutes} setExactDurationSec={setExactDurationSec} setMediaMeta={setMediaMeta}
           ytCheckMsg={ytCheckMsg} onClearYtVerification={() => { setYtCheckMsg(null); setVerifiedYtId(null); }} isCheckingYt={isCheckingYt} onVerifyYouTube={handleVerifyYouTube}

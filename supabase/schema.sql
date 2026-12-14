@@ -167,6 +167,7 @@ CREATE TABLE IF NOT EXISTS public.lesson_items (
   item_type public.lecture_item_type NOT NULL,
   video_provider TEXT NOT NULL DEFAULT 'cloudflare_r2' CHECK (video_provider IN ('cloudflare_r2', 'youtube_unlisted')),
   solution_kind TEXT DEFAULT NULL CHECK (solution_kind IS NULL OR solution_kind IN ('quiz', 'homework')),
+  section_title TEXT DEFAULT NULL CHECK (section_title IS NULL OR char_length(BTRIM(section_title)) <= 80),
   media_meta JSONB NOT NULL DEFAULT '{}'::jsonb,
   r2_path_or_url TEXT,
   exam_id UUID REFERENCES public.exams(id) ON DELETE SET NULL,
@@ -1454,8 +1455,63 @@ CREATE TRIGGER trg_audit_modules AFTER INSERT OR UPDATE ON public.modules FOR EA
 DROP TRIGGER IF EXISTS trg_audit_lesson_items ON public.lesson_items;
 CREATE TRIGGER trg_audit_lesson_items AFTER INSERT OR UPDATE ON public.lesson_items FOR EACH ROW EXECUTE FUNCTION public.log_admin_entity_audit();
 
+CREATE OR REPLACE FUNCTION public.log_activation_codes_batch_insert_audit()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_actor_id UUID;
+  v_actor_role public.user_role;
+  v_batch_count INT := 0;
+  v_course_id UUID;
+  v_price NUMERIC;
+BEGIN
+  SELECT id, role INTO v_actor_id, v_actor_role FROM public.profiles WHERE id = auth.uid();
+  IF v_actor_id IS NULL OR v_actor_role NOT IN ('super_admin', 'admin', 'assistant') THEN
+    RETURN NULL;
+  END IF;
+  SELECT COUNT(*)::INT, MIN(course_id::text)::uuid, MAX(price_amount)
+  INTO v_batch_count, v_course_id, v_price
+  FROM new_rows;
+  IF v_batch_count > 0 THEN
+    INSERT INTO public.audit_logs (actor_id, action_type, target_id, details)
+    VALUES (
+      v_actor_id,
+      'ACTIVATION_CODES_BATCH_CREATED',
+      v_course_id,
+      jsonb_build_object('table', 'activation_codes', 'count', v_batch_count, 'course_id', v_course_id, 'price_amount', v_price)
+    );
+  END IF;
+  RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.log_activation_codes_update_audit()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_actor_id UUID;
+  v_actor_role public.user_role;
+BEGIN
+  IF OLD.deleted_at IS NOT DISTINCT FROM NEW.deleted_at THEN RETURN NEW; END IF;
+  SELECT id, role INTO v_actor_id, v_actor_role FROM public.profiles WHERE id = auth.uid();
+  IF v_actor_id IS NULL OR v_actor_role NOT IN ('super_admin', 'admin', 'assistant') THEN
+    RETURN NEW;
+  END IF;
+  INSERT INTO public.audit_logs (actor_id, action_type, target_id, details)
+  VALUES (v_actor_id, 'ACTIVATION_CODES_UPDATE', NEW.id, jsonb_build_object('table', 'activation_codes', 'deleted_at', NEW.deleted_at));
+  RETURN NEW;
+END;
+$$;
+
 DROP TRIGGER IF EXISTS trg_audit_activation_codes ON public.activation_codes;
-CREATE TRIGGER trg_audit_activation_codes AFTER INSERT OR UPDATE ON public.activation_codes FOR EACH ROW EXECUTE FUNCTION public.log_admin_entity_audit();
+DROP TRIGGER IF EXISTS trg_audit_activation_codes_insert_batch ON public.activation_codes;
+CREATE TRIGGER trg_audit_activation_codes_insert_batch
+AFTER INSERT ON public.activation_codes
+REFERENCING NEW TABLE AS new_rows
+FOR EACH STATEMENT EXECUTE FUNCTION public.log_activation_codes_batch_insert_audit();
+
+DROP TRIGGER IF EXISTS trg_audit_activation_codes_update ON public.activation_codes;
+CREATE TRIGGER trg_audit_activation_codes_update
+AFTER UPDATE ON public.activation_codes
+FOR EACH ROW EXECUTE FUNCTION public.log_activation_codes_update_audit();
 
 DROP TRIGGER IF EXISTS trg_audit_settings ON public.platform_settings;
 CREATE TRIGGER trg_audit_settings AFTER UPDATE ON public.platform_settings FOR EACH ROW EXECUTE FUNCTION public.log_admin_entity_audit();
@@ -2217,7 +2273,7 @@ BEGIN
             SELECT COALESCE(jsonb_agg(
               jsonb_build_object(
                 'item_id', item_row.item_id, 'item_type', item_row.item_type, 'title', item_row.title,
-                'video_provider', item_row.video_provider, 'solution_kind', item_row.solution_kind,
+                'video_provider', item_row.video_provider, 'solution_kind', item_row.solution_kind, 'section_title', item_row.section_title,
                 'media_meta', CASE
                   WHEN item_row.video_provider = 'youtube_unlisted' THEN item_row.media_meta - 'thumbnailUrl' - 'thumbnail_url'
                   ELSE item_row.media_meta
@@ -2311,6 +2367,7 @@ BEGIN
                 ) AS effective_unlock_exam_id,
                 COALESCE(li.video_provider, 'cloudflare_r2') AS video_provider,
                 li.solution_kind,
+                li.section_title,
                 COALESCE(li.media_meta, '{}'::jsonb) AS media_meta,
                 li.sort_order,
                 li.created_at
@@ -2326,6 +2383,7 @@ BEGIN
                 NULL::UUID AS effective_unlock_exam_id,
                 'cloudflare_r2'::TEXT AS video_provider,
                 NULL::TEXT AS solution_kind,
+                NULL::TEXT AS section_title,
                 '{}'::JSONB AS media_meta,
                 900 AS sort_order,
                 e.created_at
@@ -2367,7 +2425,7 @@ BEGIN
     RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً';
   END IF;
 
-  SELECT id, lesson_id, title, item_type, video_provider, solution_kind, media_meta, r2_path_or_url, unlock_after_exam_id, duration_seconds
+  SELECT id, lesson_id, title, item_type, video_provider, solution_kind, section_title, media_meta, r2_path_or_url, unlock_after_exam_id, duration_seconds
   INTO v_item
   FROM public.lesson_items
   WHERE id = p_item_id AND deleted_at IS NULL;
@@ -2410,6 +2468,7 @@ BEGIN
     'item_type', v_item.item_type,
     'video_provider', COALESCE(v_item.video_provider, 'cloudflare_r2'),
     'solution_kind', v_item.solution_kind,
+    'section_title', v_item.section_title,
     'media_meta', COALESCE(v_item.media_meta, '{}'::jsonb),
     'r2_path_or_url', v_item.r2_path_or_url,
     'duration_seconds', v_item.duration_seconds
@@ -2417,6 +2476,7 @@ BEGIN
 END;
 $$;
 
+DROP FUNCTION IF EXISTS public.admin_upsert_lesson_item(UUID, UUID, TEXT, public.lecture_item_type, TEXT, TEXT, UUID, UUID, INT, INT, TEXT, JSONB);
 CREATE OR REPLACE FUNCTION public.admin_upsert_lesson_item(
   p_item_id UUID,
   p_lesson_id UUID,
@@ -2429,12 +2489,14 @@ CREATE OR REPLACE FUNCTION public.admin_upsert_lesson_item(
   p_duration_seconds INT DEFAULT 0,
   p_sort_order INT DEFAULT 1,
   p_solution_kind TEXT DEFAULT NULL,
-  p_media_meta JSONB DEFAULT '{}'::jsonb
+  p_media_meta JSONB DEFAULT '{}'::jsonb,
+  p_section_title TEXT DEFAULT NULL
 )
 RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_provider TEXT := COALESCE(NULLIF(BTRIM(p_video_provider), ''), 'cloudflare_r2');
   v_sol_kind TEXT := NULLIF(BTRIM(COALESCE(p_solution_kind, '')), '');
+  v_section_title TEXT := NULLIF(LEFT(BTRIM(COALESCE(p_section_title, '')), 80), '');
   v_row public.lesson_items;
 BEGIN
   IF NOT public.has_admin_permission('manage_courses') THEN
@@ -2451,11 +2513,11 @@ BEGIN
 
   IF p_item_id IS NULL THEN
     INSERT INTO public.lesson_items (
-      lesson_id, title, item_type, video_provider, solution_kind, media_meta,
+      lesson_id, title, item_type, video_provider, solution_kind, section_title, media_meta,
       r2_path_or_url, exam_id, unlock_after_exam_id, duration_seconds, sort_order
     )
     VALUES (
-      p_lesson_id, BTRIM(p_title), p_item_type, v_provider, v_sol_kind, COALESCE(p_media_meta, '{}'::jsonb),
+      p_lesson_id, BTRIM(p_title), p_item_type, v_provider, v_sol_kind, v_section_title, COALESCE(p_media_meta, '{}'::jsonb),
       NULLIF(BTRIM(COALESCE(p_r2_path_or_url, '')), ''), p_exam_id, p_unlock_after_exam_id,
       GREATEST(COALESCE(p_duration_seconds, 0), 0), GREATEST(COALESCE(p_sort_order, 1), 1)
     )
@@ -2466,6 +2528,7 @@ BEGIN
         item_type = p_item_type,
         video_provider = v_provider,
         solution_kind = v_sol_kind,
+        section_title = v_section_title,
         media_meta = COALESCE(p_media_meta, '{}'::jsonb),
         r2_path_or_url = NULLIF(BTRIM(COALESCE(p_r2_path_or_url, '')), ''),
         exam_id = p_exam_id,
@@ -3648,10 +3711,13 @@ END;
 $$;
 
 DROP FUNCTION IF EXISTS public.get_admin_audit_logs_and_trash(INT, INT);
+DROP FUNCTION IF EXISTS public.get_admin_audit_logs_and_trash(INT, INT, BOOLEAN);
 CREATE OR REPLACE FUNCTION public.get_admin_audit_logs_and_trash(
   p_page INT DEFAULT 1,
   p_page_size INT DEFAULT 20,
-  p_include_trash BOOLEAN DEFAULT true
+  p_include_trash BOOLEAN DEFAULT true,
+  p_category TEXT DEFAULT NULL,
+  p_search TEXT DEFAULT NULL
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -3663,6 +3729,8 @@ DECLARE
   v_page INT := GREATEST(1, COALESCE(p_page, 1));
   v_size INT := LEAST(100, GREATEST(1, COALESCE(p_page_size, 20)));
   v_offset INT := (v_page - 1) * v_size;
+  v_cat TEXT := NULLIF(BTRIM(COALESCE(p_category, '')), '');
+  v_search TEXT := NULLIF(BTRIM(COALESCE(p_search, '')), '');
   v_total_logs BIGINT := 0;
   v_logs JSONB := '[]'::jsonb;
   v_trash JSONB := '[]'::jsonb;
@@ -3671,29 +3739,64 @@ BEGIN
     RAISE EXCEPTION 'FORBIDDEN_SUPER_ADMIN_ONLY';
   END IF;
 
-  SELECT COUNT(*) INTO v_total_logs FROM public.audit_logs;
-
-  SELECT COALESCE(jsonb_agg(row_obj ORDER BY created_at DESC), '[]'::jsonb)
-  INTO v_logs
-  FROM (
-    SELECT
-      al.created_at,
-      jsonb_build_object(
-        'id', al.id,
-        'actor_id', al.actor_id,
-        'actor_name', COALESCE(ap.full_name, 'النظام'),
-        'actor_phone', ap.phone,
-        'actor_role', ap.role,
-        'action_type', al.action_type,
-        'target_id', al.target_id,
-        'details', al.details,
-        'created_at', al.created_at
-      ) AS row_obj
+  WITH filtered AS (
+    SELECT al.*, COALESCE(ap.full_name, 'النظام') AS actor_name, ap.phone AS actor_phone, ap.role AS actor_role
     FROM public.audit_logs al
     LEFT JOIN public.profiles ap ON ap.id = al.actor_id
+    WHERE (
+      v_cat IS NULL OR v_cat = 'all'
+      OR (v_cat = 'courses' AND (al.action_type LIKE 'COURSE_%' OR al.action_type LIKE 'MODULES_%' OR al.action_type LIKE 'LESSONS_%' OR al.action_type LIKE 'LESSON_ITEMS_%' OR al.action_type LIKE 'MANUAL_LESSON_UNLOCK_%'))
+      OR (v_cat = 'exams' AND (al.action_type LIKE 'EXAMS_%' OR al.action_type LIKE 'REGRADE_%'))
+      OR (v_cat = 'payments' AND (al.action_type LIKE 'PAYMENT_%' OR al.action_type LIKE 'ACTIVATION_CODES_%'))
+      OR (v_cat = 'staff' AND (al.action_type LIKE 'STAFF_%' OR al.action_type LIKE 'PROFILE_%' OR al.action_type LIKE 'STUDENT_%'))
+      OR (v_cat = 'settings' AND (al.action_type LIKE 'PLATFORM_SETTINGS_%' OR al.action_type LIKE 'NOTIFICATIONS_%'))
+    )
+    AND (
+      v_search IS NULL
+      OR al.action_type ILIKE '%' || v_search || '%'
+      OR COALESCE(ap.full_name, '') ILIKE '%' || v_search || '%'
+      OR COALESCE(ap.phone, '') ILIKE '%' || v_search || '%'
+      OR COALESCE(al.details::text, '') ILIKE '%' || v_search || '%'
+    )
+  )
+  SELECT COUNT(*) INTO v_total_logs FROM filtered;
+
+  WITH filtered AS (
+    SELECT al.*, COALESCE(ap.full_name, 'النظام') AS actor_name, ap.phone AS actor_phone, ap.role AS actor_role
+    FROM public.audit_logs al
+    LEFT JOIN public.profiles ap ON ap.id = al.actor_id
+    WHERE (
+      v_cat IS NULL OR v_cat = 'all'
+      OR (v_cat = 'courses' AND (al.action_type LIKE 'COURSE_%' OR al.action_type LIKE 'MODULES_%' OR al.action_type LIKE 'LESSONS_%' OR al.action_type LIKE 'LESSON_ITEMS_%' OR al.action_type LIKE 'MANUAL_LESSON_UNLOCK_%'))
+      OR (v_cat = 'exams' AND (al.action_type LIKE 'EXAMS_%' OR al.action_type LIKE 'REGRADE_%'))
+      OR (v_cat = 'payments' AND (al.action_type LIKE 'PAYMENT_%' OR al.action_type LIKE 'ACTIVATION_CODES_%'))
+      OR (v_cat = 'staff' AND (al.action_type LIKE 'STAFF_%' OR al.action_type LIKE 'PROFILE_%' OR al.action_type LIKE 'STUDENT_%'))
+      OR (v_cat = 'settings' AND (al.action_type LIKE 'PLATFORM_SETTINGS_%' OR al.action_type LIKE 'NOTIFICATIONS_%'))
+    )
+    AND (
+      v_search IS NULL
+      OR al.action_type ILIKE '%' || v_search || '%'
+      OR COALESCE(ap.full_name, '') ILIKE '%' || v_search || '%'
+      OR COALESCE(ap.phone, '') ILIKE '%' || v_search || '%'
+      OR COALESCE(al.details::text, '') ILIKE '%' || v_search || '%'
+    )
     ORDER BY al.created_at DESC
     LIMIT v_size OFFSET v_offset
-  ) sub;
+  )
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'id', f.id,
+      'actor_id', f.actor_id,
+      'actor_name', f.actor_name,
+      'actor_phone', f.actor_phone,
+      'actor_role', f.actor_role,
+      'action_type', f.action_type,
+      'target_id', f.target_id,
+      'details', f.details,
+      'created_at', f.created_at
+    ) ORDER BY f.created_at DESC
+  ), '[]'::jsonb)
+  INTO v_logs FROM filtered f;
 
   IF COALESCE(p_include_trash, true) THEN
     SELECT COALESCE(jsonb_agg(trash_obj ORDER BY deleted_at DESC), '[]'::jsonb)
@@ -3719,6 +3822,21 @@ BEGIN
     'total_logs', v_total_logs,
     'trash_items', v_trash
   );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.cleanup_old_audit_logs(p_retention_days INT DEFAULT 90)
+RETURNS INT LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_days INT := GREATEST(30, LEAST(3650, COALESCE(p_retention_days, 90)));
+  v_deleted INT := 0;
+BEGIN
+  IF auth.uid() IS NOT NULL AND NOT public.is_super_admin() THEN
+    RAISE EXCEPTION 'FORBIDDEN_SUPER_ADMIN_ONLY';
+  END IF;
+  DELETE FROM public.audit_logs WHERE created_at < NOW() - (v_days * INTERVAL '1 day');
+  GET DIAGNOSTICS v_deleted = ROW_COUNT;
+  RETURN v_deleted;
 END;
 $$;
 
@@ -3760,7 +3878,7 @@ GRANT SELECT ON public.exam_attempts, public.student_mistakes_bank, public.lesso
 GRANT SELECT, INSERT ON public.payment_receipts, public.forum_questions TO authenticated;
 GRANT SELECT ON public.course_enrollments, public.student_invoices, public.manual_lesson_unlocks, public.notifications, public.audit_logs, public.code_redemption_attempts TO authenticated;
 
-GRANT SELECT (id, lesson_id, title, item_type, video_provider, solution_kind, media_meta, exam_id, unlock_after_exam_id, duration_seconds, sort_order, created_at, deleted_at)
+GRANT SELECT (id, lesson_id, title, item_type, video_provider, solution_kind, section_title, media_meta, exam_id, unlock_after_exam_id, duration_seconds, sort_order, created_at, deleted_at)
   ON public.lesson_items TO authenticated;
 GRANT INSERT, UPDATE ON public.lesson_items TO authenticated;
 
@@ -3780,11 +3898,12 @@ GRANT EXECUTE ON FUNCTION public.get_course_tree_with_locks(UUID) TO authenticat
 GRANT EXECUTE ON FUNCTION public.get_course_detail_bundle(UUID) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_authorized_lesson_item_content(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_get_lesson_items_with_paths(UUID) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.admin_upsert_lesson_item(UUID, UUID, TEXT, public.lecture_item_type, TEXT, TEXT, UUID, UUID, INT, INT, TEXT, JSONB) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_upsert_lesson_item(UUID, UUID, TEXT, public.lecture_item_type, TEXT, TEXT, UUID, UUID, INT, INT, TEXT, JSONB, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_get_payment_receipts() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_get_forum_questions() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_admin_dashboard_stats() TO authenticated;
-GRANT EXECUTE ON FUNCTION public.get_admin_audit_logs_and_trash(INT, INT, BOOLEAN) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_admin_audit_logs_and_trash(INT, INT, BOOLEAN, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.cleanup_old_audit_logs(INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.write_profile_status_audit_log(UUID, UUID, TEXT, TIMESTAMPTZ, BOOLEAN) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_lesson_watch_completion(UUID, UUID, INT, BOOLEAN) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.start_or_resume_exam(UUID) TO authenticated;

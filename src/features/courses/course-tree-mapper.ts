@@ -1,4 +1,64 @@
-import type { CourseModule, LectureMaterials } from '@/lib/data/courses-types';
+import type { CourseModule, LectureMaterials, LectureSection, LectureSectionItem } from '@/lib/data/courses-types';
+
+const DEFAULT_SECTION_ORDER = ['الشرح', 'الكويز', 'الواجب'];
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function resolveSectionTitle(item: any): string {
+  const custom = typeof item.section_title === 'string' ? item.section_title.trim() : '';
+  if (custom) return custom;
+  if (item.item_type === 'quiz') return 'الكويز';
+  if (item.item_type === 'homework') return 'الواجب';
+  if (item.item_type === 'solution_video' || item.item_type === 'solution_pdf') {
+    return item.solution_kind === 'homework' ? 'الواجب' : 'الكويز';
+  }
+  return 'الشرح';
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function buildLectureSections(items: any[]): LectureSection[] {
+  const buckets = new Map<string, LectureSectionItem[]>();
+  for (const item of items) {
+    const title = resolveSectionTitle(item);
+    const meta = item.exam_meta;
+    const mapped: LectureSectionItem = {
+      id: item.item_id,
+      itemType: item.item_type,
+      title: item.title || 'عنصر تعليمي',
+      videoProvider: item.video_provider === 'youtube_unlisted' ? 'youtube_unlisted' : 'cloudflare_r2',
+      solutionKind: item.solution_kind || null,
+      duration: item.duration_seconds ? `${Math.max(1, Math.round(item.duration_seconds / 60))} دقيقة` : undefined,
+      durationSec: item.duration_seconds || undefined,
+      pagesCount: Math.max(1, Number(item.media_meta?.pagesCount) || 12),
+      isItemUnlocked: item.is_item_unlocked !== false,
+      examId: toValidExamId(item.exam_id) || undefined,
+      examMeta: meta ? {
+        description: meta.description,
+        questionsCount: meta.questions_count ?? 0,
+        durationMinutes: meta.duration_minutes ?? 20,
+        passingScorePercent: meta.pass_percentage ?? 50,
+        isSubmitted: Boolean(meta.student_submitted || meta.student_passed),
+        isPassed: !!meta.student_passed,
+        studentScore: meta.student_score !== undefined && meta.student_score !== null ? Number(meta.student_score) : undefined,
+        bestPercentage: meta.best_percentage !== undefined && meta.best_percentage !== null ? Number(meta.best_percentage) : undefined,
+        maxAttempts: meta.max_attempts !== undefined ? (meta.max_attempts !== null ? Number(meta.max_attempts) : null) : undefined,
+        studentAttemptsCount: meta.student_attempts_count !== undefined && meta.student_attempts_count !== null ? Number(meta.student_attempts_count) : undefined,
+        bestAttemptId: meta.best_attempt_id || undefined,
+      } : undefined,
+    };
+    const arr = buckets.get(title) || [];
+    arr.push(mapped);
+    buckets.set(title, arr);
+  }
+  const orderedKeys = Array.from(buckets.keys()).sort((a, b) => {
+    const ia = DEFAULT_SECTION_ORDER.indexOf(a);
+    const ib = DEFAULT_SECTION_ORDER.indexOf(b);
+    if (ia >= 0 && ib >= 0) return ia - ib;
+    if (ia >= 0) return -1;
+    if (ib >= 0) return 1;
+    return 0;
+  });
+  return orderedKeys.map((title) => ({ title, items: buckets.get(title) || [] }));
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -65,6 +125,7 @@ export function mapTreeDataToModules(rawTree: any[]): CourseModule[] {
         isUnlocked: !!l.is_unlocked,
         publishAt: l.publish_at ?? null,
         requiredPassPercentage: l.required_pass_percentage !== undefined ? Number(l.required_pass_percentage) : 50,
+        sections: buildLectureSections(items),
         video: {
           title: vidItem?.title || `فيديو محاضرة: ${l.title}`,
           duration: `${Math.max(1, Math.round((vidItem?.duration_seconds || 1800) / 60))} دقيقة`,

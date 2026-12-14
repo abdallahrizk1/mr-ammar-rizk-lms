@@ -33,7 +33,7 @@ export function AdminCoursesWorkspace() {
     <div className="space-y-6" dir="rtl">
       <div>
         <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
-          باني الكورسات والمناهج الدراسية 🧬
+          إدارة الكورسات والمحاضرات 🧬
         </h1>
         <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-teal-200/70">
           إضافة وتسمية الكورسات، تنظيم الأبواب، ربط الكورس الشامل، وإدارة عناصر المحاضرات

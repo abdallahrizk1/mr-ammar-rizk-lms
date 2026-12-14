@@ -22,7 +22,7 @@ export interface AdminNavItem {
 
 export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   { href: '/admin', label: 'الرئيسية والإحصائيات', icon: LayoutDashboard },
-  { href: '/admin/courses', label: 'باني الكورسات والأبواب', icon: BookOpen, requiredPermission: 'manage_courses' },
+  { href: '/admin/courses', label: 'إدارة الكورسات والمحاضرات', icon: BookOpen, requiredPermission: 'manage_courses' },
   { href: '/admin/exams', label: 'منشئ الامتحانات والواجبات', icon: FileCheck2, requiredPermission: 'manage_exams' },
   { href: '/admin/payments', label: 'المدفوعات والأكواد', icon: CreditCard, requiredPermission: 'manage_payments' },
   { href: '/admin/students', label: 'إدارة الطلاب والمتابعة', icon: Users, requiredPermission: 'manage_students' },

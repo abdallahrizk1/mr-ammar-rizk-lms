@@ -1,3 +1,34 @@
+export interface LectureSectionItem {
+  id: string;
+  itemType: 'video' | 'pdf' | 'quiz' | 'homework' | 'solution_video' | 'solution_pdf';
+  title: string;
+  videoProvider?: 'cloudflare_r2' | 'youtube_unlisted';
+  solutionKind?: 'quiz' | 'homework' | null;
+  duration?: string;
+  durationSec?: number;
+  pagesCount?: number;
+  isItemUnlocked?: boolean;
+  examId?: string;
+  examMeta?: {
+    description?: string;
+    questionsCount: number;
+    durationMinutes: number;
+    passingScorePercent: number;
+    isSubmitted: boolean;
+    isPassed: boolean;
+    studentScore?: number;
+    bestPercentage?: number;
+    maxAttempts?: number | null;
+    studentAttemptsCount?: number;
+    bestAttemptId?: string;
+  };
+}
+
+export interface LectureSection {
+  title: string;
+  items: LectureSectionItem[];
+}
+
 export interface LectureMaterials {
   id: string;
   order: number;
@@ -6,6 +37,7 @@ export interface LectureMaterials {
   isUnlocked: boolean;
   publishAt?: string | null;
   requiredPassPercentage?: number;
+  sections?: LectureSection[];
   video: {
     title: string;
     duration: string;
