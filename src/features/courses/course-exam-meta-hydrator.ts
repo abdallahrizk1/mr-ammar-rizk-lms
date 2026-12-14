@@ -127,9 +127,60 @@ export function computeDynamicCourseModules(
       const isFuture = Boolean(orig.publishAt && Date.parse(orig.publishAt) > Date.now());
       const canOptimisticallyUnlock = Boolean(prev && (prevHadLocalPass || (prev.isUnlocked && !prevServerUnlocked)));
       const isUnlocked = isAuthenticated ? (orig.isUnlocked || (!isFuture && hasCourseAccess && canOptimisticallyUnlock && prevQuizDone && prevHwDone && !!prev?.isUnlocked)) : false;
+      const updatedSections = orig.sections?.map((sec) => ({
+        ...sec,
+        items: sec.items.map((item) => {
+          if (item.itemType === 'quiz' && item.examId) {
+            const sub = submissions[item.examId];
+            if (!sub && item.examId !== orig.quiz.id) return item;
+            const prevMeta = item.examMeta;
+            const passed = Boolean(prevMeta?.isPassed || sub?.isPassed || (item.examId === orig.quiz.id && isQuizPassed));
+            const submitted = Boolean(prevMeta?.isSubmitted || passed || sub || (item.examId === orig.quiz.id && isQuizSubmitted));
+            return {
+              ...item,
+              examMeta: prevMeta ? {
+                ...prevMeta,
+                isSubmitted: submitted,
+                isPassed: passed,
+                bestPercentage: Math.max(prevMeta.bestPercentage ?? 0, sub?.isPassed ? sub.percentage : 0, item.examId === orig.quiz.id ? bestQuizPct : 0),
+                studentScore: prevMeta.studentScore ?? sub?.score,
+                bestAttemptId: prevMeta.bestAttemptId || sub?.attemptId,
+                studentAttemptsCount: Math.max(prevMeta.studentAttemptsCount ?? 0, sub?.attemptsUsed ?? (submitted ? 1 : 0)),
+              } : prevMeta,
+            };
+          }
+          if (item.itemType === 'homework' && item.examId) {
+            const sub = submissions[item.examId];
+            if (!sub && item.examId !== orig.homework.id) return item;
+            const prevMeta = item.examMeta;
+            const passed = Boolean(prevMeta?.isPassed || sub?.isPassed || (item.examId === orig.homework.id && isHwPassed));
+            const submitted = Boolean(prevMeta?.isSubmitted || passed || sub || (item.examId === orig.homework.id && isHwSubmitted));
+            return {
+              ...item,
+              examMeta: prevMeta ? {
+                ...prevMeta,
+                isSubmitted: submitted,
+                isPassed: passed,
+                bestPercentage: Math.max(prevMeta.bestPercentage ?? 0, sub?.isPassed ? sub.percentage : 0, item.examId === orig.homework.id ? bestHwPct : 0),
+                studentScore: prevMeta.studentScore ?? sub?.score,
+                bestAttemptId: prevMeta.bestAttemptId || sub?.attemptId,
+                studentAttemptsCount: Math.max(prevMeta.studentAttemptsCount ?? 0, sub?.attemptsUsed ?? (submitted ? 1 : 0)),
+              } : prevMeta,
+            };
+          }
+          if (item.itemType === 'solution_video' || item.itemType === 'solution_pdf') {
+            const unlockedNow = item.solutionKind === 'homework'
+              ? Boolean(item.isItemUnlocked || isHwSubmitted || isHwPassed)
+              : Boolean(item.isItemUnlocked || isQuizPassed);
+            return unlockedNow === item.isItemUnlocked ? item : { ...item, isItemUnlocked: unlockedNow };
+          }
+          return item;
+        }),
+      }));
       const nextLec: LectureMaterials = {
         ...orig,
         isUnlocked,
+        sections: updatedSections,
         quiz: {
           ...orig.quiz,
           isSubmitted: isQuizSubmitted,
@@ -160,7 +211,7 @@ export function computeDynamicCourseModules(
 
 export function findActiveLectureContext(modules: CourseModule[], activeLessonId?: string) {
   if (!activeLessonId) return null;
-  const baseId = activeLessonId.replace(/-(?:sol-q|sol-hw)$/i, '');
+  const baseId = activeLessonId.replace(/-sol-.*$/i, '');
   for (const mod of modules) {
     const found = mod.lectures.find((l) => l.id === baseId);
     if (found) return { moduleTitle: mod.title, lecture: found };

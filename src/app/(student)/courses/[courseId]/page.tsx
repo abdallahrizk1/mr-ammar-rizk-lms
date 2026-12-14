@@ -82,7 +82,8 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
   }, [showToast]);
 
   const handlePlayVideo = useCallback(async (hlsUrl: string, title: string, lessonId: string) => {
-    const lectureUnlocked = modules.some((m) => m.lectures.some((l) => l.isUnlocked && (l.id === lessonId || `${l.id}-sol-q` === lessonId || `${l.id}-sol-hw` === lessonId)));
+    const baseLessonId = lessonId.replace(/-sol-.*$/i, '');
+    const lectureUnlocked = modules.some((m) => m.lectures.some((l) => l.isUnlocked && l.id === baseLessonId));
     if (!data?.isAuthenticated || (!hasCourseAccess && !lectureUnlocked)) {
       showToast(!data?.isAuthenticated ? 'يرجى تسجيل الدخول أولاً لمتابعة الفيديو' : 'يرجى الاشتراك أولاً لمتابعة الفيديو', undefined, 'warning');
       return;

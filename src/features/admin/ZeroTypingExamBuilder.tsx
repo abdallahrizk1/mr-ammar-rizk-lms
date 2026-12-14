@@ -38,8 +38,8 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
         const [examsRes, coursesRes, modulesRes, linksRes, lessonsRes] = await Promise.all([
           supabase.from('exams').select('id, lesson_id, title, exam_type, duration_minutes, pass_percentage, max_attempts, allow_review_before_pass, shuffle_questions, created_at, exam_questions(id, deleted_at)').is('deleted_at', null).order('created_at', { ascending: false }).limit(500),
           supabase.from('courses').select('id, title, grade_level').is('deleted_at', null).order('created_at', { ascending: false }),
-          supabase.from('modules').select('id, title').is('deleted_at', null),
-          supabase.from('course_modules_map').select('course_id, module_id'),
+          supabase.from('modules').select('id, title, sort_order').is('deleted_at', null),
+          supabase.from('course_modules_map').select('course_id, module_id, sort_order'),
           supabase.from('lessons').select('id, title, module_id, sort_order').is('deleted_at', null).limit(1000),
         ]);
         const err = examsRes.error || coursesRes.error || modulesRes.error || linksRes.error || lessonsRes.error;
@@ -48,14 +48,18 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
           return { exams: [], courses: [], modules: [], links: [], lessons: [], error: err.message || 'تعذر تحميل الامتحانات' };
         }
         const courses = (coursesRes.data || []) as CourseTreeCourseOpt[];
-        const modules = (modulesRes.data || []) as CourseTreeModuleOpt[];
-        const links = (linksRes.data || []) as CourseTreeLinkOpt[];
+        const modules = (modulesRes.data || []) as (CourseTreeModuleOpt & { sort_order?: number })[];
+        const links = (linksRes.data || []) as (CourseTreeLinkOpt & { sort_order?: number })[];
         const lessons = (lessonsRes.data || []) as CourseTreeLessonOpt[];
         const cMap = new Map(courses.map((c) => [c.id, c]));
         const mMap = new Map(modules.map((m) => [m.id, m]));
         const lMap = new Map(lessons.map((l) => [l.id, l]));
         const modToCourse = new Map<string, string>();
-        for (const lk of links) if (!modToCourse.has(lk.module_id)) modToCourse.set(lk.module_id, lk.course_id);
+        const modOrderMap = new Map<string, number>();
+        for (const lk of links) {
+          if (!modToCourse.has(lk.module_id)) modToCourse.set(lk.module_id, lk.course_id);
+          if (!modOrderMap.has(lk.module_id)) modOrderMap.set(lk.module_id, lk.sort_order ?? 999);
+        }
 
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const enriched: AdminExam[] = (examsRes.data || []).map((ex: any) => {
@@ -69,7 +73,8 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
             max_attempts: ex.max_attempts, allow_review_before_pass: ex.allow_review_before_pass,
             shuffle_questions: ex.shuffle_questions, created_at: ex.created_at,
             questions_count: Array.isArray(ex.exam_questions) ? ex.exam_questions.filter((q: { deleted_at?: string | null }) => !q.deleted_at).length : 0,
-            lesson_title: lesson?.title, module_id: mod?.id, module_title: mod?.title,
+            lesson_title: lesson?.title, lesson_sort_order: lesson?.sort_order,
+            module_id: mod?.id, module_title: mod?.title, module_sort_order: mod ? (modOrderMap.get(mod.id) ?? mod.sort_order ?? 999) : 999,
             course_id: course?.id, course_title: course?.title, grade_level: course?.grade_level,
           };
         });
@@ -94,13 +99,21 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
 
   const filteredExams = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return allExams.filter((ex) => {
+    const list = allExams.filter((ex) => {
       if (typeFilter !== 'all' && ex.exam_type !== typeFilter) return false;
       if (gradeFilter !== 'all' && ex.grade_level !== gradeFilter) return false;
       if (courseFilter !== 'all' && ex.course_id !== courseFilter) return false;
       if (q && !`${ex.title} ${ex.lesson_title || ''} ${ex.module_title || ''} ${ex.course_title || ''}`.toLowerCase().includes(q)) return false;
       return true;
     });
+    if (courseFilter !== 'all') {
+      return [...list].sort((a, b) =>
+        (a.module_sort_order ?? 999) - (b.module_sort_order ?? 999)
+        || (a.lesson_sort_order ?? 999) - (b.lesson_sort_order ?? 999)
+        || (a.exam_type === 'quiz' ? 0 : 1) - (b.exam_type === 'quiz' ? 0 : 1)
+      );
+    }
+    return list;
   }, [allExams, typeFilter, gradeFilter, courseFilter, searchQuery]);
 
   const pageExams = useMemo(() => filteredExams.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE), [filteredExams, currentPage]);
@@ -223,7 +236,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {pageExams.map((ex) => (
-            <ExamCardItem key={ex.id} exam={ex} isSelected={selectedExamId === ex.id} onSelect={() => onSelectExam(ex)} onEdit={() => openEditModal(ex)} onDelete={() => setPendingDelete(ex)} />
+            <ExamCardItem key={ex.id} exam={ex} isSelected={selectedExamId === ex.id} hideCourseContext={courseFilter !== 'all'} onSelect={() => onSelectExam(ex)} onEdit={() => openEditModal(ex)} onDelete={() => setPendingDelete(ex)} />
           ))}
         </div>
       )}

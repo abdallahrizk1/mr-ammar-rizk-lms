@@ -2,7 +2,11 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { BookOpen, CreditCard, Clock, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { BookOpen, CreditCard, Clock, CheckCircle2, AlertCircle, Loader2, Sparkles } from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
+import { handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { CourseItem } from '@/lib/data/courses-types';
 import { GuideVideoButton } from '@/components/ui/GuideVideoButton';
 
@@ -12,7 +16,41 @@ interface CourseHeaderProps {
 }
 
 export function CourseHeader({ course, isAuthenticated }: CourseHeaderProps) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const [isNavigating, setIsNavigating] = useState(false);
+  const [isEnrollingFree, setIsEnrollingFree] = useState(false);
+  const [freeError, setFreeError] = useState('');
+
+  const handleEnrollFreeHere = async () => {
+    if (isEnrollingFree) return;
+    setIsEnrollingFree(true);
+    setFreeError('');
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.rpc('enroll_free_course', { p_course_id: course.id });
+      if (error) {
+        if (await handleProtectedRpcAuthFailure(error, supabase)) {
+          router.push(`/login?redirect=${encodeURIComponent(`/courses/${course.id}`)}`);
+          return;
+        }
+        setFreeError('تعذر الاشتراك المجاني حالياً، حاول مرة أخرى');
+        setIsEnrollingFree(false);
+        return;
+      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['course-detail-tree', course.id] }),
+        queryClient.invalidateQueries({ queryKey: ['student-courses-list'] }),
+        queryClient.invalidateQueries({ queryKey: ['student-dashboard-data'] }),
+        queryClient.invalidateQueries({ queryKey: ['student-account-data'] }),
+      ]);
+    } catch {
+      setFreeError('حدث خطأ في الاتصال بالخادم');
+    } finally {
+      setIsEnrollingFree(false);
+    }
+  };
+
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20]">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -61,6 +99,7 @@ export function CourseHeader({ course, isAuthenticated }: CourseHeaderProps) {
             <p className="text-xs text-slate-500 dark:text-teal-200/70 mt-1 max-w-2xl leading-relaxed">
               {course.tagline || course.description}
             </p>
+            {freeError && <p className="mt-1.5 text-xs font-bold text-rose-500">{freeError}</p>}
           </div>
         </div>
 
@@ -82,8 +121,19 @@ export function CourseHeader({ course, isAuthenticated }: CourseHeaderProps) {
               className="inline-flex items-center gap-1.5 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white px-4 py-2 text-xs font-bold shadow-sm transition active:scale-95"
             >
               {isNavigating ? <Loader2 className="h-4 w-4 animate-spin" /> : <CreditCard className="h-4 w-4" />}
-              <span>{isNavigating ? 'جارٍ الانتقال...' : (course.isFree ? 'تفعيل الكورس المجاني' : 'الاشتراك وتفعيل الكورس')}</span>
+              <span>{isNavigating ? 'جارٍ الانتقال...' : 'الاشتراك وتفعيل الكورس'}</span>
             </Link>
+          )}
+          {!course.isEnrolled && course.isFree && isAuthenticated === true && (
+            <button
+              type="button"
+              onClick={handleEnrollFreeHere}
+              disabled={isEnrollingFree}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 text-xs font-bold shadow-sm transition active:scale-95 disabled:opacity-60"
+            >
+              {isEnrollingFree ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+              <span>{isEnrollingFree ? 'جارٍ الإضافة...' : 'اشترك مجاناً وأضفه لكورساتي'}</span>
+            </button>
           )}
           {!course.isEnrolled && course.isFree && isAuthenticated === false && (
             <Link

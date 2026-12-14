@@ -80,8 +80,10 @@ export interface AdminExam {
   questions_count?: number;
   created_at?: string;
   lesson_title?: string;
+  lesson_sort_order?: number;
   module_id?: string;
   module_title?: string;
+  module_sort_order?: number;
   course_id?: string;
   course_title?: string;
   grade_level?: string;
