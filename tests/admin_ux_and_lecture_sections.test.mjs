@@ -86,6 +86,7 @@ test('Admin exams sort by lecture order and hide redundant course name when filt
   const builder = read('src/features/admin/ZeroTypingExamBuilder.tsx');
   assert.match(builder, /lesson_sort_order/);
   assert.match(builder, /hideCourseContext=\{courseFilter !== 'all'\}/);
+  assert.doesNotMatch(builder, /from\('modules'\)\.select\([^)]*sort_order/);
   const card = read('src/features/admin/ExamCardItem.tsx');
   assert.match(card, /محاضرة \{ex\.lesson_sort_order\}/);
   assert.match(card, /hideCourseContext/);

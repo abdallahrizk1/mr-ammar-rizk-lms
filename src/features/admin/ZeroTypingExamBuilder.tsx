@@ -38,7 +38,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
         const [examsRes, coursesRes, modulesRes, linksRes, lessonsRes] = await Promise.all([
           supabase.from('exams').select('id, lesson_id, title, exam_type, duration_minutes, pass_percentage, max_attempts, allow_review_before_pass, shuffle_questions, created_at, exam_questions(id, deleted_at)').is('deleted_at', null).order('created_at', { ascending: false }).limit(500),
           supabase.from('courses').select('id, title, grade_level').is('deleted_at', null).order('created_at', { ascending: false }),
-          supabase.from('modules').select('id, title, sort_order').is('deleted_at', null),
+          supabase.from('modules').select('id, title').is('deleted_at', null),
           supabase.from('course_modules_map').select('course_id, module_id, sort_order'),
           supabase.from('lessons').select('id, title, module_id, sort_order').is('deleted_at', null).limit(1000),
         ]);
@@ -48,7 +48,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
           return { exams: [], courses: [], modules: [], links: [], lessons: [], error: err.message || 'تعذر تحميل الامتحانات' };
         }
         const courses = (coursesRes.data || []) as CourseTreeCourseOpt[];
-        const modules = (modulesRes.data || []) as (CourseTreeModuleOpt & { sort_order?: number })[];
+        const modules = (modulesRes.data || []) as CourseTreeModuleOpt[];
         const links = (linksRes.data || []) as (CourseTreeLinkOpt & { sort_order?: number })[];
         const lessons = (lessonsRes.data || []) as CourseTreeLessonOpt[];
         const cMap = new Map(courses.map((c) => [c.id, c]));
@@ -74,7 +74,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
             shuffle_questions: ex.shuffle_questions, created_at: ex.created_at,
             questions_count: Array.isArray(ex.exam_questions) ? ex.exam_questions.filter((q: { deleted_at?: string | null }) => !q.deleted_at).length : 0,
             lesson_title: lesson?.title, lesson_sort_order: lesson?.sort_order,
-            module_id: mod?.id, module_title: mod?.title, module_sort_order: mod ? (modOrderMap.get(mod.id) ?? mod.sort_order ?? 999) : 999,
+            module_id: mod?.id, module_title: mod?.title, module_sort_order: mod ? (modOrderMap.get(mod.id) ?? 999) : 999,
             course_id: course?.id, course_title: course?.title, grade_level: course?.grade_level,
           };
         });
