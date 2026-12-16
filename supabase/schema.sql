@@ -409,6 +409,7 @@ ALTER TABLE public.exam_attempts ADD COLUMN IF NOT EXISTS solved_questions INT N
 ALTER TABLE public.exam_attempts ADD COLUMN IF NOT EXISTS correct_answers_count INT NOT NULL DEFAULT 0;
 ALTER TABLE public.lesson_items ADD COLUMN IF NOT EXISTS video_provider TEXT NOT NULL DEFAULT 'cloudflare_r2';
 ALTER TABLE public.lesson_items ADD COLUMN IF NOT EXISTS solution_kind TEXT DEFAULT NULL;
+ALTER TABLE public.lesson_items ADD COLUMN IF NOT EXISTS section_title TEXT DEFAULT NULL;
 ALTER TABLE public.lesson_items ADD COLUMN IF NOT EXISTS media_meta JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE public.manual_lesson_unlocks ADD COLUMN IF NOT EXISTS reason TEXT;
 ALTER TABLE public.login_sessions ADD COLUMN IF NOT EXISTS last_logout_at TIMESTAMPTZ;
@@ -3471,7 +3472,7 @@ BEGIN
       jsonb_build_object(
         'id', cs.id, 'title', cs.title, 'description', cs.description, 'thumbnail_url', cs.thumbnail_url,
         'price', cs.price, 'grade_level', cs.grade_level, 'education_type', cs.education_type,
-        'is_bundle', cs.is_bundle, 'is_free', cs.is_free, 'is_suggested', cs.is_suggested, 'created_at', cs.created_at,
+        'is_bundle', cs.is_bundle, 'is_free', (COALESCE(cs.is_free, false) OR COALESCE(cs.price, 0) <= 0), 'is_suggested', cs.is_suggested, 'created_at', cs.created_at,
         'lectures_count', cs.lectures_count,
         'is_enrolled', (cs.has_direct OR cs.covered_by_bundle),
         'hidden_in_my_courses', (NOT cs.is_bundle AND cs.covered_by_bundle),
@@ -3749,9 +3750,9 @@ BEGIN
       v_cat IS NULL OR v_cat = 'all'
       OR (v_cat = 'courses' AND (al.action_type LIKE 'COURSE_%' OR al.action_type LIKE 'MODULES_%' OR al.action_type LIKE 'LESSONS_%' OR al.action_type LIKE 'LESSON_ITEMS_%' OR al.action_type LIKE 'MANUAL_LESSON_UNLOCK_%'))
       OR (v_cat = 'exams' AND (al.action_type LIKE 'EXAMS_%' OR al.action_type LIKE 'REGRADE_%'))
-      OR (v_cat = 'payments' AND (al.action_type LIKE 'PAYMENT_%' OR al.action_type LIKE 'ACTIVATION_CODES_%'))
+      OR (v_cat = 'payments' AND (al.action_type LIKE 'PAYMENT_%' OR al.action_type LIKE 'ACTIVATION_CODES_%' OR al.action_type LIKE 'ADMIN_ENROLLMENT_%'))
       OR (v_cat = 'staff' AND (al.action_type LIKE 'STAFF_%' OR al.action_type LIKE 'PROFILE_%' OR al.action_type LIKE 'STUDENT_%'))
-      OR (v_cat = 'settings' AND (al.action_type LIKE 'PLATFORM_SETTINGS_%' OR al.action_type LIKE 'NOTIFICATIONS_%'))
+      OR (v_cat = 'settings' AND (al.action_type LIKE 'PLATFORM_SETTINGS_%' OR al.action_type LIKE 'NOTIFICATIONS_%' OR al.action_type = 'DIRECT_STUDENT_NOTIFICATION_SENT'))
     )
     AND (
       v_search IS NULL
@@ -3771,9 +3772,9 @@ BEGIN
       v_cat IS NULL OR v_cat = 'all'
       OR (v_cat = 'courses' AND (al.action_type LIKE 'COURSE_%' OR al.action_type LIKE 'MODULES_%' OR al.action_type LIKE 'LESSONS_%' OR al.action_type LIKE 'LESSON_ITEMS_%' OR al.action_type LIKE 'MANUAL_LESSON_UNLOCK_%'))
       OR (v_cat = 'exams' AND (al.action_type LIKE 'EXAMS_%' OR al.action_type LIKE 'REGRADE_%'))
-      OR (v_cat = 'payments' AND (al.action_type LIKE 'PAYMENT_%' OR al.action_type LIKE 'ACTIVATION_CODES_%'))
+      OR (v_cat = 'payments' AND (al.action_type LIKE 'PAYMENT_%' OR al.action_type LIKE 'ACTIVATION_CODES_%' OR al.action_type LIKE 'ADMIN_ENROLLMENT_%'))
       OR (v_cat = 'staff' AND (al.action_type LIKE 'STAFF_%' OR al.action_type LIKE 'PROFILE_%' OR al.action_type LIKE 'STUDENT_%'))
-      OR (v_cat = 'settings' AND (al.action_type LIKE 'PLATFORM_SETTINGS_%' OR al.action_type LIKE 'NOTIFICATIONS_%'))
+      OR (v_cat = 'settings' AND (al.action_type LIKE 'PLATFORM_SETTINGS_%' OR al.action_type LIKE 'NOTIFICATIONS_%' OR al.action_type = 'DIRECT_STUDENT_NOTIFICATION_SENT'))
     )
     AND (
       v_search IS NULL

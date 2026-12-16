@@ -34,6 +34,11 @@ test('Schema defines admin_get_student_full_report with DISTINCT ON, LIMITs, no 
 
   const forumPolicyMatch = schema.match(/CREATE POLICY "forum_select"[\s\S]*?;/);
   assert.ok(forumPolicyMatch && forumPolicyMatch[0].includes("has_admin_permission('manage_students')"));
+
+  assert.match(schema, /ALTER TABLE public\.lesson_items ADD COLUMN IF NOT EXISTS section_title TEXT DEFAULT NULL;/);
+  assert.match(schema, /'is_free',\s*\(COALESCE\(cs\.is_free, false\) OR COALESCE\(cs\.price, 0\) <= 0\)/);
+  assert.match(schema, /al\.action_type LIKE 'ADMIN_ENROLLMENT_%'/);
+  assert.match(schema, /al\.action_type = 'DIRECT_STUDENT_NOTIFICATION_SENT'/);
 });
 
 test('Tiered server actions enforce manage_students vs manage_payments, UPSERT, active extend, and auto session revocation on suspend', () => {
