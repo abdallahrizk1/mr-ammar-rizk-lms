@@ -173,7 +173,7 @@ export async function createR2DownloadPresignedUrl({
   const credentialScope = `${dateStamp}/auto/s3/aws4_request`;
   const rawPath = new URL(`https://${host}/${bucketName}/${safeKey}`).pathname;
   let decodedPath = rawPath;
-  try { decodedPath = decodeURIComponent(rawPath.replace(/\+/g, ' ')); } catch {}
+  try { decodedPath = decodeURIComponent(rawPath); } catch {}
   const encodedPath = encodeRfc3986(encodeURIComponent(decodedPath).replace(/%2F/g, '/'));
   const canonicalQuery =
     `X-Amz-Algorithm=AWS4-HMAC-SHA256` +

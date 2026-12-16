@@ -141,7 +141,9 @@ export async function GET(
     }
 
     const signedUrl = await createR2DownloadPresignedUrl({ objectKey: targetKey, expiresInSeconds: FOUR_HOURS_SEC });
-    return NextResponse.redirect(signedUrl, 302);
+    const redirectRes = NextResponse.redirect(signedUrl, 302);
+    redirectRes.headers.set('Cache-Control', 'private, no-store');
+    return redirectRes;
   } catch {
     return NextResponse.json({ error: 'HLS_PROXY_ERROR' }, { status: 500 });
   }

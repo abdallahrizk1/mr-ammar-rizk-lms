@@ -493,8 +493,25 @@ test('Server Actions Security, Cache-Control Signing, YouTube Inspector, and 3-S
       if (spec === '@/lib/server/image-security') return fakeImgSecMod;
       if (spec === '@/lib/server/r2-presign') return r2PresignMod;
       if (spec === '@/lib/supabase/server') return { createClient: async () => fakeAuthSb };
+      if (spec === '@/lib/utils/youtube-url') return ytUtil;
       return require(spec);
     });
+
+    // Verify R2 download presign preserves literal '+' as '%2B' (not '%20') in URL path
+    const plusSigned = await r2PresignMod.createR2DownloadPresignedUrl({
+      objectKey: 'videos/c1/lesson+1/seg+01.ts',
+      expiresInSeconds: 300,
+    });
+    assert.ok(plusSigned.includes('/videos/c1/lesson%2B1/seg%2B01.ts?'), `Expected %2B in presigned path, got: ${plusSigned}`);
+    assert.equal(plusSigned.includes('lesson%201'), false, 'Plus sign in path must never be converted to space');
+
+    // Verify HLS route 302 Cache-Control, iOS Safari setQuality reset, and YouTube iframe allow fullscreen
+    const hlsRouteSrc = fs.readFileSync(path.join(rootDir, 'src/app/api/hls/[itemId]/[...segment]/route.ts'), 'utf8');
+    assert.match(hlsRouteSrc, /redirectRes\.headers\.set\('Cache-Control',\s*'private, no-store'\)/);
+    const hlsEngineSrc = fs.readFileSync(path.join(rootDir, 'src/features/video-player/useHlsEngine.ts'), 'utf8');
+    assert.match(hlsEngineSrc, /isNativeHlsRef\.current && videoRef\.current[\s\S]*?setQuality\('تلقائي'\)/);
+    const ytBridgeSrc = fs.readFileSync(path.join(rootDir, 'src/features/video-player/useYouTubePlayerBridge.ts'), 'utf8');
+    assert.match(ytBridgeSrc, /web-share; fullscreen/);
 
     assert.equal(uploadActions.getUploadPresignedUrlAction, undefined, 'Abandoned unrestricted getUploadPresignedUrlAction must remain removed (P0 #6)');
 

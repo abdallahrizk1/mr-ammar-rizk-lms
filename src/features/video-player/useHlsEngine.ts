@@ -106,7 +106,7 @@ export function useHlsEngine({
         activeManifestUrlRef.current = refreshedUrl; setFatalError(null);
         const resumeAt = videoRef.current?.currentTime || initialStartPosRef.current || 0;
         if (hlsRef.current) { hlsRef.current.stopLoad(); hlsRef.current.loadSource(refreshedUrl); hlsRef.current.startLoad(resumeAt > 0 ? resumeAt : -1); videoRef.current?.play().catch(() => {}); }
-        else if (isNativeHlsRef.current && videoRef.current) { const v = videoRef.current; v.src = refreshedUrl; try { v.load(); } catch {} seekNativeWhenReady(v, resumeAt, playbackRateRef.current, true); }
+        else if (isNativeHlsRef.current && videoRef.current) { const v = videoRef.current; setQuality('تلقائي'); v.src = refreshedUrl; try { v.load(); } catch {} seekNativeWhenReady(v, resumeAt, playbackRateRef.current, true); }
       } else if (refresh403CountRef.current >= 3) setFatalError('انتهت صلاحية رابط البث، اضغط إعادة المحاولة.');
     } catch { if (refresh403CountRef.current >= 3) setFatalError('تعذر تحديث رابط البث، تأكد من اتصالك بالإنترنت.'); }
     finally { isRefreshing403Ref.current = false; }

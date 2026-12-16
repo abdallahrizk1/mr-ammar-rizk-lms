@@ -2,14 +2,9 @@
 
 import { requireAuthenticatedCaller, requireAdminCaller, checkPersistentRateLimit } from '@/lib/server/admin-auth-guard';
 import { validateUploadedWebpFile, validateUploadedImageFile, validateUploadedAudioFile } from '@/lib/server/image-security';
-import {
-  hasR2ServerConfig,
-  createR2UploadPresignedUrl,
-  createR2DownloadPresignedUrl,
-  uploadBufferToR2,
-  deleteObjectFromR2,
-} from '@/lib/server/r2-presign';
+import { hasR2ServerConfig, createR2UploadPresignedUrl, createR2DownloadPresignedUrl, uploadBufferToR2, deleteObjectFromR2 } from '@/lib/server/r2-presign';
 import { createClient as createServerSupabase } from '@/lib/supabase/server';
+import { extractYouTubeVideoId } from '@/lib/utils/youtube-url';
 
 export type UploadFolder = 'forum' | 'receipts' | 'questions' | 'courses' | 'forum-voices';
 export interface PresignUploadResponse {
@@ -221,8 +216,16 @@ export async function resolveAuthorizedMediaUrlAction(itemId: string): Promise<{
       return { success: false, error: 'رابط المحتوى غير مرفق بعد' };
     }
     if (data.video_provider === 'youtube_unlisted') {
-      const thumbnailUrl = /^[a-zA-Z0-9_-]{11}$/.test(rawUrl) ? `https://i.ytimg.com/vi/${rawUrl}/hqdefault.jpg` : undefined;
-      return { success: true, url: rawUrl, title: data.title, itemType: data.item_type, videoProvider: 'youtube_unlisted', thumbnailUrl };
+      const ytId = extractYouTubeVideoId(rawUrl);
+      const thumbnailUrl = ytId ? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg` : undefined;
+      return { success: true, url: ytId || rawUrl, title: data.title, itemType: data.item_type, videoProvider: 'youtube_unlisted', thumbnailUrl };
+    }
+    if (hasR2ServerConfig() && isTrustedPublicR2Url(rawUrl)) {
+      const pathOnly = new URL(rawUrl).pathname.replace(/^\/+/, '');
+      const baseDir = pathOnly.includes('/') ? pathOnly.slice(0, pathOnly.lastIndexOf('/')) : '';
+      if (pathOnly.toLowerCase().endsWith('.m3u8') && baseDir.includes('/')) {
+        return { success: true, url: `/api/hls/${itemId}/${pathOnly.split('/').pop() || 'master.m3u8'}`, title: data.title, itemType: data.item_type, videoProvider: data.video_provider };
+      }
     }
     if (rawUrl.startsWith('r2://') || (!/^https?:\/\//i.test(rawUrl) && !rawUrl.startsWith('/'))) {
       const clean = rawUrl.replace(/^r2:\/\//i, '').replace(/^\/+/, '');

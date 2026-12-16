@@ -239,6 +239,7 @@ test('Upload Server Actions: enforces session auth, folder/mime rules, WebP magi
       };
     }
     if (spec === '@/lib/server/image-security') return imgSecMod;
+    if (spec === '@/lib/utils/youtube-url') return transpileTs('src/lib/utils/youtube-url.ts', (k) => require(k));
     return require(spec);
   });
 
@@ -570,6 +571,7 @@ test('Review Fixes: solution mapper isolation, R2 URL normalization + valid WebP
       };
     }
     if (spec === '@/lib/server/image-security') return imgSecMod;
+    if (spec === '@/lib/utils/youtube-url') return transpileTs('src/lib/utils/youtube-url.ts', (k) => require(k));
     return require(spec);
   });
 

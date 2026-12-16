@@ -144,7 +144,7 @@ export function useYouTubePlayerBridge({
               const iframe = ev.target.getIframe?.() as HTMLIFrameElement | undefined;
               if (iframe) {
                 iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-                iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share');
+                iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen');
                 iframe.removeAttribute('loading');
               }
               const dur = Number(ev.target.getDuration?.() || 0); if (dur > 0) durationRef.current = dur;

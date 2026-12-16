@@ -535,6 +535,7 @@ test('Audit P0/P1 Server Modules: R2 Public/Private Routing, Image/Audio Securit
         };
       }
       if (s === '@/lib/server/image-security') return imgSec;
+      if (s === '@/lib/utils/youtube-url') return transpileTs('src/lib/utils/youtube-url.ts', (k) => require(k));
       return require(s);
     });
 
@@ -924,6 +925,7 @@ test('Reviewer Regressions — HLS Proxy Hardening, Receipt Prefix, Admin Sessio
         };
       }
       if (s === '@/lib/server/image-security') return imgSec;
+      if (s === '@/lib/utils/youtube-url') return transpileTs('src/lib/utils/youtube-url.ts', (k) => require(k));
       return require(s);
     });
 
@@ -936,6 +938,26 @@ test('Reviewer Regressions — HLS Proxy Hardening, Receipt Prefix, Admin Sessio
     const courseHls = await uploadMod.resolveAuthorizedMediaUrlAction('11111111-1111-4111-8111-111111111111');
     assert.equal(courseHls.success, true);
     assert.equal(courseHls.url, '/api/hls/11111111-1111-4111-8111-111111111111/master.m3u8', 'Any r2:// .m3u8 must route through /api/hls/ proxy');
+
+    // Verify HTTPS on trusted NEXT_PUBLIC_R2_PUBLIC_DOMAIN (.m3u8) & full YouTube URL extraction
+    process.env.NEXT_PUBLIC_R2_PUBLIC_DOMAIN = 'https://cdn.ammar.test';
+    let dynamicRpcRow = { r2_path_or_url: 'https://cdn.ammar.test/videos/c1/l1/master.m3u8?v=2', title: 'درس', item_type: 'video', video_provider: 'cloudflare_r2' };
+    const uploadMod2 = transpileTs('src/app/actions/upload-actions.ts', (s) => {
+      if (s === '@/lib/server/admin-auth-guard') return { requireAuthenticatedCaller: async () => ({ user: { id: 'u1' } }), requireAdminCaller: async () => ({ user: { id: 'admin-1' } }), checkPersistentRateLimit: async () => true };
+      if (s === '@/lib/supabase/server') return { createClient: async () => ({ rpc: async () => ({ data: dynamicRpcRow, error: null }) }) };
+      if (s === '@/lib/server/r2-presign') return { hasR2ServerConfig: () => true, createR2DownloadPresignedUrl: async () => 'https://r2.signed.example/get', createR2UploadPresignedUrl: async () => 'https://r2.signed.example/put', uploadBufferToR2: async ({ objectKey }) => ({ objectKey, publicUrl: `r2://${objectKey}` }), deleteObjectFromR2: async () => true };
+      if (s === '@/lib/server/image-security') return imgSec;
+      if (s === '@/lib/utils/youtube-url') return transpileTs('src/lib/utils/youtube-url.ts', (k) => require(k));
+      return require(s);
+    });
+    const httpsHls = await uploadMod2.resolveAuthorizedMediaUrlAction('11111111-1111-4111-8111-111111111111');
+    assert.equal(httpsHls.success, true);
+    assert.equal(httpsHls.url, '/api/hls/11111111-1111-4111-8111-111111111111/master.m3u8', 'Trusted HTTPS public-domain .m3u8 must route through /api/hls/ proxy');
+    dynamicRpcRow = { r2_path_or_url: 'https://youtu.be/dQw4w9WgXcQ?t=15', title: 'يوتيوب', item_type: 'video', video_provider: 'youtube_unlisted' };
+    const ytFullUrl = await uploadMod2.resolveAuthorizedMediaUrlAction('11111111-1111-4111-8111-111111111111');
+    assert.equal(ytFullUrl.success, true);
+    assert.equal(ytFullUrl.url, 'dQw4w9WgXcQ');
+    assert.equal(ytFullUrl.thumbnailUrl, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg');
 
     // 3. HLS Proxy: reject PDF item_type, reject shallow root key, reject bad extension, normalize ./ + ?query + #EXT-X-KEY, sign with 4h TTL, accept trusted CDN HTTPS
     process.env.NEXT_PUBLIC_R2_PUBLIC_DOMAIN = 'https://cdn.ammar.test';
@@ -985,6 +1007,12 @@ test('Reviewer Regressions — HLS Proxy Hardening, Receipt Prefix, Admin Sessio
     assert.ok(rewritten.includes('URI="https://signed.r2/videos/c1/l1/v1/enc.key"'));
     assert.equal(rewritten.includes('https://signed.r2/videos/c1/escape.ts'), false, 'Out-of-prefix ../ URI must never be signed');
     assert.ok(signedCalls.length >= 2 && signedCalls.every((c) => c.expiresInSeconds === 14400), 'Segments & keys must be signed with 4h (14400s) TTL');
+
+    const segRedirect = await hlsRoute.GET(new Request('http://localhost/api/hls/11111111-1111-4111-8111-111111111111/audio/seg_001.ts'), {
+      params: Promise.resolve({ itemId: '11111111-1111-4111-8111-111111111111', segment: ['audio', 'seg_001.ts'] }),
+    });
+    assert.equal(segRedirect.status, 302);
+    assert.equal(segRedirect.headers.get('cache-control'), 'private, no-store', '302 segment redirect must carry Cache-Control: private, no-store');
 
     // 4. Edge refresh clears stale chunked auth cookies & forwards refreshed cookie header downstream
     const secret = 'test-edge-secret-32-chars-minimum!';
