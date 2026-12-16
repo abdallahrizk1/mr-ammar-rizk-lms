@@ -171,21 +171,21 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#040D0E] text-slate-900 dark:text-slate-100 transition-colors" dir="rtl">
+    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#040D0E] text-slate-900 dark:text-slate-100 transition-colors print:bg-white print:text-slate-900" dir="rtl">
       <AdminTopNavbar
         user={user}
         onlineCount={onlineCount}
         onToggleMobileMenu={() => setIsMobileMenuOpen((o) => !o)}
       />
 
-      <div className="flex flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 mt-3 sm:mt-4 mb-8 gap-4 sm:gap-6">
+      <div className="flex flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 mt-3 sm:mt-4 mb-8 gap-4 sm:gap-6 print:block print:max-w-none print:m-0 print:p-0">
         <AdminSidebar
           user={user}
-          className="hidden md:flex rounded-2xl shadow-sm h-[calc(100vh-90px)] sticky top-20 shrink-0"
+          className="hidden md:flex rounded-2xl shadow-sm h-[calc(100vh-90px)] sticky top-20 shrink-0 print:hidden"
         />
 
         {isMobileMenuOpen && (
-          <div className="fixed inset-0 z-50 md:hidden flex" dir="rtl">
+          <div className="fixed inset-0 z-50 md:hidden flex print:hidden" dir="rtl">
             <div
               className="fixed inset-0 bg-black/60 backdrop-blur-sm"
               onClick={() => setIsMobileMenuOpen(false)}

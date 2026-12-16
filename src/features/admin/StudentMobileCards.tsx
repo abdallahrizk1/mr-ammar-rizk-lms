@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { Eye } from 'lucide-react';
 import { formatEducationType, formatGradeShort } from '@/lib/utils/grades';
 import type { AdminStudentProfile } from './StudentManager';
@@ -8,13 +9,11 @@ import type { AdminStudentProfile } from './StudentManager';
 interface StudentMobileCardsProps {
   students: AdminStudentProfile[];
   onToggleVerification: (studentId: string, currentStatus: boolean) => void;
-  onSelectStudent: (student: AdminStudentProfile) => void;
 }
 
 export function StudentMobileCards({
   students,
   onToggleVerification,
-  onSelectStudent,
 }: StudentMobileCardsProps) {
   return (
     <div className="md:hidden space-y-2.5" dir="rtl">
@@ -63,14 +62,14 @@ export function StudentMobileCards({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onSelectStudent(s)}
+          <Link
+            prefetch={false}
+            href={`/admin/students/${s.id}`}
             className="w-full py-2 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white font-bold hover:bg-bio-deep transition text-xs inline-flex items-center justify-center gap-1.5"
           >
             <Eye className="h-3.5 w-3.5" />
-            <span>فتح الملف الكامل والإجراءات</span>
-          </button>
+            <span>فتح الملف والتقرير الشامل</span>
+          </Link>
         </div>
       ))}
     </div>

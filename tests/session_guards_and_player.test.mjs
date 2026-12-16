@@ -490,8 +490,8 @@ test('Regression Guards: account redirect, subscribe/center-code guards, login r
   const securityTab = read('features', 'account', 'SecurityAndSessionsTab.tsx');
   assert.ok(securityTab.includes('verifyClientSession') && !securityTab.includes('.auth.getUser('), 'SecurityAndSessionsTab must use verifyClientSession()');
 
-  const detailModal = read('features', 'admin', 'StudentDetailModal.tsx');
-  assert.ok(detailModal.includes('verifyClientSession') && detailModal.includes('handleProtectedRpcAuthFailure') && !detailModal.includes('.auth.getUser('), 'StudentDetailModal must use verifyClientSession() and handle unlock errors');
+  const unlocksCard = read('features', 'admin', 'student-report', 'StudentManualUnlocksCard.tsx');
+  assert.ok(unlocksCard.includes('verifyClientSession') && unlocksCard.includes('handleProtectedRpcAuthFailure') && !unlocksCard.includes('.auth.getUser('), 'StudentManualUnlocksCard must use verifyClientSession() and handle unlock errors');
 
   const subscribePage = read('app', '(student)', 'courses', '[courseId]', 'subscribe', 'page.tsx');
   assert.ok(!subscribePage.includes('addTemporaryEnrolledCourse'), 'subscribe/page.tsx must not import or call dead addTemporaryEnrolledCourse');

@@ -19,7 +19,7 @@ export function AdminSidebar({ user, className = '', onItemClick }: AdminSidebar
 
   return (
     <aside
-      className={`w-56 lg:w-64 bg-white dark:bg-[#091D20] border border-slate-200/80 dark:border-teal-500/20 p-3.5 flex flex-col justify-between transition-colors ${className}`}
+      className={`w-56 lg:w-64 bg-white dark:bg-[#091D20] border border-slate-200/80 dark:border-teal-500/20 p-3.5 flex flex-col justify-between transition-colors print:hidden ${className}`}
       dir="rtl"
     >
       <div className="space-y-1 overflow-y-auto">
@@ -28,7 +28,9 @@ export function AdminSidebar({ user, className = '', onItemClick }: AdminSidebar
         </div>
 
         {accessibleItems.map((item) => {
-          const isActive = pathname === item.href;
+          const isActive =
+            pathname === item.href ||
+            (item.href !== '/admin' && pathname.startsWith(`${item.href}/`));
           const Icon = item.icon;
 
           return (

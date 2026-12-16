@@ -462,7 +462,7 @@ test('Account Data Loader & Source Invariants: real percentages, no mock charts,
   assert.equal(read('features', 'dashboard', 'WeeklyActivityChart.tsx').includes('[15, 30, 20, 45, 10, 35, 25]'), false);
   assert.equal(read('app', '(student)', 'dashboard', 'page.tsx').includes('* 20'), false);
   assert.equal(read('features', 'payments', 'VodafoneInstapayMethod.tsx').includes('Math.min(receiptFile.size'), false);
-  assert.equal(read('features', 'admin', 'StudentDetailModal.tsx').includes("reason: '"), false);
+  assert.equal(read('features', 'admin', 'student-report', 'StudentManualUnlocksCard.tsx').includes("reason: '"), false);
   assert.ok(read('features', 'admin', 'LessonItemManager.tsx').includes('admin_get_lesson_items_with_paths'));
   assert.ok(read('features', 'admin', 'ActivationCodeGenerator.tsx').includes('getRandomValues'));
   assert.equal(read('features', 'admin', 'ActivationCodeGenerator.tsx').includes('|| 350'), false);
@@ -712,7 +712,8 @@ test('Curriculum Alignment: Prep 3 Sciences & Sec 1 Integrated Sciences grades, 
     'features/admin/AdminTopNavbar.tsx',
     'features/admin/CourseModal.tsx',
     'features/admin/NotificationSender.tsx',
-    'features/admin/StudentDetailModal.tsx',
+    'features/admin/student-report/student-report-whatsapp.ts',
+    'features/admin/student-report/StudentPrintableReport.tsx',
     'features/account/StudentProfileCard.tsx',
     'features/courses/PdfViewerModal.tsx',
     'lib/utils/pdf-actions.ts',

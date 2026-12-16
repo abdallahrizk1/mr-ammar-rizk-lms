@@ -54,7 +54,16 @@ const ACTION_LABELS: Record<string, string> = {
   STAFF_CREATED: 'إضافة مساعد جديد',
   STAFF_UPDATED: 'تحديث بيانات مساعد',
   STAFF_DELETED: 'حذف مساعد',
+  STAFF_PASSWORD_RESET: 'تغيير كلمة سر طالب / مساعد',
   PROFILE_STATUS_CHANGE: 'تغيير حالة حساب',
+  PROFILE_STATUS_UPDATED: 'تحديث حالة حساب طالب',
+  STUDENT_PROFILE_EDITED: 'تعديل بيانات طالب',
+  STUDENT_SESSIONS_REVOKED: 'تسجيل خروج إجباري لطالب',
+  DIRECT_STUDENT_NOTIFICATION_SENT: 'إرسال إشعار مباشر لطالب',
+  ADMIN_ENROLLMENT_GRANTED: 'منح اشتراك كورس يدوياً',
+  ADMIN_ENROLLMENT_EXTENDED: 'تمديد اشتراك كورس',
+  ADMIN_ENROLLMENT_REVOKED: 'إيقاف اشتراك كورس',
+  ADMIN_ENROLLMENT_REACTIVATED: 'إعادة تفعيل اشتراك كورس',
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

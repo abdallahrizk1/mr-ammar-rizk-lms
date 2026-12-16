@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Search, Download, Eye, GraduationCap } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
@@ -9,7 +10,6 @@ import { PaginationControls } from '@/components/ui/PaginationControls';
 import { formatEducationType, formatGradeShort } from '@/lib/utils/grades';
 import { normalizeDigits } from '@/lib/utils/input-normalizer';
 import { formatCairoDate } from '@/lib/utils/date-format';
-import { StudentDetailModal } from './StudentDetailModal';
 import { StudentMobileCards } from './StudentMobileCards';
 
 const PAGE_SIZE = 20;
@@ -44,7 +44,6 @@ export function StudentManager() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalStudents, setTotalStudents] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
-  const [selectedStudent, setSelectedStudent] = useState<AdminStudentProfile | null>(null);
   const prevSearchRef = useRef('');
 
   useEffect(() => {
@@ -174,7 +173,6 @@ export function StudentManager() {
         <StudentMobileCards
           students={students}
           onToggleVerification={toggleVerification}
-          onSelectStudent={setSelectedStudent}
         />
         <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-right text-xs">
@@ -217,14 +215,14 @@ export function StudentManager() {
                     )}
                   </td>
                   <td className="p-2.5 text-center">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedStudent(s)}
+                    <Link
+                      prefetch={false}
+                      href={`/admin/students/${s.id}`}
                       className="px-2.5 py-1 rounded-lg bg-bio-teal dark:bg-emerald-600 text-white font-bold hover:bg-bio-deep transition text-[11px] inline-flex items-center gap-1"
                     >
                       <Eye className="h-3 w-3" />
-                      <span>الملف الكامل</span>
-                    </button>
+                      <span>الملف والتقرير</span>
+                    </Link>
                   </td>
                 </tr>
               ))}
@@ -235,14 +233,6 @@ export function StudentManager() {
       )}
 
       <PaginationControls currentPage={currentPage} totalItems={totalStudents} pageSize={PAGE_SIZE} onPageChange={setCurrentPage} itemLabel="طالب" />
-
-      {selectedStudent && (
-        <StudentDetailModal
-          student={selectedStudent}
-          onClose={() => setSelectedStudent(null)}
-          onRefresh={() => fetchStudents(currentPage)}
-        />
-      )}
     </div>
   );
 }

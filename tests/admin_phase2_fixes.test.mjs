@@ -76,8 +76,8 @@ test('BUG-ADM-07, BUG-ADM-12, BUG-ADM-14, BUG-ADM-05, BUG-ADM-08: UI & Middlewar
   assert.match(studentMgr, /normalizeDigits\(debouncedQuery\)/);
   assert.match(studentMgr, /StudentMobileCards/);
 
-  const studentModal = read('src/features/admin/StudentDetailModal.tsx');
-  assert.match(studentModal, /instant_activation_banned: !instantBanState/);
+  const studentActions = read('src/features/admin/student-report/StudentActionsTab.tsx');
+  assert.match(studentActions, /instant_activation_banned: !student\.instant_activation_banned/);
 
   const terms = read('src/app/terms/page.tsx');
   assert.match(terms, /DynamicRefundPolicy/);

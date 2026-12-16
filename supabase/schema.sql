@@ -479,6 +479,7 @@ CREATE INDEX IF NOT EXISTS idx_lesson_completions_student ON public.lesson_compl
 CREATE INDEX IF NOT EXISTS idx_activation_codes_course ON public.activation_codes(course_id);
 CREATE INDEX IF NOT EXISTS idx_activation_codes_used_by ON public.activation_codes(used_by);
 CREATE INDEX IF NOT EXISTS idx_code_attempts_student_hourly ON public.code_redemption_attempts(student_id, created_at DESC) WHERE succeeded = false;
+CREATE INDEX IF NOT EXISTS idx_code_attempts_student_all ON public.code_redemption_attempts(student_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_receipts_student_hourly ON public.payment_receipts(student_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_enrollments_student_active ON public.course_enrollments(student_id, status);
 CREATE INDEX IF NOT EXISTS idx_enrollments_course ON public.course_enrollments(course_id);
@@ -1812,6 +1813,7 @@ CREATE POLICY "forum_select" ON public.forum_questions FOR SELECT TO authenticat
 USING (
   ((SELECT public.is_active_user((SELECT auth.uid()))) AND (student_id = (SELECT auth.uid()) OR is_public = true))
   OR (SELECT public.has_admin_permission('manage_forum'))
+  OR (SELECT public.has_admin_permission('manage_students'))
 );
 
 DROP POLICY IF EXISTS "forum_insert" ON public.forum_questions;
@@ -3840,6 +3842,818 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.admin_get_student_full_report(p_student_id UUID)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_can_manage_payments BOOLEAN := false;
+  v_student JSONB;
+  v_courses JSONB := '[]'::jsonb;
+  v_daily_watch JSONB := '[]'::jsonb;
+  v_watch_history JSONB := '[]'::jsonb;
+  v_exam_attempts JSONB := '[]'::jsonb;
+  v_pending_assessments JSONB := '[]'::jsonb;
+  v_mistakes_by_exam JSONB := '[]'::jsonb;
+  v_payments JSONB;
+  v_sessions JSONB := '[]'::jsonb;
+  v_forum JSONB := '[]'::jsonb;
+  v_manual_unlocks JSONB := '[]'::jsonb;
+  v_available_courses JSONB := '[]'::jsonb;
+  v_unlockable_tree JSONB := '[]'::jsonb;
+  v_active_courses_count INT := 0;
+  v_total_enrollments_count INT := 0;
+  v_total_enrolled_lessons INT := 0;
+  v_completed_enrolled_lessons INT := 0;
+  v_total_watch_seconds BIGINT := 0;
+  v_watch_7d_seconds BIGINT := 0;
+  v_quizzes_attempted INT := 0;
+  v_quizzes_passed INT := 0;
+  v_quizzes_avg NUMERIC := 0;
+  v_homeworks_attempted INT := 0;
+  v_homeworks_passed INT := 0;
+  v_homeworks_avg NUMERIC := 0;
+  v_pending_quizzes INT := 0;
+  v_pending_homeworks INT := 0;
+  v_quiz_mistakes INT := 0;
+  v_hw_mistakes INT := 0;
+  v_devices_count INT := 0;
+  v_last_active_at TIMESTAMPTZ := NULL;
+  v_logouts_today INT := 0;
+  v_logouts_week INT := 0;
+  v_forum_total INT := 0;
+  v_forum_pending INT := 0;
+  v_manual_unlocks_count INT := 0;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.has_admin_permission('manage_students') THEN
+    RAISE EXCEPTION 'FORBIDDEN_MANAGE_STUDENTS_REQUIRED';
+  END IF;
+
+  IF p_student_id IS NULL THEN
+    RAISE EXCEPTION 'INVALID_STUDENT_ID';
+  END IF;
+
+  v_can_manage_payments := public.has_admin_permission('manage_payments');
+
+  SELECT jsonb_build_object(
+    'id', p.id,
+    'full_name', p.full_name,
+    'phone', p.phone,
+    'parent_phone', p.parent_phone,
+    'grade_level', p.grade_level,
+    'education_type', p.education_type,
+    'governorate', p.governorate,
+    'gender', p.gender,
+    'review_status', p.review_status,
+    'is_verified_by_admin', p.is_verified_by_admin,
+    'instant_activation_banned', p.instant_activation_banned,
+    'created_at', p.created_at,
+    'updated_at', p.updated_at
+  )
+  INTO v_student
+  FROM public.profiles p
+  WHERE p.id = p_student_id
+    AND p.role = 'student'
+    AND p.deleted_at IS NULL;
+
+  IF v_student IS NULL THEN
+    RAISE EXCEPTION 'STUDENT_NOT_FOUND';
+  END IF;
+
+  SELECT
+    COUNT(*)::INT,
+    COUNT(*) FILTER (
+      WHERE ce.status IN ('active', 'temp_active')
+        AND (ce.expires_at IS NULL OR ce.expires_at > NOW())
+    )::INT
+  INTO v_total_enrollments_count, v_active_courses_count
+  FROM public.course_enrollments ce
+  JOIN public.courses c ON c.id = ce.course_id AND c.deleted_at IS NULL
+  WHERE ce.student_id = p_student_id;
+
+  SELECT
+    COUNT(DISTINCT l.id)::INT,
+    COUNT(DISTINCT l.id) FILTER (WHERE lc.id IS NOT NULL)::INT
+  INTO v_total_enrolled_lessons, v_completed_enrolled_lessons
+  FROM public.course_enrollments ce
+  JOIN public.courses c ON c.id = ce.course_id AND c.deleted_at IS NULL
+  JOIN public.course_modules_map cmm ON cmm.course_id = c.id
+  JOIN public.modules m ON m.id = cmm.module_id AND m.deleted_at IS NULL
+  JOIN public.lessons l ON l.module_id = m.id AND l.deleted_at IS NULL
+  LEFT JOIN public.lesson_completions lc ON lc.lesson_id = l.id AND lc.student_id = p_student_id AND lc.is_completed = true
+  WHERE ce.student_id = p_student_id
+    AND ce.status IN ('active', 'temp_active')
+    AND (ce.expires_at IS NULL OR ce.expires_at > NOW());
+
+  SELECT
+    GREATEST(
+      COALESCE((SELECT SUM(dwl.watched_seconds)::BIGINT FROM public.daily_watch_logs dwl WHERE dwl.student_id = p_student_id), 0),
+      COALESCE((SELECT SUM(lc.watched_duration_seconds)::BIGINT FROM public.lesson_completions lc WHERE lc.student_id = p_student_id), 0)
+    ),
+    COALESCE((
+      SELECT SUM(dwl.watched_seconds)::BIGINT
+      FROM public.daily_watch_logs dwl
+      WHERE dwl.student_id = p_student_id
+        AND dwl.activity_date >= ((NOW() AT TIME ZONE 'Africa/Cairo')::date - INTERVAL '6 days')::date
+    ), 0)
+  INTO v_total_watch_seconds, v_watch_7d_seconds;
+
+  SELECT COALESCE(jsonb_agg(course_obj ORDER BY course_obj->>'is_active' DESC, course_obj->>'enrolled_at' DESC), '[]'::jsonb)
+  INTO v_courses
+  FROM (
+    SELECT jsonb_build_object(
+      'enrollment_id', ce.id,
+      'course_id', c.id,
+      'title', c.title,
+      'grade_level', c.grade_level,
+      'education_type', c.education_type,
+      'is_bundle', c.is_bundle,
+      'is_free', c.is_free,
+      'price', c.price,
+      'status', ce.status::text,
+      'effective_status', CASE
+        WHEN ce.status IN ('active', 'temp_active') AND ce.expires_at IS NOT NULL AND ce.expires_at <= NOW() THEN 'expired'
+        ELSE ce.status::text
+      END,
+      'is_active', (ce.status IN ('active', 'temp_active') AND (ce.expires_at IS NULL OR ce.expires_at > NOW())),
+      'enrollment_method', ce.enrollment_method::text,
+      'is_temporary_activation', ce.is_temporary_activation,
+      'enrolled_at', ce.enrolled_at,
+      'expires_at', ce.expires_at,
+      'total_lessons', COALESCE(lesson_stats.total_lessons, 0),
+      'completed_lessons', COALESCE(lesson_stats.completed_lessons, 0),
+      'progress_pct', CASE
+        WHEN COALESCE(lesson_stats.total_lessons, 0) > 0
+        THEN ROUND((COALESCE(lesson_stats.completed_lessons, 0)::NUMERIC / lesson_stats.total_lessons::NUMERIC) * 100)::INT
+        ELSE 0
+      END,
+      'watched_seconds', COALESCE(lesson_stats.watched_seconds, 0),
+      'lessons', COALESCE(lesson_stats.lessons_json, '[]'::jsonb)
+    ) AS course_obj
+    FROM public.course_enrollments ce
+    JOIN public.courses c ON c.id = ce.course_id AND c.deleted_at IS NULL
+    LEFT JOIN LATERAL (
+      SELECT
+        COUNT(l.id)::INT AS total_lessons,
+        COUNT(l.id) FILTER (WHERE lc.id IS NOT NULL)::INT AS completed_lessons,
+        COALESCE(SUM(COALESCE(lc.watched_duration_seconds, 0)), 0)::BIGINT AS watched_seconds,
+        jsonb_agg(
+          jsonb_build_object(
+            'lesson_id', l.id,
+            'lesson_title', l.title,
+            'module_id', m.id,
+            'module_title', m.title,
+            'module_sort_order', cmm.sort_order,
+            'lesson_sort_order', l.sort_order,
+            'is_completed', (lc.id IS NOT NULL),
+            'completed_at', lc.completed_at,
+            'watched_duration_seconds', COALESCE(lc.watched_duration_seconds, 0),
+            'is_manually_unlocked', (mlu.id IS NOT NULL)
+          ) ORDER BY cmm.sort_order ASC, l.sort_order ASC
+        ) AS lessons_json
+      FROM public.course_modules_map cmm
+      JOIN public.modules m ON m.id = cmm.module_id AND m.deleted_at IS NULL
+      JOIN public.lessons l ON l.module_id = m.id AND l.deleted_at IS NULL
+      LEFT JOIN public.lesson_completions lc ON lc.lesson_id = l.id AND lc.student_id = p_student_id AND lc.is_completed = true
+      LEFT JOIN public.manual_lesson_unlocks mlu ON mlu.lesson_id = l.id AND mlu.student_id = p_student_id
+      WHERE cmm.course_id = c.id
+    ) lesson_stats ON true
+    WHERE ce.student_id = p_student_id
+  ) c_rows;
+
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'activity_date', d.activity_date,
+      'watched_seconds', d.watched_seconds
+    ) ORDER BY d.activity_date ASC
+  ), '[]'::jsonb)
+  INTO v_daily_watch
+  FROM (
+    SELECT dwl.activity_date, dwl.watched_seconds
+    FROM public.daily_watch_logs dwl
+    WHERE dwl.student_id = p_student_id
+      AND dwl.activity_date >= ((NOW() AT TIME ZONE 'Africa/Cairo')::date - INTERVAL '13 days')::date
+    ORDER BY dwl.activity_date DESC
+    LIMIT 14
+  ) d;
+
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'id', wh.id,
+      'lesson_id', wh.lesson_id,
+      'lesson_title', wh.lesson_title,
+      'course_title', wh.course_title,
+      'watched_duration_seconds', wh.watched_duration_seconds,
+      'completed_at', wh.completed_at
+    ) ORDER BY wh.completed_at DESC
+  ), '[]'::jsonb)
+  INTO v_watch_history
+  FROM (
+    SELECT lc.id, lc.lesson_id, COALESCE(l.title, 'محاضرة') AS lesson_title, COALESCE(c.title, '') AS course_title, lc.watched_duration_seconds, lc.completed_at
+    FROM public.lesson_completions lc
+    LEFT JOIN public.lessons l ON l.id = lc.lesson_id
+    LEFT JOIN public.courses c ON c.id = lc.course_id
+    WHERE lc.student_id = p_student_id
+    ORDER BY lc.completed_at DESC
+    LIMIT 30
+  ) wh;
+
+  SELECT
+    COUNT(*) FILTER (WHERE e.exam_type = 'quiz')::INT,
+    COUNT(*) FILTER (WHERE e.exam_type = 'quiz' AND ea.passed = true)::INT,
+    COALESCE(ROUND(AVG(ea.score_percentage) FILTER (WHERE e.exam_type = 'quiz'), 1), 0),
+    COUNT(*) FILTER (WHERE e.exam_type = 'homework')::INT,
+    COUNT(*) FILTER (WHERE e.exam_type = 'homework' AND ea.passed = true)::INT,
+    COALESCE(ROUND(AVG(ea.score_percentage) FILTER (WHERE e.exam_type = 'homework'), 1), 0)
+  INTO
+    v_quizzes_attempted, v_quizzes_passed, v_quizzes_avg,
+    v_homeworks_attempted, v_homeworks_passed, v_homeworks_avg
+  FROM public.exam_attempts ea
+  JOIN public.exams e ON e.id = ea.exam_id
+  WHERE ea.student_id = p_student_id
+    AND ea.status IN ('submitted', 'expired_submitted');
+
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'id', att.id,
+      'exam_id', att.exam_id,
+      'exam_title', att.exam_title,
+      'exam_type', att.exam_type,
+      'lesson_id', att.lesson_id,
+      'lesson_title', att.lesson_title,
+      'module_title', att.module_title,
+      'course_id', att.course_id,
+      'course_title', att.course_title,
+      'course_ids', att.course_ids,
+      'status', att.status,
+      'score', att.score,
+      'total_points', att.total_points,
+      'score_percentage', att.score_percentage,
+      'pass_percentage', att.pass_percentage,
+      'passed', att.passed,
+      'total_questions', att.total_questions,
+      'solved_questions', att.solved_questions,
+      'correct_answers_count', att.correct_answers_count,
+      'started_at', att.started_at,
+      'submitted_at', att.submitted_at,
+      'duration_seconds_taken', att.duration_seconds_taken
+    ) ORDER BY COALESCE(att.submitted_at, att.started_at) DESC
+  ), '[]'::jsonb)
+  INTO v_exam_attempts
+  FROM (
+    SELECT
+      ea.id,
+      ea.exam_id,
+      COALESCE(e.title, 'اختبار') AS exam_title,
+      COALESCE(e.exam_type::text, 'quiz') AS exam_type,
+      e.lesson_id,
+      COALESCE(l.title, '') AS lesson_title,
+      COALESCE(m.title, '') AS module_title,
+      best_course.course_id,
+      COALESCE(best_course.course_title, '') AS course_title,
+      COALESCE(mapped_courses.course_ids, '[]'::jsonb) AS course_ids,
+      ea.status,
+      ea.score,
+      COALESCE((
+        SELECT SUM(eq.points)
+        FROM public.exam_questions eq
+        WHERE eq.exam_id = ea.exam_id
+          AND eq.deleted_at IS NULL
+          AND (cardinality(ea.assigned_question_ids) = 0 OR eq.id = ANY(ea.assigned_question_ids))
+      ), ea.total_questions) AS total_points,
+      ea.score_percentage,
+      COALESCE(e.pass_percentage, 50) AS pass_percentage,
+      ea.passed,
+      ea.total_questions,
+      ea.solved_questions,
+      ea.correct_answers_count,
+      ea.started_at,
+      ea.submitted_at,
+      CASE
+        WHEN ea.submitted_at IS NOT NULL THEN GREATEST(0, EXTRACT(EPOCH FROM (ea.submitted_at - ea.started_at))::INT)
+        ELSE NULL
+      END AS duration_seconds_taken
+    FROM public.exam_attempts ea
+    JOIN public.exams e ON e.id = ea.exam_id
+    LEFT JOIN public.lessons l ON l.id = e.lesson_id
+    LEFT JOIN public.modules m ON m.id = l.module_id
+    LEFT JOIN LATERAL (
+      SELECT c.id AS course_id, c.title AS course_title
+      FROM public.course_modules_map cmm
+      JOIN public.courses c ON c.id = cmm.course_id AND c.deleted_at IS NULL
+      WHERE cmm.module_id = l.module_id
+      ORDER BY (
+        EXISTS (
+          SELECT 1 FROM public.course_enrollments ce2
+          WHERE ce2.student_id = p_student_id AND ce2.course_id = c.id
+        )
+      ) DESC, c.is_bundle ASC, cmm.sort_order ASC
+      LIMIT 1
+    ) best_course ON true
+    LEFT JOIN LATERAL (
+      SELECT jsonb_agg(DISTINCT cmm2.course_id) AS course_ids
+      FROM public.course_modules_map cmm2
+      JOIN public.courses c2 ON c2.id = cmm2.course_id AND c2.deleted_at IS NULL
+      WHERE cmm2.module_id = l.module_id
+    ) mapped_courses ON true
+    WHERE ea.student_id = p_student_id
+    ORDER BY COALESCE(ea.submitted_at, ea.started_at) DESC
+    LIMIT 200
+  ) att;
+
+  WITH pending_unique AS (
+    SELECT DISTINCT ON (e.id)
+      e.id AS exam_id,
+      e.title,
+      e.exam_type::text AS exam_type,
+      e.pass_percentage,
+      e.duration_minutes,
+      l.id AS lesson_id,
+      l.title AS lesson_title,
+      m.title AS module_title,
+      c.id AS course_id,
+      c.title AS course_title,
+      cmm.sort_order AS module_sort_order,
+      l.sort_order AS lesson_sort_order,
+      COALESCE((
+        SELECT jsonb_agg(DISTINCT ce_all.course_id)
+        FROM public.course_enrollments ce_all
+        JOIN public.course_modules_map cmm_all ON cmm_all.course_id = ce_all.course_id
+        WHERE ce_all.student_id = p_student_id
+          AND ce_all.status IN ('active', 'temp_active')
+          AND (ce_all.expires_at IS NULL OR ce_all.expires_at > NOW())
+          AND cmm_all.module_id = m.id
+      ), jsonb_build_array(c.id)) AS course_ids
+    FROM public.course_enrollments ce
+    JOIN public.courses c ON c.id = ce.course_id AND c.deleted_at IS NULL
+    JOIN public.course_modules_map cmm ON cmm.course_id = c.id
+    JOIN public.modules m ON m.id = cmm.module_id AND m.deleted_at IS NULL
+    JOIN public.lessons l ON l.module_id = m.id AND l.deleted_at IS NULL AND (l.publish_at IS NULL OR l.publish_at <= NOW())
+    JOIN public.exams e ON e.lesson_id = l.id AND e.deleted_at IS NULL
+    WHERE ce.student_id = p_student_id
+      AND ce.status IN ('active', 'temp_active')
+      AND (ce.expires_at IS NULL OR ce.expires_at > NOW())
+      AND NOT EXISTS (
+        SELECT 1 FROM public.exam_attempts ea
+        WHERE ea.student_id = p_student_id
+          AND ea.exam_id = e.id
+          AND ea.status IN ('submitted', 'expired_submitted')
+      )
+    ORDER BY e.id, c.is_bundle ASC, cmm.sort_order ASC, l.sort_order ASC
+  )
+  SELECT
+    COUNT(*) FILTER (WHERE exam_type = 'quiz')::INT,
+    COUNT(*) FILTER (WHERE exam_type = 'homework')::INT,
+    COALESCE(jsonb_agg(
+      jsonb_build_object(
+        'exam_id', exam_id,
+        'title', title,
+        'exam_type', exam_type,
+        'pass_percentage', pass_percentage,
+        'duration_minutes', duration_minutes,
+        'lesson_id', lesson_id,
+        'lesson_title', lesson_title,
+        'module_title', module_title,
+        'course_id', course_id,
+        'course_title', course_title,
+        'course_ids', course_ids
+      ) ORDER BY module_sort_order ASC, lesson_sort_order ASC, title ASC
+    ), '[]'::jsonb)
+  INTO v_pending_quizzes, v_pending_homeworks, v_pending_assessments
+  FROM pending_unique;
+
+  SELECT
+    COUNT(*) FILTER (WHERE smb.source_type = 'quiz')::INT,
+    COUNT(*) FILTER (WHERE smb.source_type = 'homework')::INT
+  INTO v_quiz_mistakes, v_hw_mistakes
+  FROM public.student_mistakes_bank smb
+  JOIN public.exam_questions eq ON eq.id = smb.question_id AND eq.deleted_at IS NULL
+  WHERE smb.student_id = p_student_id;
+
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'exam_id', mrow.exam_id,
+      'exam_title', mrow.exam_title,
+      'source_type', mrow.source_type,
+      'mistakes_count', mrow.mistakes_count
+    ) ORDER BY mrow.mistakes_count DESC, mrow.exam_title ASC
+  ), '[]'::jsonb)
+  INTO v_mistakes_by_exam
+  FROM (
+    SELECT
+      smb.exam_id,
+      COALESCE(e.title, 'اختبار') AS exam_title,
+      smb.source_type::text AS source_type,
+      COUNT(*)::INT AS mistakes_count
+    FROM public.student_mistakes_bank smb
+    JOIN public.exam_questions eq ON eq.id = smb.question_id AND eq.deleted_at IS NULL
+    LEFT JOIN public.exams e ON e.id = smb.exam_id
+    WHERE smb.student_id = p_student_id
+    GROUP BY smb.exam_id, e.title, smb.source_type
+    ORDER BY COUNT(*) DESC
+    LIMIT 25
+  ) mrow;
+
+  IF v_can_manage_payments THEN
+    v_payments := jsonb_build_object(
+      'visible', true,
+      'invoices', COALESCE((
+        SELECT jsonb_agg(
+          jsonb_build_object(
+            'id', inv.id,
+            'course_id', inv.course_id,
+            'course_title', inv.course_title,
+            'payment_method', inv.payment_method,
+            'amount', inv.amount,
+            'reference_number', inv.reference_number,
+            'status', inv.status,
+            'created_at', inv.created_at
+          ) ORDER BY inv.created_at DESC
+        )
+        FROM (
+          SELECT si.id, si.course_id, COALESCE(c.title, '') AS course_title, si.payment_method::text AS payment_method, si.amount, si.reference_number, si.status::text AS status, si.created_at
+          FROM public.student_invoices si
+          LEFT JOIN public.courses c ON c.id = si.course_id
+          WHERE si.student_id = p_student_id
+          ORDER BY si.created_at DESC
+          LIMIT 100
+        ) inv
+      ), '[]'::jsonb),
+      'receipts', COALESCE((
+        SELECT jsonb_agg(
+          jsonb_build_object(
+            'id', rec.id,
+            'course_id', rec.course_id,
+            'course_title', rec.course_title,
+            'amount', rec.amount,
+            'payment_method', rec.payment_method,
+            'sender_phone', rec.sender_phone,
+            'reference_number', rec.reference_number,
+            'has_image', rec.has_image,
+            'status', rec.status,
+            'reviewed_at', rec.reviewed_at,
+            'created_at', rec.created_at
+          ) ORDER BY rec.created_at DESC
+        )
+        FROM (
+          SELECT pr.id, pr.course_id, COALESCE(c.title, '') AS course_title, pr.amount, pr.payment_method::text AS payment_method, pr.sender_phone, pr.reference_number, (pr.receipt_image_r2_path IS NOT NULL AND BTRIM(pr.receipt_image_r2_path) <> '') AS has_image, pr.status::text AS status, pr.reviewed_at, pr.created_at
+          FROM public.payment_receipts pr
+          LEFT JOIN public.courses c ON c.id = pr.course_id
+          WHERE pr.student_id = p_student_id
+          ORDER BY pr.created_at DESC
+          LIMIT 100
+        ) rec
+      ), '[]'::jsonb),
+      'activation_codes', COALESCE((
+        SELECT jsonb_agg(
+          jsonb_build_object(
+            'id', ac.id,
+            'code', ac.code,
+            'course_id', ac.course_id,
+            'course_title', ac.course_title,
+            'price_amount', ac.price_amount,
+            'used_at', ac.used_at
+          ) ORDER BY ac.used_at DESC
+        )
+        FROM (
+          SELECT a.id, a.code, a.course_id, COALESCE(c.title, '') AS course_title, a.price_amount, a.used_at
+          FROM public.activation_codes a
+          LEFT JOIN public.courses c ON c.id = a.course_id
+          WHERE a.used_by = p_student_id
+          ORDER BY a.used_at DESC NULLS LAST
+          LIMIT 100
+        ) ac
+      ), '[]'::jsonb),
+      'code_attempts', COALESCE((
+        SELECT jsonb_agg(
+          jsonb_build_object(
+            'id', ca.id,
+            'attempted_code', ca.attempted_code,
+            'succeeded', ca.succeeded,
+            'created_at', ca.created_at
+          ) ORDER BY ca.created_at DESC
+        )
+        FROM (
+          SELECT cra.id, cra.attempted_code, cra.succeeded, cra.created_at
+          FROM public.code_redemption_attempts cra
+          WHERE cra.student_id = p_student_id
+          ORDER BY cra.created_at DESC
+          LIMIT 20
+        ) ca
+      ), '[]'::jsonb)
+    );
+
+    SELECT COALESCE(jsonb_agg(
+      jsonb_build_object(
+        'id', c.id,
+        'title', c.title,
+        'grade_level', c.grade_level,
+        'is_free', c.is_free,
+        'price', c.price,
+        'validity_days', c.validity_days
+      ) ORDER BY c.created_at DESC
+    ), '[]'::jsonb)
+    INTO v_available_courses
+    FROM public.courses c
+    WHERE c.deleted_at IS NULL;
+  ELSE
+    v_payments := jsonb_build_object(
+      'visible', false,
+      'invoices', '[]'::jsonb,
+      'receipts', '[]'::jsonb,
+      'activation_codes', '[]'::jsonb,
+      'code_attempts', '[]'::jsonb
+    );
+  END IF;
+
+  WITH normalized_sessions AS (
+    SELECT
+      ls.id,
+      ls.device_type,
+      ls.device_name,
+      ls.os_name,
+      ls.browser_name,
+      CASE
+        WHEN ls.last_logout_at IS NOT NULL AND (ls.last_logout_at AT TIME ZONE 'Africa/Cairo')::date = (NOW() AT TIME ZONE 'Africa/Cairo')::date THEN ls.logout_count_today
+        WHEN ls.last_logout_at IS NULL AND (ls.last_active_at AT TIME ZONE 'Africa/Cairo')::date = (NOW() AT TIME ZONE 'Africa/Cairo')::date THEN ls.logout_count_today
+        ELSE 0
+      END AS logout_count_today,
+      CASE
+        WHEN COALESCE(ls.last_logout_at, ls.last_active_at) >= (NOW() - INTERVAL '7 days') THEN ls.logout_count_week
+        ELSE 0
+      END AS logout_count_week,
+      ls.last_logout_at,
+      ls.last_active_at,
+      ls.created_at
+    FROM public.login_sessions ls
+    WHERE ls.user_id = p_student_id
+  )
+  SELECT
+    COUNT(*)::INT,
+    MAX(last_active_at),
+    COALESCE(SUM(logout_count_today), 0)::INT,
+    COALESCE(SUM(logout_count_week), 0)::INT,
+    COALESCE(jsonb_agg(
+      jsonb_build_object(
+        'id', id,
+        'device_type', device_type,
+        'device_name', device_name,
+        'os_name', os_name,
+        'browser_name', browser_name,
+        'logout_count_today', logout_count_today,
+        'logout_count_week', logout_count_week,
+        'last_logout_at', last_logout_at,
+        'last_active_at', last_active_at,
+        'created_at', created_at
+      ) ORDER BY last_active_at DESC
+    ), '[]'::jsonb)
+  INTO v_devices_count, v_last_active_at, v_logouts_today, v_logouts_week, v_sessions
+  FROM normalized_sessions;
+
+  SELECT
+    COUNT(*)::INT,
+    COUNT(*) FILTER (WHERE fq.status = 'pending')::INT
+  INTO v_forum_total, v_forum_pending
+  FROM public.forum_questions fq
+  WHERE fq.student_id = p_student_id;
+
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'id', frow.id,
+      'course_title', frow.course_title,
+      'question_text', frow.question_text,
+      'has_image', frow.has_image,
+      'status', frow.status,
+      'is_public', frow.is_public,
+      'reply_text', frow.reply_text,
+      'replied_at', frow.replied_at,
+      'created_at', frow.created_at
+    ) ORDER BY frow.created_at DESC
+  ), '[]'::jsonb)
+  INTO v_forum
+  FROM (
+    SELECT
+      fq.id,
+      COALESCE(c.title, '') AS course_title,
+      fq.question_text,
+      (fq.question_image_url IS NOT NULL AND BTRIM(fq.question_image_url) <> '') AS has_image,
+      fq.status,
+      fq.is_public,
+      fq.reply_text,
+      fq.replied_at,
+      fq.created_at
+    FROM public.forum_questions fq
+    LEFT JOIN public.courses c ON c.id = fq.course_id
+    WHERE fq.student_id = p_student_id
+    ORDER BY fq.created_at DESC
+    LIMIT 30
+  ) frow;
+
+  SELECT
+    COUNT(*)::INT,
+    COALESCE(jsonb_agg(
+      jsonb_build_object(
+        'id', mlu.id,
+        'lesson_id', mlu.lesson_id,
+        'lesson_title', COALESCE(l.title, 'محاضرة'),
+        'module_title', COALESCE(m.title, ''),
+        'course_title', COALESCE(uc.course_title, ''),
+        'unlocked_by_name', COALESCE(adm.full_name, 'الإدارة'),
+        'reason', mlu.reason,
+        'created_at', mlu.created_at
+      ) ORDER BY mlu.created_at DESC
+    ), '[]'::jsonb)
+  INTO v_manual_unlocks_count, v_manual_unlocks
+  FROM public.manual_lesson_unlocks mlu
+  LEFT JOIN public.lessons l ON l.id = mlu.lesson_id
+  LEFT JOIN public.modules m ON m.id = l.module_id
+  LEFT JOIN public.profiles adm ON adm.id = mlu.unlocked_by
+  LEFT JOIN LATERAL (
+    SELECT c.title AS course_title
+    FROM public.course_modules_map cmm
+    JOIN public.courses c ON c.id = cmm.course_id AND c.deleted_at IS NULL
+    WHERE cmm.module_id = l.module_id
+    ORDER BY c.is_bundle ASC, cmm.sort_order ASC
+    LIMIT 1
+  ) uc ON true
+  WHERE mlu.student_id = p_student_id;
+
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'course_id', ct.id,
+      'course_title', ct.title,
+      'lessons', ct.lessons_json
+    ) ORDER BY ct.created_at DESC
+  ), '[]'::jsonb)
+  INTO v_unlockable_tree
+  FROM (
+    SELECT
+      c.id,
+      c.title,
+      c.created_at,
+      COALESCE((
+        SELECT jsonb_agg(
+          jsonb_build_object(
+            'lesson_id', l.id,
+            'lesson_title', l.title,
+            'module_title', m.title
+          ) ORDER BY cmm.sort_order ASC, l.sort_order ASC
+        )
+        FROM public.course_modules_map cmm
+        JOIN public.modules m ON m.id = cmm.module_id AND m.deleted_at IS NULL
+        JOIN public.lessons l ON l.module_id = m.id AND l.deleted_at IS NULL
+        WHERE cmm.course_id = c.id
+      ), '[]'::jsonb) AS lessons_json
+    FROM public.courses c
+    WHERE c.deleted_at IS NULL
+  ) ct
+  WHERE jsonb_array_length(ct.lessons_json) > 0;
+
+  RETURN jsonb_build_object(
+    'permissions', jsonb_build_object(
+      'can_view_payments', v_can_manage_payments,
+      'can_manage_enrollments', v_can_manage_payments
+    ),
+    'student', v_student,
+    'summary', jsonb_build_object(
+      'active_courses_count', v_active_courses_count,
+      'total_enrollments_count', v_total_enrollments_count,
+      'completed_lessons_count', v_completed_enrolled_lessons,
+      'total_enrolled_lessons_count', v_total_enrolled_lessons,
+      'overall_progress_pct', CASE
+        WHEN v_total_enrolled_lessons > 0
+        THEN ROUND((v_completed_enrolled_lessons::NUMERIC / v_total_enrolled_lessons::NUMERIC) * 100)::INT
+        ELSE 0
+      END,
+      'total_watch_seconds', v_total_watch_seconds,
+      'watch_seconds_last_7_days', v_watch_7d_seconds,
+      'quizzes_attempted_count', v_quizzes_attempted,
+      'quizzes_passed_count', v_quizzes_passed,
+      'quizzes_avg_pct', v_quizzes_avg,
+      'pending_quizzes_count', v_pending_quizzes,
+      'homeworks_attempted_count', v_homeworks_attempted,
+      'homeworks_passed_count', v_homeworks_passed,
+      'homeworks_avg_pct', v_homeworks_avg,
+      'pending_homeworks_count', v_pending_homeworks,
+      'unresolved_quiz_mistakes_count', v_quiz_mistakes,
+      'unresolved_homework_mistakes_count', v_hw_mistakes,
+      'devices_count', v_devices_count,
+      'last_active_at', v_last_active_at,
+      'logouts_today', v_logouts_today,
+      'logouts_week', v_logouts_week,
+      'forum_questions_count', v_forum_total,
+      'forum_pending_count', v_forum_pending,
+      'manual_unlocks_count', v_manual_unlocks_count
+    ),
+    'courses', v_courses,
+    'daily_watch_logs', v_daily_watch,
+    'watch_history', v_watch_history,
+    'exam_attempts', v_exam_attempts,
+    'pending_assessments', v_pending_assessments,
+    'mistakes_summary', jsonb_build_object(
+      'quiz_count', v_quiz_mistakes,
+      'homework_count', v_hw_mistakes,
+      'by_exam', v_mistakes_by_exam
+    ),
+    'payments', v_payments,
+    'sessions', v_sessions,
+    'forum_questions', v_forum,
+    'manual_unlocks', v_manual_unlocks,
+    'available_courses', v_available_courses,
+    'unlockable_courses_tree', v_unlockable_tree
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_get_exam_attempt_details(p_attempt_id UUID)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_attempt RECORD;
+  v_exam RECORD;
+  v_items JSONB := '[]'::jsonb;
+  v_total_points NUMERIC := 0;
+BEGIN
+  IF auth.uid() IS NULL OR (NOT public.has_admin_permission('manage_students') AND NOT public.has_admin_permission('manage_exams')) THEN
+    RAISE EXCEPTION 'FORBIDDEN_STAFF_ONLY';
+  END IF;
+
+  SELECT * INTO v_attempt
+  FROM public.exam_attempts
+  WHERE id = p_attempt_id;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ATTEMPT_NOT_FOUND';
+  END IF;
+
+  SELECT id, title, exam_type, pass_percentage, duration_minutes
+  INTO v_exam
+  FROM public.exams
+  WHERE id = v_attempt.exam_id;
+
+  IF cardinality(v_attempt.assigned_question_ids) > 0 THEN
+    SELECT
+      COALESCE(SUM(q.points), 0),
+      COALESCE(jsonb_agg(
+        jsonb_build_object(
+          'question_id', q.id,
+          'image_url', q.image_url,
+          'question_text', q.question_text,
+          'selected_option', eaa.selected_option,
+          'correct_option', q.correct_option,
+          'is_correct', COALESCE(eaa.is_correct, false),
+          'points', q.points
+        ) ORDER BY u.ord ASC
+      ), '[]'::jsonb)
+    INTO v_total_points, v_items
+    FROM UNNEST(v_attempt.assigned_question_ids) WITH ORDINALITY AS u(q_id, ord)
+    JOIN public.exam_questions q ON q.id = u.q_id AND q.deleted_at IS NULL
+    LEFT JOIN public.exam_attempt_answers eaa ON eaa.attempt_id = p_attempt_id AND eaa.question_id = q.id;
+  ELSE
+    SELECT
+      COALESCE(SUM(q.points), 0),
+      COALESCE(jsonb_agg(
+        jsonb_build_object(
+          'question_id', q.id,
+          'image_url', q.image_url,
+          'question_text', q.question_text,
+          'selected_option', eaa.selected_option,
+          'correct_option', q.correct_option,
+          'is_correct', COALESCE(eaa.is_correct, false),
+          'points', q.points
+        ) ORDER BY q.sort_order ASC, q.created_at ASC
+      ), '[]'::jsonb)
+    INTO v_total_points, v_items
+    FROM public.exam_questions q
+    LEFT JOIN public.exam_attempt_answers eaa ON eaa.attempt_id = p_attempt_id AND eaa.question_id = q.id
+    WHERE q.exam_id = v_attempt.exam_id
+      AND q.deleted_at IS NULL;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'attempt', jsonb_build_object(
+      'id', v_attempt.id,
+      'exam_id', v_attempt.exam_id,
+      'status', v_attempt.status,
+      'score', v_attempt.score,
+      'total_points', CASE WHEN v_total_points > 0 THEN v_total_points ELSE v_attempt.total_questions END,
+      'score_percentage', v_attempt.score_percentage,
+      'passed', v_attempt.passed,
+      'total_questions', v_attempt.total_questions,
+      'solved_questions', v_attempt.solved_questions,
+      'correct_answers_count', v_attempt.correct_answers_count,
+      'started_at', v_attempt.started_at,
+      'submitted_at', v_attempt.submitted_at
+    ),
+    'exam', jsonb_build_object(
+      'id', v_exam.id,
+      'title', COALESCE(v_exam.title, 'اختبار'),
+      'exam_type', COALESCE(v_exam.exam_type::text, 'quiz'),
+      'pass_percentage', COALESCE(v_exam.pass_percentage, 50),
+      'duration_minutes', COALESCE(v_exam.duration_minutes, 30)
+    ),
+    'questions', v_items
+  );
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.revoke_user_auth_sessions(p_user_id UUID)
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth AS $$
 BEGIN
@@ -3902,6 +4716,8 @@ GRANT EXECUTE ON FUNCTION public.admin_upsert_lesson_item(UUID, UUID, TEXT, publ
 GRANT EXECUTE ON FUNCTION public.admin_get_payment_receipts() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_get_forum_questions() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_admin_dashboard_stats() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_get_student_full_report(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_get_exam_attempt_details(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_admin_audit_logs_and_trash(INT, INT, BOOLEAN, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.cleanup_old_audit_logs(INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.write_profile_status_audit_log(UUID, UUID, TEXT, TIMESTAMPTZ, BOOLEAN) TO authenticated;
