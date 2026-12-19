@@ -31,6 +31,8 @@ interface CreateExamModalProps {
   setMaxAttempts: (val: string) => void;
   allowReviewBeforePass: boolean;
   setAllowReviewBeforePass: (val: boolean) => void;
+  unlockNextWhileGrading: boolean;
+  setUnlockNextWhileGrading: (val: boolean) => void;
   shuffleQuestions: boolean;
   setShuffleQuestions: (val: boolean) => void;
   isSaving: boolean;
@@ -130,6 +132,12 @@ export function CreateExamModal(p: CreateExamModalProps) {
             <input type="checkbox" checked={p.allowReviewBeforePass} onChange={(e) => p.setAllowReviewBeforePass(e.target.checked)} className="h-4 w-4 rounded accent-bio-teal" />
             <span>السماح بمراجعة الإجابات الصحيحة قبل الاجتياز</span>
           </label>
+          {p.examType === 'quiz' && (
+            <label className="flex items-start gap-2 cursor-pointer font-bold">
+              <input type="checkbox" checked={p.unlockNextWhileGrading} onChange={(e) => p.setUnlockNextWhileGrading(e.target.checked)} className="h-4 w-4 mt-0.5 rounded accent-bio-teal shrink-0" />
+              <span className="leading-snug">فتح المحاضرة التالية بعد التسليم بدون انتظار تصحيح المقالي (وتُغلق تلقائياً إذا لم يجتز بعد التصحيح)</span>
+            </label>
+          )}
         </div>
 
         <div className="flex justify-end gap-2 pt-2">

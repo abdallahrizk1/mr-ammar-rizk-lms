@@ -76,6 +76,8 @@ export interface ExamSubmissionRecord {
   total: number;
   percentage: number;
   isPassed: boolean;
+  gradingStatus?: 'graded' | 'pending_review';
+  unlockNextWhileGrading?: boolean;
   examTitle: string;
   submittedAt: string;
 }

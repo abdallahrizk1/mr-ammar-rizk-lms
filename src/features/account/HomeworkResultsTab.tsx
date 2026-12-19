@@ -49,8 +49,8 @@ export function HomeworkResultsTab({ homeworkResults }: HomeworkResultsTabProps)
                     <span className="font-bold text-xs text-slate-900 dark:text-white line-clamp-1">
                       {startIndex + idx + 1}. {item.examName}
                     </span>
-                    <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-xs font-black shrink-0">
-                      {item.percentage}%
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-black shrink-0 ${item.gradingStatus === 'pending_review' ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300' : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'}`}>
+                      {item.gradingStatus === 'pending_review' ? '⏳ قيد التصحيح' : `${item.percentage}%`}
                     </span>
                   </div>
 
@@ -100,7 +100,11 @@ export function HomeworkResultsTab({ homeworkResults }: HomeworkResultsTabProps)
                         {item.score} / {item.totalPoints ?? item.totalQuestions}
                       </td>
                       <td className="py-2.5 px-2 font-black text-emerald-600 dark:text-emerald-400">
-                        {item.percentage}%
+                        {item.gradingStatus === 'pending_review' ? (
+                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">⏳ قيد التصحيح</span>
+                        ) : (
+                          `${item.percentage}%`
+                        )}
                       </td>
                       <td className="py-2.5 px-2 text-slate-600 dark:text-slate-300">{item.solvedCount}</td>
                       <td className="py-2.5 px-2 font-bold text-emerald-600 dark:text-emerald-400">{item.correctCount}</td>

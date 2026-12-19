@@ -45,6 +45,8 @@ export interface StudentReportExamAttempt {
   lesson_id: string | null; lesson_title: string; module_title: string;
   course_id: string | null; course_title: string; course_ids: string[];
   status: 'in_progress' | 'submitted' | 'expired_submitted';
+  grading_status?: 'graded' | 'pending_review';
+  graded_at?: string | null;
   score: number; total_points: number; score_percentage: number; pass_percentage: number; passed: boolean;
   total_questions: number; solved_questions: number; correct_answers_count: number;
   started_at: string; submitted_at: string | null; duration_seconds_taken: number | null;
@@ -128,13 +130,17 @@ export interface StudentFullReportPayload {
 
 export interface AdminAttemptDetailsPayload {
   attempt: {
-    id: string; exam_id: string; status: string; score: number; total_points: number;
+    id: string; exam_id: string; status: string; grading_status?: 'graded' | 'pending_review';
+    score: number; total_points: number;
     score_percentage: number; passed: boolean; total_questions: number;
     solved_questions: number; correct_answers_count: number; started_at: string; submitted_at: string | null;
   };
   exam: { id: string; title: string; exam_type: 'quiz' | 'homework'; pass_percentage: number; duration_minutes: number };
   questions: Array<{
-    question_id: string; image_url: string; question_text: string | null;
-    selected_option: string | null; correct_option: string; is_correct: boolean; points: number;
+    question_id: string; question_type?: 'mcq' | 'essay'; image_url: string | null; question_text: string | null;
+    selected_option: string | null; correct_option: string | null; is_correct: boolean; points: number;
+    essay_text?: string | null; essay_image_r2_paths?: string[];
+    awarded_points?: number | null; teacher_feedback?: string | null; teacher_voice_r2_path?: string | null;
+    is_graded?: boolean;
   }>;
 }

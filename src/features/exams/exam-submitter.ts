@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { formatFriendlyExamError } from './exam-session-loader';
+import type { EssayAnswerDraft } from './exams-types';
 
 export interface ServerExamSubmissionResponse {
   ok: boolean;
@@ -10,6 +11,12 @@ export interface ServerExamSubmissionResponse {
   totalPoints?: number;
   percentage?: number;
   passed?: boolean;
+  gradingStatus?: 'graded' | 'pending_review';
+  pendingEssayCount?: number;
+  mcqScore?: number;
+  mcqTotalPoints?: number;
+  essayTotalPoints?: number;
+  unlockNextWhileGrading?: boolean;
   examType?: 'quiz' | 'homework';
   lessonRequiredPassPercentage?: number;
   correctCount?: number;
@@ -23,6 +30,7 @@ export interface ServerExamSubmissionResponse {
 export async function submitServerExamAttempt(params: {
   attemptId: string;
   mappedAnswers: Record<string, string>;
+  essayAnswers?: Record<string, EssayAnswerDraft>;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   supabaseOverride?: any;
 }): Promise<ServerExamSubmissionResponse> {
@@ -37,10 +45,18 @@ export async function submitServerExamAttempt(params: {
       };
     }
 
-    const formattedAnswersPayload = Object.entries(params.mappedAnswers).map(([question_id, selected_option]) => ({
-      question_id,
-      selected_option,
-    }));
+    const formattedAnswersPayload: Array<Record<string, unknown>> = Object.entries(params.mappedAnswers).map(
+      ([question_id, selected_option]) => ({ question_id, selected_option })
+    );
+    if (params.essayAnswers) {
+      for (const [question_id, draft] of Object.entries(params.essayAnswers)) {
+        formattedAnswersPayload.push({
+          question_id,
+          essay_text: draft.text || '',
+          essay_image_r2_paths: Array.isArray(draft.imageKeys) ? draft.imageKeys.slice(0, 2) : [],
+        });
+      }
+    }
 
     const { data, error: subErr } = await supabase.rpc('submit_exam_attempt', {
       p_attempt_id: params.attemptId,
@@ -76,6 +92,12 @@ export async function submitServerExamAttempt(params: {
       totalPoints: Number(data.total_points) > 0 ? Number(data.total_points) : undefined,
       percentage: Number(data.score_percentage) || 0,
       passed: !!data.passed,
+      gradingStatus: data.grading_status === 'pending_review' ? 'pending_review' : 'graded',
+      pendingEssayCount: typeof data.pending_essay_count === 'number' ? data.pending_essay_count : 0,
+      mcqScore: typeof data.mcq_score === 'number' ? data.mcq_score : Number(data.mcq_score ?? data.score ?? 0),
+      mcqTotalPoints: typeof data.mcq_total_points === 'number' ? data.mcq_total_points : Number(data.mcq_total_points ?? 0),
+      essayTotalPoints: typeof data.essay_total_points === 'number' ? data.essay_total_points : Number(data.essay_total_points ?? 0),
+      unlockNextWhileGrading: data.unlock_next_while_grading !== false,
       examType: data.exam_type === 'homework' ? 'homework' : data.exam_type === 'quiz' ? 'quiz' : undefined,
       lessonRequiredPassPercentage: typeof data.lesson_required_pass_percentage === 'number' ? data.lesson_required_pass_percentage : undefined,
       correctCount: Number(data.correct_answers_count) || 0,

@@ -21,13 +21,15 @@ export function QuizPreCardModal({ courseId, lecture, kind = 'quiz', onClose, on
   const isHw = kind === 'homework';
   const quiz = isHw ? { ...lecture.homework, durationMinutes: lecture.homework.durationMinutes ?? 30 } : lecture.quiz;
   const hasSubmitted = Boolean(quiz.isSubmitted || quiz.isPassed);
+  const hasPendingReview = Boolean(quiz.hasPendingReview);
   const attemptsUsed = quiz.studentAttemptsCount ?? (hasSubmitted ? 1 : 0);
   const maxAttempts = quiz.maxAttempts ?? null;
   const attemptsExhausted = maxAttempts !== null && attemptsUsed >= maxAttempts;
+  const cannotStartNow = attemptsExhausted || hasPendingReview;
 
   const modalTitle = !hasSubmitted
     ? (isHw ? 'بطاقة معلومات الواجب' : 'بطاقة معلومات الامتحان')
-    : attemptsExhausted
+    : cannotStartNow
       ? (isHw ? 'تفاصيل ونتيجة الواجب' : 'تفاصيل ونتيجة الامتحان')
       : (isHw ? 'تأكيد إعادة حل الواجب' : 'تأكيد إعادة الامتحان');
 
@@ -37,10 +39,10 @@ export function QuizPreCardModal({ courseId, lecture, kind = 'quiz', onClose, on
 
   // JS route prefetch ONLY — zero DB/RPC calls so the exam timer never starts early
   useEffect(() => {
-    if (quiz.id && !attemptsExhausted) {
+    if (quiz.id && !cannotStartNow) {
       router.prefetch(examHref);
     }
-  }, [router, examHref, quiz.id, attemptsExhausted]);
+  }, [router, examHref, quiz.id, cannotStartNow]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-2.5 sm:p-4 overflow-y-auto" dir="rtl">
@@ -90,17 +92,26 @@ export function QuizPreCardModal({ courseId, lecture, kind = 'quiz', onClose, on
           </div>
 
           {hasSubmitted && (
-            <div className={`rounded-2xl border p-3 text-xs space-y-1 ${attemptsExhausted ? 'border-amber-500/30 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200' : 'border-emerald-500/25 bg-emerald-50/70 dark:bg-emerald-950/25 text-emerald-900 dark:text-emerald-200'}`}>
+            <div className={`rounded-2xl border p-3 text-xs space-y-1 ${cannotStartNow ? 'border-amber-500/30 bg-amber-50 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200' : 'border-emerald-500/25 bg-emerald-50/70 dark:bg-emerald-950/25 text-emerald-900 dark:text-emerald-200'}`}>
               <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
                 <span>محاولاتك السابقة: {attemptsUsed}{maxAttempts !== null ? ` من ${maxAttempts}` : ''}</span>
-                {quiz.studentScore !== undefined && <span>نتيجتك: {quiz.studentScore} / {quiz.questionsCount}</span>}
+                {hasPendingReview ? (
+                  <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[11px] font-black">⏳ قيد تصحيح المقالي</span>
+                ) : quiz.studentScore !== undefined ? (
+                  <span>نتيجتك: {quiz.studentScore} / {quiz.totalPoints && quiz.totalPoints > 0 ? quiz.totalPoints : quiz.questionsCount}</span>
+                ) : null}
               </div>
-              {attemptsExhausted && (
+              {hasPendingReview ? (
+                <p className="text-[11px] font-semibold opacity-90 flex items-center gap-1">
+                  <Lock className="h-3.5 w-3.5 shrink-0" />
+                  <span>محاولتك السابقة قيد التصحيح اليدوي للأسئلة المقالية؛ لا يمكن إعادة الامتحان حتى انتهاء التصحيح.</span>
+                </p>
+              ) : attemptsExhausted ? (
                 <p className="text-[11px] font-semibold opacity-90 flex items-center gap-1">
                   <Lock className="h-3.5 w-3.5 shrink-0" />
                   <span>تم استنفاد جميع المحاولات المسموحة؛ يمكنك عرض النتيجة ومراجعة إجاباتك فقط.</span>
                 </p>
-              )}
+              ) : null}
             </div>
           )}
         </div>
@@ -126,7 +137,7 @@ export function QuizPreCardModal({ courseId, lecture, kind = 'quiz', onClose, on
             )}
 
             {quiz.id ? (
-              !attemptsExhausted ? (
+              !cannotStartNow ? (
                 <Link
                   href={examHref}
                   prefetch={false}

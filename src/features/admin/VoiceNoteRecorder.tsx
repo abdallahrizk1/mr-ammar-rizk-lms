@@ -6,11 +6,12 @@ import { Mic, Square, Play, Pause, Trash2, CheckCircle2 } from 'lucide-react';
 interface VoiceNoteRecorderProps {
   onAudioRecorded: (audioBlob: Blob, audioUrl: string) => void;
   onClear: () => void;
+  title?: string;
 }
 
 const MAX_RECORD_SECONDS = 180;
 
-export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorderProps) {
+export function VoiceNoteRecorder({ onAudioRecorded, onClear, title = 'تسجيل رسالة صوتية للرد على الطالب' }: VoiceNoteRecorderProps) {
   const [isRecording, setIsRecording] = useState(false);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -64,7 +65,9 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
 
-      const preferredMime = MediaRecorder.isTypeSupported('audio/mp4')
+      const preferredMime = MediaRecorder.isTypeSupported('audio/mp4;codecs=mp4a.40.2')
+        ? 'audio/mp4;codecs=mp4a.40.2'
+        : MediaRecorder.isTypeSupported('audio/mp4')
         ? 'audio/mp4'
         : MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
@@ -163,7 +166,7 @@ export function VoiceNoteRecorder({ onAudioRecorded, onClear }: VoiceNoteRecorde
       <div className="flex items-center justify-between">
         <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
           <Mic className="h-4 w-4 text-rose-500" />
-          <span>تسجيل رسالة صوتية للرد على الطالب</span>
+          <span>{title}</span>
         </span>
         {isRecording && (
           <span className="text-[11px] font-bold text-rose-600 animate-pulse flex items-center gap-1">

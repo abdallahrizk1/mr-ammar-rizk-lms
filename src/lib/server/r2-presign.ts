@@ -11,7 +11,7 @@ const FOUR_HOURS_IN_SECONDS = 14400;
 const R2_FETCH_TIMEOUT_MS = 15_000;
 
 const PUBLIC_KEY_PREFIXES = new Set(['courses', 'questions', 'forum-voices']);
-const PRIVATE_KEY_PREFIXES = new Set(['forum', 'receipts', 'pdfs', 'videos', 'solutions']);
+const PRIVATE_KEY_PREFIXES = new Set(['forum', 'receipts', 'pdfs', 'videos', 'solutions', 'exam-essays']);
 const ALLOWED_KEY_PREFIXES = new Set([...PUBLIC_KEY_PREFIXES, ...PRIVATE_KEY_PREFIXES]);
 const TEXT_ENCODER = new TextEncoder();
 const HEX_CHARS = '0123456789abcdef';

@@ -7,11 +7,13 @@ export interface StudentExamSessionPayload {
   remainingSeconds: number;
   exam_title: string | null;
   examType?: 'quiz' | 'homework';
+  unlockNextWhileGrading?: boolean;
   totalPoints?: number;
   passingScorePercent: number;
   maxAttempts: number | null;
   previousAttemptsCount: number;
   questions: ExamQuestion[];
+  draftAnswers?: Record<string, { essay_text?: string | null; essay_image_r2_paths?: string[] }>;
   errorMessage: string;
   unauthenticated?: boolean;
 }
@@ -19,6 +21,7 @@ export interface StudentExamSessionPayload {
 export function formatFriendlyExamError(rawMessage?: string | null, fallback = 'تعذر بدء الامتحان، يرجى التأكد من فتح المحاضرة'): string {
   const msg = (rawMessage || '').trim();
   if (!msg) return fallback;
+  if (msg.includes('ATTEMPT_PENDING_GRADING')) return 'محاولتك السابقة قيد التصحيح اليدوي للأسئلة المقالية حالياً؛ سيصلك إشعار فور ظهور النتيجة ولا يمكن الإعادة قبل التصحيح.';
   if (msg.includes('EXAM_NOT_FOUND')) return 'الامتحان المطلوب غير موجود أو تم حذفه.';
   if (msg.includes('EXAM_LESSON_LOCKED')) return 'لا يمكنك دخول هذا الامتحان قبل فتح المحاضرة الخاصة به.';
   if (msg.includes('MAX_ATTEMPTS_REACHED')) return 'لقد استنفدت الحد الأقصى لمحاولات هذا الامتحان.';
@@ -72,9 +75,11 @@ export async function fetchStudentExamSession(examId: string, supabaseOverride?:
       ? data.questions.map((q: any, idx: number) => ({
           id: q.id,
           questionNumber: idx + 1,
-          questionText: q.question_text || 'انظر السؤال وحدد الإجابة الصحيحة:',
-          imageUrl: q.image_url,
-          points: q.points || 1,
+          questionType: q.question_type === 'essay' ? 'essay' : 'mcq',
+          essayInputMode: q.essay_input_mode === 'text_only' || q.essay_input_mode === 'image_only' ? q.essay_input_mode : 'both',
+          questionText: q.question_text || (q.question_type === 'essay' ? 'أجب عن السؤال المقالي التالي:' : 'انظر السؤال وحدد الإجابة الصحيحة:'),
+          imageUrl: q.image_url || undefined,
+          points: Number(q.points) || 1,
           diagramTitle: undefined,
           choices: ['( أ )', '( ب )', '( ج )', '( د )'],
         }))
@@ -85,11 +90,13 @@ export async function fetchStudentExamSession(examId: string, supabaseOverride?:
       remainingSeconds: typeof data.remaining_seconds === 'number' ? data.remaining_seconds : 20 * 60,
       exam_title: data.exam_title || null,
       examType: data.exam_type === 'homework' ? 'homework' : 'quiz',
+      unlockNextWhileGrading: data.unlock_next_while_grading !== false,
       totalPoints: typeof data.total_points === 'number' && data.total_points > 0 ? data.total_points : undefined,
       passingScorePercent: typeof data.pass_percentage === 'number' ? data.pass_percentage : 50,
       maxAttempts: data.max_attempts !== null && data.max_attempts !== undefined ? Number(data.max_attempts) : null,
       previousAttemptsCount: typeof data.previous_attempts_count === 'number' ? data.previous_attempts_count : 0,
       questions,
+      draftAnswers: data.draft_answers && typeof data.draft_answers === 'object' ? data.draft_answers : undefined,
       errorMessage: questions.length === 0 ? 'لم يتم إضافة أسئلة لهذا الامتحان بعد' : '',
     };
   } catch {

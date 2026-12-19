@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { X, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react';
+import { X, ZoomIn, ZoomOut, RotateCcw, RotateCw } from 'lucide-react';
 import { computeFittedLightboxSize, type BoxSize } from './lightbox-sizing';
 
 interface ImageLightboxModalProps {
@@ -12,6 +12,7 @@ interface ImageLightboxModalProps {
 
 export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightboxModalProps) {
   const [scale, setScale] = useState(1);
+  const [rotation, setRotation] = useState(0);
   const [hasImgError, setHasImgError] = useState(false);
   const [boxSize, setBoxSize] = useState<BoxSize>({ width: 0, height: 0 });
   const [naturalSize, setNaturalSize] = useState<BoxSize>({ width: 0, height: 0 });
@@ -34,6 +35,7 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
 
   useEffect(() => {
     setScale(1);
+    setRotation(0);
     setHasImgError(false);
     anchorRightRef.current = true;
     const img = imgRef.current;
@@ -86,9 +88,11 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
 
   const zoomIn = () => setScale((s) => Math.min(3, Math.round((s + 0.3) * 10) / 10));
   const zoomOut = () => setScale((s) => Math.max(0.6, Math.round((s - 0.3) * 10) / 10));
+  const rotate90 = () => setRotation((r) => (r + 90) % 360);
   const resetZoom = () => {
     anchorRightRef.current = true;
     setScale(1);
+    setRotation(0);
   };
 
   return (
@@ -128,6 +132,15 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
             aria-label="تصغير"
           >
             <ZoomOut className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={rotate90}
+            className="p-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white transition active:scale-95"
+            title="تدوير 90°"
+            aria-label="تدوير الصورة 90 درجة"
+          >
+            <RotateCw className="h-4 w-4" />
           </button>
           <button
             type="button"
@@ -176,8 +189,8 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
             }
           }}
           onClick={() => (scale === 1 ? zoomIn() : resetZoom())}
-          style={
-            fitted
+          style={{
+            ...(fitted
               ? {
                   width: `${fitted.width}px`,
                   height: `${fitted.height}px`,
@@ -186,8 +199,9 @@ export function ImageLightboxModal({ imageUrl, altText, onClose }: ImageLightbox
                 }
               : scale === 1
                 ? { width: '100%', height: 'auto', maxHeight: 'calc(82dvh - 24px)' }
-                : { width: `${Math.round(scale * 100)}%`, maxWidth: 'none', height: 'auto' }
-          }
+                : { width: `${Math.round(scale * 100)}%`, maxWidth: 'none', height: 'auto' }),
+            ...(rotation ? { transform: `rotate(${rotation}deg)` } : {}),
+          }}
           className={`m-auto shrink-0 object-contain rounded-xl ${
             scale === 1 ? 'cursor-zoom-in' : 'cursor-zoom-out'
           }`}

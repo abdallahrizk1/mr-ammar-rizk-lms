@@ -120,7 +120,7 @@ export function StudentPrintableReport({
                   <td className="p-2 border border-slate-300">{a.lesson_title || '—'}</td>
                   <td className="p-2 border border-slate-300">{a.score} / {a.total_points}</td>
                   <td className="p-2 border border-slate-300 font-bold">{Math.round(a.score_percentage)}%</td>
-                  <td className="p-2 border border-slate-300">{a.passed ? 'ناجح' : 'لم يجتز'}</td>
+                  <td className="p-2 border border-slate-300">{a.grading_status === 'pending_review' ? 'قيد التصحيح' : a.passed ? 'ناجح' : 'لم يجتز'}</td>
                   <td className="p-2 border border-slate-300">{formatCairoDate(a.submitted_at || a.started_at)}</td>
                 </tr>
               ))}
@@ -152,7 +152,7 @@ export function StudentPrintableReport({
                   <td className="p-2 border border-slate-300">{a.lesson_title || '—'}</td>
                   <td className="p-2 border border-slate-300">{a.score} / {a.total_points}</td>
                   <td className="p-2 border border-slate-300 font-bold">{Math.round(a.score_percentage)}%</td>
-                  <td className="p-2 border border-slate-300">{a.passed ? 'ناجح' : 'لم يجتز'}</td>
+                  <td className="p-2 border border-slate-300">{a.grading_status === 'pending_review' ? 'قيد التصحيح' : a.passed ? 'ناجح' : 'لم يجتز'}</td>
                   <td className="p-2 border border-slate-300">{formatCairoDate(a.submitted_at || a.started_at)}</td>
                 </tr>
               ))}

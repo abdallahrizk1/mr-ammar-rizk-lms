@@ -8,6 +8,7 @@ import 'server-only';
  */
 
 const MAX_IMAGE_SIZE_BYTES = 500 * 1024; // 500 KB strict limit
+const MAX_ESSAY_IMAGE_SIZE_BYTES = 600 * 1024; // 600 KB limit for handwritten essay sheets
 const MAX_AUDIO_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB strict limit for voice replies
 
 const ALLOWED_MP4_AUDIO_BRANDS = new Set([
@@ -62,18 +63,20 @@ export async function validateUploadedWebpFile(file: File): Promise<Uint8Array> 
 }
 
 export async function validateUploadedImageFile(
-  file: File
+  file: File,
+  maxBytes: number = MAX_IMAGE_SIZE_BYTES
 ): Promise<{ buffer: Uint8Array; ext: 'webp' | 'jpg'; contentType: 'image/webp' | 'image/jpeg' }> {
   if (!file || file.size === 0) {
     throw new Error('INVALID_FILE: لم يتم تقديم ملف صالح');
   }
 
-  if (file.size > MAX_IMAGE_SIZE_BYTES) {
-    throw new Error('PAYLOAD_TOO_LARGE: حجم الصورة يتجاوز الحد الأقصى المسموح (500KB)');
+  const maxKb = Math.round(maxBytes / 1024);
+  if (file.size > maxBytes) {
+    throw new Error(`PAYLOAD_TOO_LARGE: حجم الصورة يتجاوز الحد الأقصى المسموح (${maxKb}KB)`);
   }
 
   const buffer = new Uint8Array(await file.arrayBuffer());
-  if (buffer.byteLength > MAX_IMAGE_SIZE_BYTES || buffer.byteLength < 12) {
+  if (buffer.byteLength > maxBytes || buffer.byteLength < 12) {
     throw new Error('INVALID_IMAGE_SIZE: حجم بايتات الصورة غير صالح');
   }
 
@@ -86,6 +89,12 @@ export async function validateUploadedImageFile(
   }
 
   throw new Error('INVALID_MAGIC_BYTES: الملف المرفوع ليس صورة WebP أو JPEG حقيقية أو يحتوي على ترويسة تالفة');
+}
+
+export async function validateUploadedEssayImageFile(
+  file: File
+): Promise<{ buffer: Uint8Array; ext: 'webp' | 'jpg'; contentType: 'image/webp' | 'image/jpeg' }> {
+  return validateUploadedImageFile(file, MAX_ESSAY_IMAGE_SIZE_BYTES);
 }
 
 export async function validateUploadedAudioFile(

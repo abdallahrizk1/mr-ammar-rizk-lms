@@ -1,6 +1,8 @@
 export interface ExamQuestion {
   id: string;
   questionNumber: number;
+  questionType?: 'mcq' | 'essay';
+  essayInputMode?: 'text_only' | 'image_only' | 'both';
   questionText: string;
   diagramTitle?: string;
   imageUrl?: string | null;
@@ -17,6 +19,7 @@ export interface ExamResultSummary {
   totalPoints?: number;
   score: number;
   percentage: number;
+  gradingStatus?: 'graded' | 'pending_review';
   solvedCount: number;
   correctCount: number;
   startTime: string;

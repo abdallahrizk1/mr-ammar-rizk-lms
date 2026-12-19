@@ -3,11 +3,13 @@
 import React from 'react';
 import { Flag } from 'lucide-react';
 import { ExamQuestion } from '@/lib/data/exam-types';
+import type { EssayAnswerDraft } from './exams-types';
 
 interface QuestionNavigatorProps {
   questions: ExamQuestion[];
   currentIndex: number;
   answers: Record<string, number>;
+  essayAnswers?: Record<string, EssayAnswerDraft>;
   flagged: Record<string, boolean>;
   onSelectIndex: (index: number) => void;
   onToggleFlag: (questionId: string) => void;
@@ -17,6 +19,7 @@ export function QuestionNavigator({
   questions,
   currentIndex,
   answers,
+  essayAnswers = {},
   flagged,
   onSelectIndex,
   onToggleFlag,
@@ -51,7 +54,9 @@ export function QuestionNavigator({
       {/* Grid of Question Numbers */}
       <div className="grid grid-cols-5 gap-2">
         {questions.map((q, idx) => {
-          const isAnswered = answers[q.id] !== undefined;
+          const essayDraft = essayAnswers[q.id];
+          const isEssayAnswered = Boolean(essayDraft && (essayDraft.text.trim().length > 0 || essayDraft.imageKeys.length > 0));
+          const isAnswered = q.questionType === 'essay' ? isEssayAnswered : answers[q.id] !== undefined;
           const isFlag = !!flagged[q.id];
           const isCurrent = currentIndex === idx;
 
@@ -72,6 +77,9 @@ export function QuestionNavigator({
               }`}
             >
               <span>{idx + 1}</span>
+              {q.questionType === 'essay' && !isFlag && (
+                <span className="absolute -bottom-1 -left-0.5 text-[9px]" title="سؤال مقالي">✍️</span>
+              )}
               {isFlag && (
                 <span className="absolute -top-1 -right-1 text-[10px]">🚩</span>
               )}

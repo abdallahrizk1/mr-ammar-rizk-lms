@@ -4,8 +4,10 @@ import React, { useState } from 'react';
 import { X, CheckCircle2, XCircle, ChevronRight, ChevronLeft, ExternalLink, Download, Maximize2, Minimize2, AlertTriangle, ZoomIn } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { ExamResultSummary } from '@/lib/data/exam-types';
-import { escapeHtml } from '@/lib/utils/pdf-actions';
 import { fetchRawAttemptReview } from './account-mappers';
+import { exportAttemptReviewSheetHtml } from './review-sheet-exporter';
+import { EssayReviewPanel, type EssayReviewMediaUrls } from './EssayReviewPanel';
+import { getEssaySignedMediaUrlsAction } from '@/app/actions/essay-media-actions';
 import { ImageLightboxModal } from '@/components/ui/ImageLightboxModal';
 
 interface AnswerReviewModalProps {
@@ -19,16 +21,11 @@ const OPTION_KEYS = ['a', 'b', 'c', 'd'] as const;
 const OPTION_LABELS = ['( أ )', '( ب )', '( ج )', '( د )'];
 
 export function AnswerReviewModal({ attemptId, result, examName, onClose }: AnswerReviewModalProps) {
-  const [filter, setFilter] = useState<'all' | 'wrong' | 'correct'>('all');
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [isFullWindow, setIsFullWindow] = useState(false);
-  const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+  const [filter, setFilter] = useState<'all' | 'wrong' | 'correct'>('all'); const [currentIndex, setCurrentIndex] = useState(0);
+  const [isFullWindow, setIsFullWindow] = useState(false); const [bannerMsg, setBannerMsg] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
-
   const effectiveAttemptId = attemptId || result?.id;
-  const isValidAttemptUuid = Boolean(
-    effectiveAttemptId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(effectiveAttemptId)
-  );
+  const isValidAttemptUuid = Boolean(effectiveAttemptId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(effectiveAttemptId));
   const title = examName || result?.examName || 'مراجعة نموذج الإجابة';
 
   const { data: reviewQueryResult, isLoading } = useQuery<{
@@ -38,23 +35,33 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
     queryKey: ['attempt-review', effectiveAttemptId], enabled: isValidAttemptUuid,
     queryFn: () => fetchRawAttemptReview(effectiveAttemptId!), staleTime: 5 * 60 * 1000, gcTime: 10 * 60 * 1000, refetchOnWindowFocus: false,
   });
-  const reviewData = reviewQueryResult?.data ?? null;
-  const errorMsg = reviewQueryResult?.error ?? null;
+  const reviewData = reviewQueryResult?.data ?? null; const errorMsg = reviewQueryResult?.error ?? null;
   const showBanner = (msg: string) => { setBannerMsg(msg); setTimeout(() => setBannerMsg(null), 3500); };
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const rawQuestions: any[] = reviewData?.questions || (result?.questions || []).map((q) => {
     const sIdx = result?.studentAnswers?.[q.id];
     return {
-      question_id: q.id,
-      question_text: q.questionText,
-      image_url: q.imageUrl,
+      question_id: q.id, question_type: q.questionType || 'mcq', question_text: q.questionText, image_url: q.imageUrl,
       selected_option: sIdx !== undefined ? OPTION_KEYS[sIdx] : null,
       correct_option: q.correctChoiceIndex !== undefined ? OPTION_KEYS[q.correctChoiceIndex] : null,
       is_correct: sIdx !== undefined && sIdx === q.correctChoiceIndex,
     };
   });
 
+  const hasEssay = rawQuestions.some((q) => q.question_type === 'essay');
+  const { data: signedMedia } = useQuery<EssayReviewMediaUrls>({
+    queryKey: ['attempt-essay-media', effectiveAttemptId, reviewData?.answers_revealed],
+    enabled: Boolean(isValidAttemptUuid && hasEssay), staleTime: 10 * 60 * 1000, gcTime: 15 * 60 * 1000, refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const res = await getEssaySignedMediaUrlsAction({ attemptId: effectiveAttemptId! });
+      return { imageUrls: res.imageUrls || {}, voiceUrls: res.voiceUrls || {}, modelUrls: res.modelUrls || {} };
+    },
+  });
+  const mediaUrls: EssayReviewMediaUrls = signedMedia || { imageUrls: {}, voiceUrls: {}, modelUrls: {} };
+
   const answersRevealed = reviewData ? !!reviewData.answers_revealed : true;
+  const isPendingReview = reviewData?.attempt?.grading_status === 'pending_review' || result?.gradingStatus === 'pending_review';
   const score = reviewData?.attempt?.score ?? result?.score ?? 0;
   const totalPoints = rawQuestions.length > 0
     ? rawQuestions.reduce((acc, q) => acc + (Number(q.points) > 0 ? Number(q.points) : 1), 0)
@@ -63,28 +70,12 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
 
   const exportReviewSheet = (mode: 'external' | 'download') => {
     if (!answersRevealed || rawQuestions.length === 0) return;
-    const rowsHtml = rawQuestions.map((q, idx) => {
-      const sOpt = q.selected_option ? OPTION_LABELS[OPTION_KEYS.indexOf(q.selected_option)] || q.selected_option : 'لم يُجب';
-      const cOpt = q.correct_option ? OPTION_LABELS[OPTION_KEYS.indexOf(q.correct_option)] || q.correct_option : '-';
-      return `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:12px;margin-bottom:10px;"><strong>س${idx + 1}:</strong> ${escapeHtml(q.question_text || 'سؤال مصوّر')}<br/><span style="color:#475569">إجابتك: ${escapeHtml(sOpt)} | الإجابة الصحيحة: ${escapeHtml(cOpt)} (${q.is_correct ? 'صحيحة' : 'خاطئة'})</span></div>`;
-    }).join('');
-    const html = `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"/><title>${escapeHtml(title)}</title></head><body style="font-family:Tahoma,Arial,sans-serif;padding:24px;max-width:820px;margin:auto;"><h2>${escapeHtml(title)} — الدرجة: ${score} / ${totalPoints} (${percentage}%)</h2>${rowsHtml}</body></html>`;
-    const url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
-    if (mode === 'external') { window.open(url, '_blank', 'noopener,noreferrer'); showBanner('تم فتح ورقة مراجعة إجاباتك في نافذة جديدة 📄'); }
-    else { const a = document.createElement('a'); a.href = url; a.download = `${title.replace(/[\\/:*?"<>|]/g, '-')}.html`; document.body.appendChild(a); a.click(); document.body.removeChild(a); showBanner('تم تحميل ورقة مراجعة إجاباتك بنجاح ✅'); }
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    showBanner(exportAttemptReviewSheetHtml({ mode, title, score, totalPoints, percentage, rawQuestions }));
   };
 
   const wrongCount = rawQuestions.filter((q) => q.is_correct === false).length;
   const correctCount = rawQuestions.filter((q) => q.is_correct === true).length;
-
-  const filteredQuestions = rawQuestions.filter((q) => {
-    if (!answersRevealed) return true;
-    if (filter === 'wrong') return q.is_correct === false;
-    if (filter === 'correct') return q.is_correct === true;
-    return true;
-  });
-
+  const filteredQuestions = rawQuestions.filter((q) => !answersRevealed ? true : filter === 'wrong' ? q.is_correct === false : filter === 'correct' ? q.is_correct === true : true);
   const activeQuestion = filteredQuestions[currentIndex] || filteredQuestions[0];
 
   return (
@@ -95,9 +86,15 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
           <div className="min-w-0">
             <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-emerald-300 truncate">نموذج إجابة: {title}</h2>
             <div className="mt-1 flex items-center gap-2 text-xs">
-              <span className="font-bold text-bio-teal dark:text-emerald-400">الدرجة: {score} من {totalPoints}</span>
-              <span>•</span>
-              <span className="font-bold text-emerald-600 dark:text-emerald-400">النسبة: {percentage}%</span>
+              {isPendingReview ? (
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-black text-amber-700 dark:text-amber-300">⏳ قيد تصحيح الأسئلة المقالية</span>
+              ) : (
+                <>
+                  <span className="font-bold text-bio-teal dark:text-emerald-400">الدرجة: {score} من {totalPoints}</span>
+                  <span>•</span>
+                  <span className="font-bold text-emerald-600 dark:text-emerald-400">النسبة: {percentage}%</span>
+                </>
+              )}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -174,11 +171,15 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
                 <span className="rounded-xl bg-bio-teal/10 dark:bg-emerald-500/10 px-3 py-1 text-xs font-black text-bio-teal dark:text-emerald-400">
                   السؤال {currentIndex + 1} من {filteredQuestions.length}
                 </span>
-                {answersRevealed && (
+                {activeQuestion.question_type === 'essay' ? (
+                  <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
+                    سؤال مقالي ✍️ • {Number(activeQuestion.points ?? 1)} درجة
+                  </span>
+                ) : answersRevealed ? (
                   <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${activeQuestion.is_correct ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'}`}>
                     {activeQuestion.is_correct ? <><CheckCircle2 className="h-3.5 w-3.5" /><span>إجابة صحيحة</span></> : <><XCircle className="h-3.5 w-3.5" /><span>إجابة خاطئة</span></>}
                   </span>
-                )}
+                ) : null}
               </div>
 
               {activeQuestion.image_url && (
@@ -190,31 +191,32 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
 
               <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-relaxed">{activeQuestion.question_text}</p>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-                {OPTION_KEYS.map((opt, oIdx) => {
-                  const isStudentAnswer = activeQuestion.selected_option === opt;
-                  const isCorrectAnswer = activeQuestion.correct_option === opt;
-                  let style = 'border-slate-200 bg-slate-50 dark:border-teal-500/20 dark:bg-[#071719] text-slate-700 dark:text-slate-300';
-                  if (answersRevealed) {
-                    if (isCorrectAnswer) style = 'border-emerald-500 bg-emerald-50 text-emerald-900 dark:border-emerald-500 dark:bg-emerald-950/50 dark:text-emerald-200 font-bold';
-                    else if (isStudentAnswer) style = 'border-rose-500 bg-rose-50 text-rose-900 dark:border-rose-500 dark:bg-rose-950/50 dark:text-rose-200 font-bold';
-                  } else if (isStudentAnswer) {
-                    style = 'border-bio-teal bg-bio-teal/10 text-bio-teal dark:border-emerald-500 dark:bg-emerald-500/10 dark:text-emerald-300 font-bold';
-                  }
-
-                  return (
-                    <div key={opt} className={`flex flex-wrap items-center justify-between gap-1 rounded-xl border p-2 text-xs transition ${style}`}>
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-black">{OPTION_LABELS[oIdx]}</span>
-                        {isStudentAnswer && <span className="rounded-md bg-black/10 dark:bg-white/10 px-1.5 py-0.5 text-[10px] font-bold">إجابتك</span>}
+              {activeQuestion.question_type === 'essay' ? (
+                <EssayReviewPanel question={activeQuestion} answersRevealed={answersRevealed} mediaUrls={mediaUrls} onZoomImage={setLightboxUrl} />
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                  {OPTION_KEYS.map((opt, oIdx) => {
+                    const isStudentAnswer = activeQuestion.selected_option === opt;
+                    const isCorrectAnswer = activeQuestion.correct_option === opt;
+                    let style = 'border-slate-200 bg-slate-50 dark:border-teal-500/20 dark:bg-[#071719] text-slate-700 dark:text-slate-300';
+                    if (answersRevealed) {
+                      if (isCorrectAnswer) style = 'border-emerald-500 bg-emerald-50 text-emerald-900 dark:border-emerald-500 dark:bg-emerald-950/50 dark:text-emerald-200 font-bold';
+                      else if (isStudentAnswer) style = 'border-rose-500 bg-rose-50 text-rose-900 dark:border-rose-500 dark:bg-rose-950/50 dark:text-rose-200 font-bold';
+                    } else if (isStudentAnswer) {
+                      style = 'border-bio-teal bg-bio-teal/10 text-bio-teal dark:border-emerald-500 dark:bg-emerald-500/10 dark:text-emerald-300 font-bold';
+                    }
+                    return (
+                      <div key={opt} className={`flex flex-wrap items-center justify-between gap-1 rounded-xl border p-2 text-xs transition ${style}`}>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-black">{OPTION_LABELS[oIdx]}</span>
+                          {isStudentAnswer && <span className="rounded-md bg-black/10 dark:bg-white/10 px-1.5 py-0.5 text-[10px] font-bold">إجابتك</span>}
+                        </div>
+                        {answersRevealed && isCorrectAnswer && <span className="rounded-md bg-emerald-600 text-white px-1.5 py-0.5 text-[10px] font-bold">الصحيحة ✅</span>}
                       </div>
-                      {answersRevealed && isCorrectAnswer && (
-                        <span className="rounded-md bg-emerald-600 text-white px-1.5 py-0.5 text-[10px] font-bold">الصحيحة ✅</span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </>
           )}
         </div>

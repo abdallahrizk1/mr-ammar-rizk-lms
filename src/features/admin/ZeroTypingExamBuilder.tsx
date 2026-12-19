@@ -25,7 +25,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
   const [typeFilter, setTypeFilter] = useState<'all' | 'quiz' | 'homework'>('all'); const [gradeFilter, setGradeFilter] = useState('all'); const [courseFilter, setCourseFilter] = useState('all'); const [searchQuery, setSearchQuery] = useState('');
   const [title, setTitle] = useState(''); const [examType, setExamType] = useState<'quiz' | 'homework'>('quiz'); const [selectedLessonId, setSelectedLessonId] = useState('');
   const [durationMinutes, setDurationMinutes] = useState('20'); const [passPercentage, setPassPercentage] = useState('50'); const [maxAttempts, setMaxAttempts] = useState('');
-  const [allowReviewBeforePass, setAllowReviewBeforePass] = useState(false); const [shuffleQuestions, setShuffleQuestions] = useState(true);
+  const [allowReviewBeforePass, setAllowReviewBeforePass] = useState(false); const [unlockNextWhileGrading, setUnlockNextWhileGrading] = useState(true); const [shuffleQuestions, setShuffleQuestions] = useState(true);
   const [isSaving, setIsSaving] = useState(false); const [actionError, setActionError] = useState<string | null>(null); const [pendingDelete, setPendingDelete] = useState<AdminExam | null>(null);
 
   const { data: queryResult, isLoading } = useQuery<{ exams: AdminExam[]; courses: CourseTreeCourseOpt[]; modules: CourseTreeModuleOpt[]; links: CourseTreeLinkOpt[]; lessons: CourseTreeLessonOpt[]; error: string | null }>({
@@ -36,7 +36,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
         const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
         if (!session?.user) return { exams: [], courses: [], modules: [], links: [], lessons: [], error: 'انتهت الجلسة، يرجى إعادة تسجيل الدخول' };
         const [examsRes, coursesRes, modulesRes, linksRes, lessonsRes] = await Promise.all([
-          supabase.from('exams').select('id, lesson_id, title, exam_type, duration_minutes, pass_percentage, max_attempts, allow_review_before_pass, shuffle_questions, created_at, exam_questions(id, deleted_at)').is('deleted_at', null).order('created_at', { ascending: false }).limit(500),
+          supabase.from('exams').select('id, lesson_id, title, exam_type, duration_minutes, pass_percentage, max_attempts, allow_review_before_pass, unlock_next_while_grading, shuffle_questions, created_at, exam_questions(id, deleted_at)').is('deleted_at', null).order('created_at', { ascending: false }).limit(500),
           supabase.from('courses').select('id, title, grade_level').is('deleted_at', null).order('created_at', { ascending: false }),
           supabase.from('modules').select('id, title').is('deleted_at', null),
           supabase.from('course_modules_map').select('course_id, module_id, sort_order'),
@@ -71,7 +71,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
             id: ex.id, lesson_id: ex.lesson_id, title: ex.title, exam_type: ex.exam_type,
             duration_minutes: ex.duration_minutes, pass_percentage: ex.pass_percentage,
             max_attempts: ex.max_attempts, allow_review_before_pass: ex.allow_review_before_pass,
-            shuffle_questions: ex.shuffle_questions, created_at: ex.created_at,
+            unlock_next_while_grading: ex.unlock_next_while_grading !== false, shuffle_questions: ex.shuffle_questions, created_at: ex.created_at,
             questions_count: Array.isArray(ex.exam_questions) ? ex.exam_questions.filter((q: { deleted_at?: string | null }) => !q.deleted_at).length : 0,
             lesson_title: lesson?.title, lesson_sort_order: lesson?.sort_order,
             module_id: mod?.id, module_title: mod?.title, module_sort_order: mod ? (modOrderMap.get(mod.id) ?? 999) : 999,
@@ -124,14 +124,14 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
   const openCreateModal = () => {
     setEditingExamId(null); setTitle(''); setExamType(typeFilter === 'homework' ? 'homework' : 'quiz');
     setSelectedLessonId(''); setDurationMinutes('20'); setPassPercentage('50'); setMaxAttempts('');
-    setAllowReviewBeforePass(false); setShuffleQuestions(true); setIsModalOpen(true);
+    setAllowReviewBeforePass(false); setUnlockNextWhileGrading(true); setShuffleQuestions(true); setIsModalOpen(true);
   };
 
   const openEditModal = (ex: AdminExam) => {
     setEditingExamId(ex.id); setTitle(ex.title); setExamType(ex.exam_type);
     setSelectedLessonId(ex.lesson_id); setDurationMinutes(String(ex.duration_minutes));
     setPassPercentage(String(ex.pass_percentage)); setMaxAttempts(ex.max_attempts ? String(ex.max_attempts) : '');
-    setAllowReviewBeforePass(!!ex.allow_review_before_pass); setShuffleQuestions(!!ex.shuffle_questions);
+    setAllowReviewBeforePass(!!ex.allow_review_before_pass); setUnlockNextWhileGrading(ex.unlock_next_while_grading !== false); setShuffleQuestions(!!ex.shuffle_questions);
     setIsModalOpen(true);
   };
 
@@ -150,7 +150,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
         duration_minutes: Math.max(1, Number(durationMinutes) || 20),
         pass_percentage: Number.isFinite(parsedPass) ? parsedPass : 50,
         max_attempts: Number.isFinite(parsedMax as number) ? parsedMax : null,
-        allow_review_before_pass: allowReviewBeforePass, shuffle_questions: shuffleQuestions,
+        allow_review_before_pass: allowReviewBeforePass, unlock_next_while_grading: unlockNextWhileGrading, shuffle_questions: shuffleQuestions,
       };
       const { data, error } = editingExamId
         ? await supabase.from('exams').update(payload).eq('id', editingExamId).select().single()
@@ -242,7 +242,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
       )}
 
       <PaginationControls currentPage={currentPage} totalItems={filteredExams.length} pageSize={PAGE_SIZE} onPageChange={setCurrentPage} itemLabel="امتحان / واجب" />
-      <CreateExamModal isOpen={isModalOpen} editingExamId={editingExamId} onClose={() => { setIsModalOpen(false); setEditingExamId(null); }} onSubmit={handleSaveExam} examType={examType} setExamType={setExamType} title={title} setTitle={setTitle} selectedLessonId={selectedLessonId} setSelectedLessonId={setSelectedLessonId} courses={courses} modules={modules} courseModuleLinks={links} lessons={lessons} durationMinutes={durationMinutes} setDurationMinutes={setDurationMinutes} passPercentage={passPercentage} setPassPercentage={setPassPercentage} maxAttempts={maxAttempts} setMaxAttempts={setMaxAttempts} allowReviewBeforePass={allowReviewBeforePass} setAllowReviewBeforePass={setAllowReviewBeforePass} shuffleQuestions={shuffleQuestions} setShuffleQuestions={setShuffleQuestions} isSaving={isSaving} />
+      <CreateExamModal isOpen={isModalOpen} editingExamId={editingExamId} onClose={() => { setIsModalOpen(false); setEditingExamId(null); }} onSubmit={handleSaveExam} examType={examType} setExamType={setExamType} title={title} setTitle={setTitle} selectedLessonId={selectedLessonId} setSelectedLessonId={setSelectedLessonId} courses={courses} modules={modules} courseModuleLinks={links} lessons={lessons} durationMinutes={durationMinutes} setDurationMinutes={setDurationMinutes} passPercentage={passPercentage} setPassPercentage={setPassPercentage} maxAttempts={maxAttempts} setMaxAttempts={setMaxAttempts} allowReviewBeforePass={allowReviewBeforePass} setAllowReviewBeforePass={setAllowReviewBeforePass} unlockNextWhileGrading={unlockNextWhileGrading} setUnlockNextWhileGrading={setUnlockNextWhileGrading} shuffleQuestions={shuffleQuestions} setShuffleQuestions={setShuffleQuestions} isSaving={isSaving} />
       {pendingDelete && <AdminConfirmDeleteModal title="تأكيد حذف الامتحان / الواجب" itemName={pendingDelete.title} onCancel={() => setPendingDelete(null)} onConfirm={() => executeDeleteExam(pendingDelete.id)} />}
     </div>
   );

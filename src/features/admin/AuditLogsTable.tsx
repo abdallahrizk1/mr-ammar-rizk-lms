@@ -41,6 +41,8 @@ const ACTION_LABELS: Record<string, string> = {
   EXAMS_UPDATE: 'تعديل امتحان / واجب',
   EXAMS_DELETE: 'حذف امتحان / واجب',
   REGRADE_QUESTION_CHANGE: 'إعادة تصحيح سؤال',
+  ESSAY_ATTEMPT_GRADED: 'تصحيح أسئلة مقالية',
+  ESSAY_ATTEMPT_REGRADED: 'إعادة تصحيح أسئلة مقالية',
   PAYMENT_RECEIPT_APPROVED: 'قبول إيصال دفع',
   PAYMENT_RECEIPT_REJECTED: 'رفض إيصال دفع',
   ACTIVATION_CODES_BATCH_CREATED: 'توليد دفعة أكواد شحن',
@@ -82,6 +84,13 @@ function formatDetails(action: string, details: any): string {
   if (details.is_published === false) parts.push('تحويل لمسودة');
   if (details.deleted_at) parts.push('نقل لسلة المحذوفات');
   if (details.old_key && details.new_key) parts.push(`الإجابة: ${details.old_key} ← ${details.new_key}`);
+  if (details.new_score !== undefined && details.total_points !== undefined) {
+    parts.push(
+      details.old_score !== undefined && action === 'ESSAY_ATTEMPT_REGRADED'
+        ? `الدرجة: ${details.old_score} ← ${details.new_score} / ${details.total_points}`
+        : `الدرجة: ${details.new_score} / ${details.total_points}`
+    );
+  }
   if (details.reason) parts.push(`السبب: ${details.reason}`);
   if (details.new_role) parts.push(`الدور: ${ROLE_LABELS[details.new_role] || details.new_role}`);
   return parts.length > 0 ? parts.join(' • ') : 'تم تنفيذ العملية';

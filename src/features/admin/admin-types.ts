@@ -76,6 +76,7 @@ export interface AdminExam {
   pass_percentage: number;
   max_attempts?: number | null;
   allow_review_before_pass?: boolean;
+  unlock_next_while_grading?: boolean;
   shuffle_questions: boolean;
   questions_count?: number;
   created_at?: string;
@@ -92,8 +93,13 @@ export interface AdminExam {
 export interface AdminQuestion {
   id: string;
   exam_id: string;
-  image_url: string;
-  correct_option: 'a' | 'b' | 'c' | 'd' | 'A' | 'B' | 'C' | 'D';
+  question_type: 'mcq' | 'essay';
+  question_text?: string | null;
+  image_url: string | null;
+  correct_option: 'a' | 'b' | 'c' | 'd' | 'A' | 'B' | 'C' | 'D' | null;
+  essay_input_mode?: 'text_only' | 'image_only' | 'both';
+  model_answer_text?: string | null;
+  model_answer_image_r2_path?: string | null;
   points: number;
   sort_order: number;
 }

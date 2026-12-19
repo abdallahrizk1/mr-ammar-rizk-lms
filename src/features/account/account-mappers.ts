@@ -157,6 +157,7 @@ export function summarizeExamAttempts(rows: any[]) {
       totalPoints: row.total_points != null ? Number(row.total_points) : undefined,
       score: Number(Number(row.score || 0).toFixed(2)),
       percentage: Math.round(Number(row.score_percentage) || 0),
+      gradingStatus: row.grading_status === 'pending_review' ? 'pending_review' : 'graded',
       solvedCount: row.solved_questions || 0,
       correctCount: row.correct_answers_count || 0,
       startTime: row.started_at ? new Date(row.started_at).toLocaleDateString('ar-EG') : 'اليوم',

@@ -26,6 +26,7 @@ export function ExamResultModal({
 }: ExamResultModalProps) {
   const passThreshold = result.passingScorePercent ?? 50;
   const isHomework = result.examType === 'homework';
+  const isPendingReview = result.gradingStatus === 'pending_review';
   const lessonUnlockThreshold = isHomework
     ? 0
     : result.lessonRequiredPassPercentage === 0
@@ -51,33 +52,59 @@ export function ExamResultModal({
           </div>
 
           <div className="rounded-2xl bg-slate-50 dark:bg-[#071719] border border-slate-200/80 dark:border-teal-500/20 p-3 sm:p-3.5">
-            <div className="text-2xl sm:text-3xl font-black text-bio-teal dark:text-emerald-400">
-              {result.totalPoints && result.totalPoints !== result.totalQuestions
-                ? `${result.score} / ${result.totalPoints}`
-                : `${result.correctCount} / ${result.totalQuestions}`}
-            </div>
-            <div className="text-xs font-bold text-slate-500 dark:text-teal-300 mt-1">
-              النسبة المئوية: <span className="text-emerald-600 dark:text-emerald-400 font-black">{result.percentage}%</span>
-              {result.totalPoints && result.totalPoints !== result.totalQuestions ? (
-                <span className="mr-1.5 text-[11px] text-slate-400">({result.correctCount} من {result.totalQuestions} سؤال)</span>
-              ) : result.score !== result.correctCount ? (
-                <span className="mr-1.5 text-[11px] text-slate-400">({result.score} درجة)</span>
-              ) : null}
-            </div>
+            {isPendingReview ? (
+              <div className="space-y-1.5">
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 border border-amber-500/30 px-3 py-1 text-xs font-black text-amber-700 dark:text-amber-300">
+                  <span>⏳ قيد التصحيح اليدوي للأسئلة المقالية</span>
+                </div>
+                {(result.mcqTotalPoints ?? 0) > 0 && (
+                  <div className="text-sm font-black text-bio-teal dark:text-emerald-400">
+                    درجة الاختيار من متعدد: {result.mcqScore ?? result.score} / {result.mcqTotalPoints}
+                  </div>
+                )}
+                <div className="text-[11px] font-bold text-slate-500 dark:text-teal-200/70">
+                  يتبقى تصحيح {result.pendingEssayCount || 1} سؤال مقالي ({result.essayTotalPoints ?? 0} درجة) • سيصلك إشعار فور ظهور النتيجة النهائية
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="text-2xl sm:text-3xl font-black text-bio-teal dark:text-emerald-400">
+                  {result.totalPoints && result.totalPoints !== result.totalQuestions
+                    ? `${result.score} / ${result.totalPoints}`
+                    : `${result.correctCount} / ${result.totalQuestions}`}
+                </div>
+                <div className="text-xs font-bold text-slate-500 dark:text-teal-300 mt-1">
+                  النسبة المئوية: <span className="text-emerald-600 dark:text-emerald-400 font-black">{result.percentage}%</span>
+                  {result.totalPoints && result.totalPoints !== result.totalQuestions ? (
+                    <span className="mr-1.5 text-[11px] text-slate-400">({result.correctCount} من {result.totalQuestions} سؤال)</span>
+                  ) : result.score !== result.correctCount ? (
+                    <span className="mr-1.5 text-[11px] text-slate-400">({result.score} درجة)</span>
+                  ) : null}
+                </div>
 
-            <div className="mt-2.5 flex items-center justify-around border-t border-slate-200/60 dark:border-teal-500/15 pt-2 text-xs">
-              <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                صحيح: {result.correctCount}
-              </span>
-              <span className="flex items-center gap-1 text-rose-500 font-bold">
-                <XCircle className="h-3.5 w-3.5" />
-                خاطئ: {wrongCount}
-              </span>
-            </div>
+                <div className="mt-2.5 flex items-center justify-around border-t border-slate-200/60 dark:border-teal-500/15 pt-2 text-xs">
+                  <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    صحيح: {result.correctCount}
+                  </span>
+                  <span className="flex items-center gap-1 text-rose-500 font-bold">
+                    <XCircle className="h-3.5 w-3.5" />
+                    خاطئ: {wrongCount}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
 
-          {isHomework ? (
+          {isPendingReview ? (
+            <div className="rounded-xl bg-amber-50 dark:bg-amber-950/60 p-2.5 text-[11px] sm:text-xs font-bold text-amber-800 dark:text-amber-200 border border-amber-200 dark:border-amber-800 leading-relaxed text-right">
+              {isHomework
+                ? '✅ تم تسليم الواجب بنجاح وفتح فيديو الحل؛ والأسئلة المقالية بانتظار تصحيح المعلم وسيصلك إشعار بالدرجة والملاحظات.'
+                : result.unlockNextWhileGrading !== false
+                  ? '✅ تم تسليم الامتحان وفتح المحاضرة التالية لك مؤقتاً لحين تصحيح الأسئلة المقالية — إذا لم تصل لنسبة الاجتياز بعد التصحيح ستُغلق المحاضرة التالية لحين الإعادة.'
+                  : '⏳ تم تسليم الامتحان بنجاح؛ ستُفتح المحاضرة التالية فور تصحيح المعلم للأسئلة المقالية وتحقيق نسبة الاجتياز المطلوبة.'}
+            </div>
+          ) : isHomework ? (
             <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/60 p-2.5 text-[11px] sm:text-xs font-bold text-emerald-800 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-800 leading-relaxed text-right">
               {result.isPassed
                 ? `🎉 مبروك! تم تسليم الواجب بنجاح (${result.percentage}%) وفتح فيديو الحل التفسيري للواجب الآن.`
@@ -97,7 +124,7 @@ export function ExamResultModal({
             </div>
           )}
 
-          {wrongCount > 0 && (
+          {!isPendingReview && wrongCount > 0 && (
             <div className="flex items-start gap-2 rounded-xl bg-bio-teal/5 dark:bg-emerald-950/20 p-2.5 text-[11px] sm:text-xs text-slate-700 dark:text-teal-200/90 text-right border border-bio-teal/20">
               <AlertCircle className="h-4 w-4 text-bio-teal dark:text-emerald-400 shrink-0 mt-0.5" />
               <span>
@@ -137,7 +164,11 @@ export function ExamResultModal({
               </button>
             )}
 
-            {canRetake ? (
+            {isPendingReview ? (
+              <span className="inline-flex items-center justify-center rounded-xl bg-amber-100 dark:bg-amber-950/60 px-3 py-2 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                بانتظار التصحيح ⏳
+              </span>
+            ) : canRetake ? (
               <button
                 type="button"
                 onClick={onRetake}

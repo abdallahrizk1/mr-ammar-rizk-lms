@@ -12,8 +12,13 @@ export interface LectureSectionItem {
   examMeta?: {
     description?: string;
     questionsCount: number;
+    totalPoints?: number;
     durationMinutes: number;
     passingScorePercent: number;
+    unlockNextWhileGrading?: boolean;
+    hasEssayQuestions?: boolean;
+    hasPendingReview?: boolean;
+    pendingAttemptId?: string;
     isSubmitted: boolean;
     isPassed: boolean;
     studentScore?: number;
@@ -71,6 +76,7 @@ export interface LectureMaterials {
     title: string;
     description: string;
     questionsCount: number;
+    totalPoints?: number;
     durationMinutes: number;
     lowestScore: number;
     avgScore: number;
@@ -78,6 +84,10 @@ export interface LectureMaterials {
     attemptsCount: number;
     completionsCount: number;
     passingScorePercent: number;
+    unlockNextWhileGrading?: boolean;
+    hasEssayQuestions?: boolean;
+    hasPendingReview?: boolean;
+    pendingAttemptId?: string;
     isSubmitted?: boolean;
     isPassed: boolean;
     studentScore?: number;
@@ -91,9 +101,13 @@ export interface LectureMaterials {
     title: string;
     description: string;
     questionsCount: number;
+    totalPoints?: number;
     durationMinutes?: number;
     totalGrade: number;
     passingScorePercent?: number;
+    hasEssayQuestions?: boolean;
+    hasPendingReview?: boolean;
+    pendingAttemptId?: string;
     isSubmitted: boolean;
     isPassed?: boolean;
     studentScore?: number;

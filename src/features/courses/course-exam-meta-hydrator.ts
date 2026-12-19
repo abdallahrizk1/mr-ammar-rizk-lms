@@ -113,6 +113,7 @@ export function computeDynamicCourseModules(
       const isHwSubmitted = orig.homework.isSubmitted || !!subHw;
       const isHwPassed = Boolean(orig.homework.isPassed || subHw?.isPassed);
       const bestHwPct = Math.max(orig.homework.bestPercentage ?? (orig.homework.isPassed ? (orig.homework.passingScorePercent ?? 50) : 0), subHw?.isPassed ? subHw.percentage : 0);
+      const isQuizPending = Boolean(orig.quiz.hasPendingReview || (subQ?.gradingStatus === 'pending_review' && !orig.quiz.isPassed));
       const prev = prevGlobalLecture;
       const reqPct = prev?.requiredPassPercentage ?? 50;
       const prevQuizDone = prev
@@ -120,7 +121,8 @@ export function computeDynamicCourseModules(
             !prev.quiz.id
             || (reqPct === 0
               ? Boolean(prev.quiz.isSubmitted || prev.quiz.isPassed)
-              : (prev.quiz.isPassed && (prev.quiz.bestPercentage ?? 0) >= Math.max(reqPct, prev.quiz.passingScorePercent ?? 50)))
+              : (prev.quiz.hasPendingReview && prev.quiz.unlockNextWhileGrading !== false)
+                || (prev.quiz.isPassed && (prev.quiz.bestPercentage ?? 0) >= Math.max(reqPct, prev.quiz.passingScorePercent ?? 50)))
           )
         : false;
       const prevHwDone = prev ? (!prev.homework.id || prev.homework.isSubmitted || Boolean(prev.homework.isPassed)) : false;
@@ -185,6 +187,7 @@ export function computeDynamicCourseModules(
           ...orig.quiz,
           isSubmitted: isQuizSubmitted,
           isPassed: isQuizPassed,
+          hasPendingReview: isQuizPending,
           bestPercentage: bestQuizPct,
           studentScore: orig.quiz.studentScore ?? subQ?.score,
           bestAttemptId: orig.quiz.bestAttemptId || subQ?.attemptId,
@@ -194,6 +197,7 @@ export function computeDynamicCourseModules(
           ...orig.homework,
           isSubmitted: isHwSubmitted,
           isPassed: isHwPassed,
+          hasPendingReview: Boolean(orig.homework.hasPendingReview || (subHw?.gradingStatus === 'pending_review' && !orig.homework.isPassed)),
           bestPercentage: bestHwPct,
           studentScore: orig.homework.studentScore ?? subHw?.score,
           bestAttemptId: orig.homework.bestAttemptId || subHw?.attemptId,
@@ -203,7 +207,12 @@ export function computeDynamicCourseModules(
       dynamicLectures.push(nextLec);
       prevGlobalLecture = nextLec;
       prevServerUnlocked = orig.isUnlocked;
-      prevHadLocalPass = Boolean(subQ?.isPassed || ((orig.requiredPassPercentage ?? 50) === 0 && subQ) || subHw);
+      prevHadLocalPass = Boolean(
+        subQ?.isPassed
+        || (subQ?.gradingStatus === 'pending_review' && subQ?.unlockNextWhileGrading !== false)
+        || ((orig.requiredPassPercentage ?? 50) === 0 && subQ)
+        || subHw
+      );
     }
     return { ...mod, lectures: dynamicLectures };
   });

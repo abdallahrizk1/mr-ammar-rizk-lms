@@ -191,10 +191,17 @@ export function StudentAssessmentsTab({
                       </span>
                       <h4 className="text-sm font-black text-slate-900 dark:text-white truncate">{a.exam_title}</h4>
                       {isFinished ? (
-                        <span className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-bold ${a.passed ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'}`}>
-                          {a.passed ? <CheckCircle2 className="h-3 w-3" /> : <XCircle className="h-3 w-3" />}
-                          <span>{a.passed ? 'ناجح' : 'لم يجتز'}</span>
-                        </span>
+                        a.grading_status === 'pending_review' ? (
+                          <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                            <Clock className="h-3 w-3" />
+                            <span>قيد تصحيح المقالي</span>
+                          </span>
+                        ) : (
+                          <span className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[10px] font-bold ${a.passed ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'}`}>
+                            {a.passed ? <CheckCircle2 className="h-3 w-3" /> : <XCircle className="h-3 w-3" />}
+                            <span>{a.passed ? 'ناجح' : 'لم يجتز'}</span>
+                          </span>
+                        )
                       ) : (
                         <span className="inline-flex items-center gap-0.5 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:text-sky-300">
                           <Clock className="h-3 w-3" />
