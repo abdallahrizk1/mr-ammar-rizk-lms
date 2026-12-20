@@ -23,7 +23,7 @@ interface AssistantProfile {
 
 const PERMISSION_KEYS: { key: keyof AdminPermissions; label: string }[] = [
   { key: 'manage_courses', label: 'إدارة وبناء الكورسات والمحاضرات' },
-  { key: 'manage_exams', label: 'إنشاء وتعديل الامتحانات والأسئلة' },
+  { key: 'manage_exams', label: 'إنشاء وتعديل الامتحانات وتصحيح المقالي' },
   { key: 'manage_payments', label: 'مراجعة وتفعيل إيصالات الدفع والأكواد' },
   { key: 'manage_students', label: 'إدارة شؤون الطلاب وتغيير كلمات السر' },
   { key: 'manage_forum', label: 'الرد على أسئلة المنتدى صوتياً وكتابياً' },

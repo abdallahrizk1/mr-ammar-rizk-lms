@@ -14,12 +14,9 @@ import { AdminConfirmDeleteModal } from './AdminConfirmDeleteModal';
 
 const PAGE_SIZE = 12;
 
-interface ZeroTypingExamBuilderProps {
-  onSelectExam: (exam: AdminExam) => void;
-  selectedExamId?: string;
-}
+interface ZeroTypingExamBuilderProps { onSelectExam: (exam: AdminExam) => void; selectedExamId?: string; pendingEssaysByExam?: Record<string, number>; onGradeExam?: (examId: string) => void; }
 
-export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypingExamBuilderProps) {
+export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId, pendingEssaysByExam = {}, onGradeExam }: ZeroTypingExamBuilderProps) {
   const queryClient = useQueryClient();
   const [isModalOpen, setIsModalOpen] = useState(false); const [editingExamId, setEditingExamId] = useState<string | null>(null); const [currentPage, setCurrentPage] = useState(1);
   const [typeFilter, setTypeFilter] = useState<'all' | 'quiz' | 'homework'>('all'); const [gradeFilter, setGradeFilter] = useState('all'); const [courseFilter, setCourseFilter] = useState('all'); const [searchQuery, setSearchQuery] = useState('');
@@ -83,8 +80,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
         return { exams: [], courses: [], modules: [], links: [], lessons: [], error: 'حدث خطأ في الاتصال بالسيرفر' };
       }
     },
-    staleTime: 2 * 60 * 1000,
-    gcTime: 5 * 60 * 1000,
+    staleTime: 2 * 60 * 1000, gcTime: 5 * 60 * 1000,
   });
 
   const allExams = queryResult?.exams || [];
@@ -236,7 +232,7 @@ export function ZeroTypingExamBuilder({ onSelectExam, selectedExamId }: ZeroTypi
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {pageExams.map((ex) => (
-            <ExamCardItem key={ex.id} exam={ex} isSelected={selectedExamId === ex.id} hideCourseContext={courseFilter !== 'all'} onSelect={() => onSelectExam(ex)} onEdit={() => openEditModal(ex)} onDelete={() => setPendingDelete(ex)} />
+            <ExamCardItem key={ex.id} exam={ex} isSelected={selectedExamId === ex.id} hideCourseContext={courseFilter !== 'all'} pendingEssaysCount={pendingEssaysByExam[ex.id] || 0} onGradeEssays={onGradeExam ? () => onGradeExam(ex.id) : undefined} onSelect={() => onSelectExam(ex)} onEdit={() => openEditModal(ex)} onDelete={() => setPendingDelete(ex)} />
           ))}
         </div>
       )}

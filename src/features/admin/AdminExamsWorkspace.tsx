@@ -3,6 +3,7 @@
 import React, { useState, useCallback, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { FileCheck2, PenLine } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession } from '@/lib/supabase/client-session';
 import { ZeroTypingExamBuilder } from './ZeroTypingExamBuilder';
@@ -11,35 +12,52 @@ import { EssayGradingQueue } from './essay-grading/EssayGradingQueue';
 import type { AdminExam } from './admin-types';
 
 export function AdminExamsWorkspace() {
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const initialTab = searchParams?.get('tab') === 'grading' ? 'grading' : 'builder';
   const initialAttemptId = searchParams?.get('attemptId');
+  const initialExamId = searchParams?.get('examId');
 
   const [activeTab, setActiveTab] = useState<'builder' | 'grading'>(initialTab);
   const [selectedExam, setSelectedExam] = useState<AdminExam | null>(null);
-  const [pendingEssaysCount, setPendingEssaysCount] = useState<number>(0);
+  const [gradingExamId, setGradingExamId] = useState<string | null>(initialExamId);
 
   const handleSelectExam = useCallback((exam: AdminExam) => setSelectedExam(exam), []);
 
   useEffect(() => {
     if (searchParams?.get('tab') === 'grading') setActiveTab('grading');
+    const urlExamId = searchParams?.get('examId');
+    if (urlExamId) setGradingExamId(urlExamId);
   }, [searchParams]);
 
-  useEffect(() => {
-    let active = true;
-    const loadBadge = async () => {
-      try {
-        const supabase = createClient();
-        const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
-        if (!session?.user) return;
-        const { data } = await supabase.rpc('get_admin_dashboard_stats');
-        if (active && data && typeof data.pending_essay_gradings === 'number') {
-          setPendingEssaysCount(data.pending_essay_gradings);
-        }
-      } catch {}
-    };
-    void loadBadge();
-    return () => { active = false; };
+  const { data: statsData } = useQuery<{
+    pending_essay_gradings?: number;
+    pending_essays_by_exam?: Record<string, number>;
+  } | null>({
+    queryKey: ['admin-dashboard-stats', 'exams-pending'],
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+    queryFn: async () => {
+      const supabase = createClient();
+      const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
+      if (!session?.user) return null;
+      const { data } = await supabase.rpc('get_admin_dashboard_stats');
+      return data ?? null;
+    },
+  });
+
+  const pendingEssaysCount = Number(statsData?.pending_essay_gradings) || 0;
+  const pendingEssaysByExam = statsData?.pending_essays_by_exam || {};
+
+  const handlePendingCountChange = useCallback((count: number) => {
+    queryClient.setQueryData(['admin-dashboard-stats', 'exams-pending'], (prev: Record<string, unknown> | null | undefined) =>
+      prev ? { ...prev, pending_essay_gradings: count } : { pending_essay_gradings: count }
+    );
+  }, [queryClient]);
+
+  const handleGradeSpecificExam = useCallback((examId: string) => {
+    setGradingExamId(examId);
+    setActiveTab('grading');
   }, []);
 
   return (
@@ -50,7 +68,7 @@ export function AdminExamsWorkspace() {
             منشئ الامتحانات والواجبات وتصحيح المقالي ⏱️
           </h1>
           <p className="mt-1 text-xs sm:text-sm text-slate-500 dark:text-teal-200/70">
-            إضافة أسئلة اختياري ومقالي بنماذج إجابة محمية، وتصحيح سريع للأسئلة المقالية بالدرجات والملاحظات الصوتية
+            إضافة أسئلة اختياري ومقالي بنماذج إجابة محمية، وتصحيح سريع للأسئلة المقالية حسب الامتحان أو الطالب
           </p>
         </div>
 
@@ -86,12 +104,15 @@ export function AdminExamsWorkspace() {
       {activeTab === 'grading' ? (
         <EssayGradingQueue
           initialAttemptId={initialAttemptId}
-          onPendingCountChange={setPendingEssaysCount}
+          initialExamId={gradingExamId}
+          onPendingCountChange={handlePendingCountChange}
         />
       ) : (
         <>
           <ZeroTypingExamBuilder
             selectedExamId={selectedExam?.id}
+            pendingEssaysByExam={pendingEssaysByExam}
+            onGradeExam={handleGradeSpecificExam}
             onSelectExam={handleSelectExam}
           />
 

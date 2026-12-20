@@ -269,22 +269,85 @@ test('Essay Questions: Idempotent Schema, NUMERIC(7,2), Mandatory Model Answer, 
   assert.equal(s1L2AfterPass.success, true, s1L2AfterPass.error);
   assert.equal(s1L2AfterPass.rows[0].ok, true, 'Lecture 2 MUST unlock after passing re-grade');
 
-  // Verify 2 notifications sent (initial grade + score-changing re-grade)
-  const notifRes = await db.exec(`SELECT COUNT(*)::INT AS c FROM public.notifications WHERE target_student_id = '${STUDENT1}';`);
-  assert.equal(notifRes[0].rows[0].c, 2);
+  // Verify 2 notifications sent (initial grade + score-changing re-grade) with updated wording
+  const notifRes = await db.exec(`SELECT body FROM public.notifications WHERE target_student_id = '${STUDENT1}' ORDER BY created_at ASC;`);
+  assert.equal(notifRes[0].rows.length, 2);
+  for (const row of notifRes[0].rows) {
+    assert.ok(row.body.includes('لمراجعة ملاحظات التصحيح.'), 'Notification must include updated wording');
+    assert.equal(row.body.includes('المعلم'), false, 'Notification must NOT mention المعلم');
+    assert.equal(row.body.includes('الرد الصوتي'), false, 'Notification must NOT mention الرد الصوتي');
+  }
 
   // 8. Regrade MCQ key change MUST preserve essay's 3.5 partial mark (MCQ flips from wrong 'b' to correct 'b' -> +2 pts => 5.5/6!)
   await execAs(db, 'authenticated', ADMIN1, `UPDATE public.exam_questions SET correct_option = 'b' WHERE id = '${Q_MCQ}';`);
   const attAfterKey = await db.exec(`SELECT score, score_percentage, passed FROM public.exam_attempts WHERE id = '${s1AttemptId}';`);
   assert.equal(Number(attAfterKey[0].rows[0].score), 5.5, 'MCQ regrade trigger must preserve essay partial score (3.5 + 2 = 5.5)');
   assert.equal(attAfterKey[0].rows[0].passed, true);
+
+  // 9. Exam-scoped queue buckets (unfiltered by p_exam_id/p_search), pending_essays_by_exam & scoped quick-claim
+  const EXAM_ID_2 = '20000000-0000-0000-0000-000000000015';
+  const Q_ESSAY_2 = '20000000-0000-0000-0000-000000000017';
+  await db.exec(`
+    INSERT INTO public.exams (id, lesson_id, title, exam_type, duration_minutes, pass_percentage, unlock_next_while_grading)
+    VALUES ('${EXAM_ID_2}', '${L1_ID}', 'واجب المحاضرة 1 المقالي', 'homework', 20, 50, true);
+    INSERT INTO public.exam_questions (id, exam_id, question_type, question_text, essay_input_mode, model_answer_text, points, sort_order)
+    VALUES ('${Q_ESSAY_2}', '${EXAM_ID_2}', 'essay', 'قارن بين الدعامة الفسيولوجية والتركيبية', 'text_only', 'الفسيولوجية مؤقتة والتركيبية دائمة', 5, 1);
+  `);
+
+  const s2Exam2Start = await execAs(db, 'authenticated', STUDENT2, `SELECT public.start_or_resume_exam('${EXAM_ID_2}') AS res;`);
+  assert.equal(s2Exam2Start.success, true, s2Exam2Start.error);
+  const s2Exam2AttId = s2Exam2Start.rows[0].res.attempt_id;
+  const s2Exam2Submit = await execAs(db, 'authenticated', STUDENT2, `
+    SELECT public.submit_exam_attempt('${s2Exam2AttId}', '[{"question_id":"${Q_ESSAY_2}","essay_text":"إجابة مقالية للواجب"}]'::jsonb) AS res;
+  `);
+  assert.equal(s2Exam2Submit.success, true, s2Exam2Submit.error);
+  assert.equal(s2Exam2Submit.rows[0].res.grading_status, 'pending_review');
+
+  // get_admin_dashboard_stats must report pending_essays_by_exam accurately
+  const dashStats = await execAs(db, 'authenticated', ADMIN1, `SELECT public.get_admin_dashboard_stats() AS res;`);
+  assert.equal(dashStats.success, true, dashStats.error);
+  assert.equal(Number(dashStats.rows[0].res.pending_essay_gradings), 1);
+  assert.equal(Number(dashStats.rows[0].res.pending_essays_by_exam[EXAM_ID_2]), 1);
+  assert.equal(dashStats.rows[0].res.pending_essays_by_exam[EXAM_ID], undefined);
+
+  // exam_buckets MUST include BOTH exams even when p_exam_id or p_search filters items down!
+  const qFiltered = await execAs(db, 'authenticated', ADMIN1, `
+    SELECT public.admin_get_essay_grading_queue('pending_review', NULL, NULL, '${EXAM_ID}', 'كلمة غير موجودة إطلاقاً', 15, 0) AS res;
+  `);
+  assert.equal(qFiltered.success, true, qFiltered.error);
+  assert.equal(qFiltered.rows[0].res.items.length, 0, 'Filtered items should be empty');
+  const bucketIds = qFiltered.rows[0].res.exam_buckets.map((b) => b.exam_id);
+  assert.ok(bucketIds.includes(EXAM_ID), 'exam_buckets must still include EXAM_ID');
+  assert.ok(bucketIds.includes(EXAM_ID_2), 'exam_buckets must still include EXAM_ID_2 even when filtered to EXAM_ID');
+  assert.equal(qFiltered.rows[0].res.exam_buckets[0].exam_id, EXAM_ID_2, 'Buckets should sort by pending_count DESC');
+
+  // Scoped claim on EXAM_ID (0 pending) MUST NOT jump to EXAM_ID_2 (1 pending)!
+  const scopedClaimEmpty = await execAs(db, 'authenticated', ADMIN1, `
+    SELECT public.admin_claim_next_essay_attempt('${EXAM_ID}', NULL, NULL) AS res;
+  `);
+  assert.equal(scopedClaimEmpty.success, true, scopedClaimEmpty.error);
+  assert.equal(scopedClaimEmpty.rows[0].res.found, false, 'Scoped claim for EXAM_ID must NOT jump into EXAM_ID_2');
+
+  // Scoped claim on EXAM_ID_2 MUST return STUDENT2's attempt
+  const scopedClaim2 = await execAs(db, 'authenticated', ADMIN1, `
+    SELECT public.admin_claim_next_essay_attempt('${EXAM_ID_2}', NULL, NULL) AS res;
+  `);
+  assert.equal(scopedClaim2.success, true, scopedClaim2.error);
+  assert.equal(scopedClaim2.rows[0].res.found, true);
+  assert.equal(scopedClaim2.rows[0].res.attempt_id, s2Exam2AttId);
 });
 
-test('Essay Server Actions & R2 Private Storage Security Contracts', () => {
+test('Essay Server Actions, UX Mentoring & Cache Contracts', () => {
   const presignSrc = fs.readFileSync(path.join(rootDir, 'src', 'lib', 'server', 'r2-presign.ts'), 'utf8');
   const imgSecSrc = fs.readFileSync(path.join(rootDir, 'src', 'lib', 'server', 'image-security.ts'), 'utf8');
   const mediaActionSrc = fs.readFileSync(path.join(rootDir, 'src', 'app', 'actions', 'essay-media-actions.ts'), 'utf8');
   const gradeActionSrc = fs.readFileSync(path.join(rootDir, 'src', 'app', 'actions', 'essay-grading-actions.ts'), 'utf8');
+  const staffSrc = fs.readFileSync(path.join(rootDir, 'src', 'features', 'admin', 'StaffManager.tsx'), 'utf8');
+  const essayCardSrc = fs.readFileSync(path.join(rootDir, 'src', 'features', 'exams', 'EssayAnswerCard.tsx'), 'utf8');
+  const warningModalSrc = fs.readFileSync(path.join(rootDir, 'src', 'features', 'exams', 'UnansweredWarningModal.tsx'), 'utf8');
+  const queueSrc = fs.readFileSync(path.join(rootDir, 'src', 'features', 'admin', 'essay-grading', 'EssayGradingQueue.tsx'), 'utf8');
+  const filtersSrc = fs.readFileSync(path.join(rootDir, 'src', 'features', 'admin', 'essay-grading', 'EssayGradingFiltersBar.tsx'), 'utf8');
+  const workspaceSrc = fs.readFileSync(path.join(rootDir, 'src', 'features', 'admin', 'AdminExamsWorkspace.tsx'), 'utf8');
 
   assert.ok(presignSrc.includes("'exam-essays'"), 'exam-essays must be in PRIVATE_KEY_PREFIXES');
   assert.ok(imgSecSrc.includes('600 * 1024') && imgSecSrc.includes('validateUploadedEssayImageFile'));
@@ -292,4 +355,11 @@ test('Essay Server Actions & R2 Private Storage Security Contracts', () => {
   assert.ok(mediaActionSrc.includes('can_student_reveal_exam_answers'), 'Must verify reveal permission before signing model answers');
   assert.ok(gradeActionSrc.includes('getAdminExamModelAnswerUrlsAction(examId: string)'), 'Must accept examId only, never raw R2 paths');
   assert.ok(gradeActionSrc.includes('obsolete_voice_paths') && gradeActionSrc.includes('deleteObjectFromR2'), 'Must clean up obsolete voice notes on re-grade');
+
+  assert.ok(staffSrc.includes('إنشاء وتعديل الامتحانات وتصحيح المقالي'), 'StaffManager must clarify essay grading permission');
+  assert.ok(essayCardSrc.includes('الامتحان بيكون فيه أسئلة مقالية') && essayCardSrc.includes('التنظيم'), 'EssayAnswerCard must show student mentoring tip');
+  assert.ok(warningModalSrc.includes('unansweredEssayCount') && warningModalSrc.includes('تتعوّد على التصحيح'), 'UnansweredWarningModal must warn about blank essay questions');
+  assert.ok(queueSrc.includes('useQuery') && queueSrc.includes('keepPreviousData') && queueSrc.includes('350'), 'EssayGradingQueue must use React Query + keepPreviousData + 350ms debounce');
+  assert.ok(filtersSrc.includes('examBuckets') && filtersSrc.includes('اختر امتحاناً محدداً'), 'EssayGradingFiltersBar must render quick exam buckets');
+  assert.ok(workspaceSrc.includes('pendingEssaysByExam') && workspaceSrc.includes("queryKey: ['admin-dashboard-stats'"), 'AdminExamsWorkspace must use shared React Query dashboard stats');
 });

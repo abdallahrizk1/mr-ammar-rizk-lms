@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import { Clock, Trash2, Pencil, HelpCircle, BookOpen, FolderTree } from 'lucide-react';
+import { Clock, Trash2, Pencil, HelpCircle, BookOpen, FolderTree, PenLine } from 'lucide-react';
 import { formatGradeShort } from '@/lib/utils/grades';
 import type { AdminExam } from './admin-types';
 
@@ -9,7 +9,9 @@ interface ExamCardItemProps {
   exam: AdminExam;
   isSelected: boolean;
   hideCourseContext?: boolean;
+  pendingEssaysCount?: number;
   onSelect: () => void;
+  onGradeEssays?: () => void;
   onEdit: () => void;
   onDelete: () => void;
 }
@@ -18,7 +20,9 @@ export function ExamCardItem({
   exam: ex,
   isSelected,
   hideCourseContext = false,
+  pendingEssaysCount = 0,
   onSelect,
+  onGradeEssays,
   onEdit,
   onDelete,
 }: ExamCardItemProps) {
@@ -97,6 +101,17 @@ export function ExamCardItem({
           النجاح: {ex.pass_percentage}%{ex.max_attempts ? ` • ${ex.max_attempts} محاولة` : ''}
         </span>
         <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+          {pendingEssaysCount > 0 && onGradeEssays && (
+            <button
+              type="button"
+              onClick={onGradeEssays}
+              className="inline-flex items-center gap-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white px-2 py-1 text-[10px] font-black shadow-sm transition"
+              title="تصحيح الأسئلة المقالية لهذا الامتحان"
+            >
+              <PenLine className="h-3 w-3" />
+              <span>تصحيح ({pendingEssaysCount})</span>
+            </button>
+          )}
           <button type="button" onClick={onEdit} title="تعديل الإعدادات" className="p-1.5 rounded-lg text-slate-400 hover:text-bio-teal dark:hover:text-emerald-300 transition">
             <Pencil className="h-3.5 w-3.5" />
           </button>

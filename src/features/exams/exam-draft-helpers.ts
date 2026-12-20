@@ -65,3 +65,17 @@ export function countSolvedExamQuestions(
   }
   return count;
 }
+
+export function countUnansweredEssayQuestions(
+  questions: ExamQuestion[],
+  essayAnswers: Record<string, EssayAnswerDraft>
+): number {
+  let unanswered = 0;
+  for (const q of questions) {
+    if (q.questionType !== 'essay') continue;
+    const d = essayAnswers[q.id];
+    if (!d || (d.text.trim().length === 0 && d.imageKeys.length === 0)) unanswered += 1;
+  }
+  return unanswered;
+}
+

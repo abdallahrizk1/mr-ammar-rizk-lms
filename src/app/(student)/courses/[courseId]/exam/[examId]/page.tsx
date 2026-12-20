@@ -14,7 +14,7 @@ import { UnansweredWarningModal } from '@/features/exams/UnansweredWarningModal'
 import type { EssayAnswerDraft, ExamSubmissionResult } from '@/features/exams/exams-types';
 import { submitServerExamAttempt } from '@/features/exams/exam-submitter';
 import { fetchStudentExamSession, type StudentExamSessionPayload } from '@/features/exams/exam-session-loader';
-import { loadMergedExamDraft, saveExamDraft, countSolvedExamQuestions } from '@/features/exams/exam-draft-helpers';
+import { loadMergedExamDraft, saveExamDraft, countSolvedExamQuestions, countUnansweredEssayQuestions } from '@/features/exams/exam-draft-helpers';
 import { getEssaySignedMediaUrlsAction } from '@/app/actions/essay-media-actions';
 import { ExamQuestion } from '@/lib/data/exam-types';
 import { createClient } from '@/lib/supabase/client';
@@ -49,7 +49,7 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
   const [hydratedStorageKey, setHydratedStorageKey] = useState<string | null>(null); const [flagged, setFlagged] = useState<Record<string, boolean>>({});
   const [submissionResult, setSubmissionResult] = useState<ExamSubmissionResult | null>(null); const [wrongCount, setWrongCount] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false); const [showReviewModal, setShowReviewModal] = useState(false);
-  const [warningCounts, setWarningCounts] = useState<{ unanswered: number; flagged: number } | null>(null); const [retakeNonce, setRetakeNonce] = useState(0);
+  const [warningCounts, setWarningCounts] = useState<{ unanswered: number; unansweredEssay: number; flagged: number } | null>(null); const [retakeNonce, setRetakeNonce] = useState(0);
 
   const storageKey = attemptId ? `lms_exam_answers_${attemptId}` : `lms_exam_draft_${examId}`;
   const isValidExamUuid = Boolean(examId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(examId));
@@ -195,8 +195,9 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
   const handleRequestSubmit = () => {
     const solved = countSolvedExamQuestions(questions, answers, essayAnswers);
     const unanswered = Math.max(0, questions.length - solved);
+    const unansweredEssay = countUnansweredEssayQuestions(questions, essayAnswers);
     const flaggedCount = Object.values(flagged).filter(Boolean).length;
-    if (unanswered > 0 || flaggedCount > 0) { setWarningCounts({ unanswered, flagged: flaggedCount }); return; }
+    if (unanswered > 0 || flaggedCount > 0) { setWarningCounts({ unanswered, unansweredEssay, flagged: flaggedCount }); return; }
     executeFinalSubmit();
   };
 
@@ -239,7 +240,7 @@ export default function InteractiveExamPage({ params, searchParams }: PageProps)
         </div>
         <div className="lg:col-span-4"><QuestionNavigator questions={questions} currentIndex={currentIndex} answers={answers} essayAnswers={essayAnswers} flagged={flagged} onSelectIndex={(idx) => setCurrentIndex(idx)} onToggleFlag={handleToggleFlag} /></div>
       </div>
-      {warningCounts && <UnansweredWarningModal unansweredCount={warningCounts.unanswered} flaggedCount={warningCounts.flagged} onCancel={() => setWarningCounts(null)} onConfirm={executeFinalSubmit} />}
+      {warningCounts && <UnansweredWarningModal unansweredCount={warningCounts.unanswered} unansweredEssayCount={warningCounts.unansweredEssay} flaggedCount={warningCounts.flagged} onCancel={() => setWarningCounts(null)} onConfirm={executeFinalSubmit} />}
       {submissionResult && <ExamResultModal courseId={courseId} examTitle={displayTitle} result={submissionResult} wrongCount={wrongCount} canRetake={submissionResult.gradingStatus !== 'pending_review' && (maxAttempts === null || (previousAttemptsCount + 1) < maxAttempts)} onRetake={() => { try { localStorage.removeItem(`lms_exam_draft_${examId}`); } catch {} answersRef.current = {}; essayAnswersRef.current = {}; setHydratedStorageKey(null); setAttemptId(null); setAnswers({}); setEssayAnswers({}); setEssayPreviewUrls({}); setFlagged({}); setSubmissionResult(null); setWrongCount(0); setShowReviewModal(false); setSubmitError(''); setCurrentIndex(0); setRetakeNonce((n) => n + 1); }} onViewAnswers={() => setShowReviewModal(true)} />}
       {showReviewModal && attemptId && <AnswerReviewModal attemptId={attemptId} examName={displayTitle} onClose={() => setShowReviewModal(false)} />}
     </div>

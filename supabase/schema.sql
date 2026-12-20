@@ -4192,6 +4192,7 @@ DECLARE
   v_forum BIGINT := NULL;
   v_courses BIGINT := NULL;
   v_pending_essays BIGINT := NULL;
+  v_pending_by_exam JSONB := NULL;
 BEGIN
   IF v_uid IS NULL THEN
     RAISE EXCEPTION 'UNAUTHORIZED';
@@ -4225,7 +4226,22 @@ BEGIN
   END IF;
 
   IF v_is_full OR COALESCE((v_perms->>'manage_exams')::boolean, false) THEN
-    SELECT COUNT(*) INTO v_pending_essays FROM public.exam_attempts WHERE grading_status = 'pending_review';
+    SELECT COUNT(*) INTO v_pending_essays
+    FROM public.exam_attempts ea
+    JOIN public.exams e ON e.id = ea.exam_id AND e.deleted_at IS NULL
+    WHERE ea.grading_status = 'pending_review'
+      AND ea.status IN ('submitted', 'expired_submitted');
+
+    SELECT COALESCE(jsonb_object_agg(exam_id::text, cnt), '{}'::jsonb)
+    INTO v_pending_by_exam
+    FROM (
+      SELECT ea.exam_id, COUNT(*)::INT AS cnt
+      FROM public.exam_attempts ea
+      JOIN public.exams e ON e.id = ea.exam_id AND e.deleted_at IS NULL
+      WHERE ea.grading_status = 'pending_review'
+        AND ea.status IN ('submitted', 'expired_submitted')
+      GROUP BY ea.exam_id
+    ) t;
   END IF;
 
   RETURN jsonb_build_object(
@@ -4233,7 +4249,8 @@ BEGIN
     'pending_receipts', v_receipts,
     'unanswered_forum', v_forum,
     'total_courses', v_courses,
-    'pending_essay_gradings', v_pending_essays
+    'pending_essay_gradings', v_pending_essays,
+    'pending_essays_by_exam', v_pending_by_exam
   );
 END;
 $$;
@@ -5242,6 +5259,7 @@ DECLARE
   v_pending_total BIGINT := 0;
   v_total_filtered BIGINT := 0;
   v_items JSONB := '[]'::jsonb;
+  v_exam_buckets JSONB := '[]'::jsonb;
 BEGIN
   IF auth.uid() IS NULL OR NOT public.has_admin_permission('manage_exams') THEN
     RAISE EXCEPTION 'FORBIDDEN_EXAMS_ONLY';
@@ -5249,8 +5267,54 @@ BEGIN
 
   SELECT COUNT(*) INTO v_pending_total
   FROM public.exam_attempts ea
+  JOIN public.exams e ON e.id = ea.exam_id AND e.deleted_at IS NULL
   WHERE ea.grading_status = 'pending_review'
     AND ea.status IN ('submitted', 'expired_submitted');
+
+  -- Independent exam buckets: NEVER filtered by p_exam_id, p_course_id, p_search, or p_status
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'exam_id', b.exam_id,
+    'exam_title', b.exam_title,
+    'exam_type', b.exam_type,
+    'lesson_title', b.lesson_title,
+    'course_id', b.course_id,
+    'course_title', b.course_title,
+    'grade_level', b.grade_level,
+    'pending_count', b.pending_count,
+    'graded_count', b.graded_count
+  ) ORDER BY b.pending_count DESC, b.exam_title ASC), '[]'::jsonb)
+  INTO v_exam_buckets
+  FROM (
+    SELECT
+      e.id AS exam_id,
+      e.title AS exam_title,
+      e.exam_type::text AS exam_type,
+      COALESCE(l.title, '') AS lesson_title,
+      c_pick.course_id,
+      COALESCE(c_pick.course_title, '') AS course_title,
+      COALESCE(c_pick.grade_level, 'all') AS grade_level,
+      COUNT(*) FILTER (WHERE ea.grading_status = 'pending_review')::INT AS pending_count,
+      COUNT(*) FILTER (WHERE ea.grading_status = 'graded')::INT AS graded_count
+    FROM public.exam_attempts ea
+    JOIN public.exams e ON e.id = ea.exam_id AND e.deleted_at IS NULL
+    JOIN public.profiles sp ON sp.id = ea.student_id
+    LEFT JOIN public.lessons l ON l.id = e.lesson_id
+    LEFT JOIN LATERAL (
+      SELECT c.id AS course_id, c.title AS course_title, c.grade_level
+      FROM public.course_modules_map cmm
+      JOIN public.courses c ON c.id = cmm.course_id AND c.deleted_at IS NULL
+      WHERE cmm.module_id = l.module_id
+      ORDER BY c.is_bundle ASC, cmm.sort_order ASC
+      LIMIT 1
+    ) c_pick ON true
+    WHERE ea.status IN ('submitted', 'expired_submitted')
+      AND EXISTS (
+        SELECT 1 FROM public.exam_questions eq_has
+        WHERE eq_has.exam_id = ea.exam_id AND eq_has.deleted_at IS NULL AND eq_has.question_type = 'essay'
+      )
+      AND (v_grade IS NULL OR v_grade = 'all' OR sp.grade_level = v_grade)
+    GROUP BY e.id, e.title, e.exam_type, l.title, c_pick.course_id, c_pick.course_title, c_pick.grade_level
+  ) b;
 
   WITH essay_attempts AS (
     SELECT
@@ -5383,7 +5447,8 @@ BEGIN
   RETURN jsonb_build_object(
     'pending_total', v_pending_total,
     'total', v_total_filtered,
-    'items', v_items
+    'items', v_items,
+    'exam_buckets', v_exam_buckets
   );
 END;
 $$;
@@ -5726,7 +5791,7 @@ BEGIN
     );
     v_notif_body := LEFT(
       format(
-        'درجتك النهائية هي %s من %s (%s%%) — %s. يمكنك الآن فتح مراجعة الإجابات لقراءة ملاحظات المعلم والرد الصوتي.',
+        'درجتك النهائية هي %s من %s (%s%%) — %s. يمكنك الآن فتح مراجعة الإجابات لمراجعة ملاحظات التصحيح.',
         trim(to_char(v_new_score, 'FM99990.##')),
         trim(to_char(v_total_points, 'FM99990.##')),
         trim(to_char(v_new_pct, 'FM990.##')),

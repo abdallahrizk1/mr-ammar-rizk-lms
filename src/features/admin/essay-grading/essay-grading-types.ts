@@ -1,3 +1,15 @@
+export interface EssayExamBucket {
+  exam_id: string;
+  exam_title: string;
+  exam_type: 'quiz' | 'homework';
+  lesson_title: string;
+  course_id: string | null;
+  course_title: string;
+  grade_level: string;
+  pending_count: number;
+  graded_count: number;
+}
+
 export interface EssayQueueItem {
   attempt_id: string;
   exam_id: string;

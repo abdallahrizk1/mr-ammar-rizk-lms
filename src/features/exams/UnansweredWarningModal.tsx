@@ -5,6 +5,7 @@ import { AlertTriangle, Flag, HelpCircle } from 'lucide-react';
 
 interface UnansweredWarningModalProps {
   unansweredCount: number;
+  unansweredEssayCount?: number;
   flaggedCount?: number;
   onCancel: () => void;
   onConfirm: () => void;
@@ -12,6 +13,7 @@ interface UnansweredWarningModalProps {
 
 export function UnansweredWarningModal({
   unansweredCount,
+  unansweredEssayCount = 0,
   flaggedCount = 0,
   onCancel,
   onConfirm,
@@ -33,6 +35,17 @@ export function UnansweredWarningModal({
         </div>
 
         <div className="space-y-2 text-right">
+          {unansweredEssayCount > 0 && (
+            <div className="rounded-xl border-2 border-amber-400/60 dark:border-amber-500/50 bg-amber-50 dark:bg-amber-950/50 p-3 text-xs text-amber-950 dark:text-amber-100 space-y-1 leading-relaxed">
+              <div className="font-black text-amber-800 dark:text-amber-300">
+                ✍️ تنبيه مهم: سبت ({unansweredEssayCount}) سؤال مقالي فاضي!
+              </div>
+              <p className="font-semibold">
+                السؤال المقالي الفاضي بيتحسب <strong>(صفر)</strong> تلقائياً ومش بيتبعت للتصحيح. التنظيم والكتابة في المقالي مهمين جداً — ارجع دلوقتي واكتب إجابتك أو صوّرها عشان تتعوّد على التصحيح وتعرف غلطاتك فين بالظبط وما تقعش فيها تاني.
+              </p>
+            </div>
+          )}
+
           {unansweredCount > 0 && (
             <div className="flex items-center gap-2.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-900 dark:text-rose-200">
               <HelpCircle className="h-4 w-4 text-rose-500 shrink-0" />

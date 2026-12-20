@@ -125,6 +125,10 @@ export function EssayAnswerCard({
         </h2>
       )}
 
+      <div className="rounded-xl border border-amber-400/35 bg-amber-50/70 dark:bg-amber-950/25 p-2.5 text-[11px] sm:text-xs font-bold text-amber-900 dark:text-amber-200 leading-relaxed">
+        💡 <span className="font-black">نصيحة مهمة:</span> الامتحان بيكون فيه أسئلة مقالية، وكتير من الطلبة بيكون فاهم الإجابة في دماغه بس بيخسر درجات بسبب طريقة الكتابة والتنظيم. اكتب إجابتك أو صوّرها عشان تتصحح وتعرف غلطاتك فين بالظبط وما تقعش فيها تاني.
+      </div>
+
       {allowText && (
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-200">
