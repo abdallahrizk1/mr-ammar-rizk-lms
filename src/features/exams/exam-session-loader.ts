@@ -6,7 +6,7 @@ export interface StudentExamSessionPayload {
   attemptId: string | null;
   remainingSeconds: number;
   exam_title: string | null;
-  examType?: 'quiz' | 'homework';
+  examType?: 'quiz' | 'homework' | 'comprehensive';
   unlockNextWhileGrading?: boolean;
   totalPoints?: number;
   passingScorePercent: number;
@@ -23,6 +23,12 @@ export function formatFriendlyExamError(rawMessage?: string | null, fallback = '
   if (!msg) return fallback;
   if (msg.includes('ATTEMPT_PENDING_GRADING')) return 'محاولتك السابقة قيد التصحيح اليدوي للأسئلة المقالية حالياً؛ سيصلك إشعار فور ظهور النتيجة ولا يمكن الإعادة قبل التصحيح.';
   if (msg.includes('EXAM_NOT_FOUND')) return 'الامتحان المطلوب غير موجود أو تم حذفه.';
+  if (msg.includes('EXAM_NOT_PUBLISHED')) return 'هذا الامتحان الشامل غير منشور حالياً.';
+  if (msg.includes('EXAM_GRADE_MISMATCH')) return 'هذا الامتحان الشامل مخصص لصف دراسي آخر.';
+  if (msg.includes('EXAM_EDUCATION_MISMATCH')) return 'هذا الامتحان الشامل مخصص لشعبة تعليمية أخرى.';
+  if (msg.includes('EXAM_COURSE_LOCKED')) return 'هذا الامتحان الشامل مخصص لمشتركي الكورس المرتبط به فقط.';
+  if (msg.includes('EXAM_NOT_STARTED')) return 'لم يبدأ موعد هذا الامتحان الشامل بعد.';
+  if (msg.includes('EXAM_ENDED')) return 'انتهى موعد هذا الامتحان الشامل.';
   if (msg.includes('EXAM_LESSON_LOCKED')) return 'لا يمكنك دخول هذا الامتحان قبل فتح المحاضرة الخاصة به.';
   if (msg.includes('MAX_ATTEMPTS_REACHED')) return 'لقد استنفدت الحد الأقصى لمحاولات هذا الامتحان.';
   if (msg.includes('RETAKE_COOLDOWN_ACTIVE')) return 'يرجى الانتظار قليلاً قبل إعادة محاولة الامتحان.';
@@ -89,7 +95,7 @@ export async function fetchStudentExamSession(examId: string, supabaseOverride?:
       attemptId: data.attempt_id || null,
       remainingSeconds: typeof data.remaining_seconds === 'number' ? data.remaining_seconds : 20 * 60,
       exam_title: data.exam_title || null,
-      examType: data.exam_type === 'homework' ? 'homework' : 'quiz',
+      examType: data.exam_type === 'homework' ? 'homework' : data.exam_type === 'comprehensive' ? 'comprehensive' : 'quiz',
       unlockNextWhileGrading: data.unlock_next_while_grading !== false,
       totalPoints: typeof data.total_points === 'number' && data.total_points > 0 ? data.total_points : undefined,
       passingScorePercent: typeof data.pass_percentage === 'number' ? data.pass_percentage : 50,

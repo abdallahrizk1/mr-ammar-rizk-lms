@@ -7,6 +7,7 @@ import { CheckSquare, Lightbulb, Bookmark, BookOpen } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { STUDENT_DASHBOARD_QUERY_KEY, fetchStudentDashboardData } from '@/lib/utils/student-dashboard-query';
 import { WeeklyActivityChart } from '@/features/dashboard/WeeklyActivityChart';
+import { ComprehensiveExamSpotlight, type DashboardComprehensiveExamItem } from '@/features/dashboard/ComprehensiveExamSpotlight';
 
 export default function StudentDashboardPage() {
   const router = useRouter();
@@ -60,11 +61,14 @@ export default function StudentDashboardPage() {
     Math.max(0, Number(stats.overall_progress_percentage || 0))
   );
   const enrolledCourses = Array.isArray(dashboardData?.enrolled_courses) ? dashboardData.enrolled_courses : [];
+  const comprehensiveExams: DashboardComprehensiveExamItem[] = Array.isArray(dashboardData?.comprehensive_exams) ? dashboardData.comprehensive_exams : [];
   const videoProgress = dashboardData?.recent_video_progress || [];
   const recentExams = dashboardData?.recent_exam_attempts || [];
 
   return (
     <div className="space-y-3 sm:space-y-4" dir="rtl">
+      <ComprehensiveExamSpotlight exams={comprehensiveExams} />
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5">
         <div className="flex items-center justify-between rounded-xl bg-[#134647] dark:bg-[#0D2628] dark:border dark:border-teal-500/20 p-2.5 sm:p-3 text-white shadow-sm transition">
           <div>

@@ -2,6 +2,7 @@ import React from 'react';
 import { TopNavbar } from '@/components/layout/TopNavbar';
 import { WelcomeIntroSheet } from '@/components/ui/WelcomeIntroSheet';
 import { HeroSection } from '@/components/landing/HeroSection';
+import { LandingComprehensiveBanner } from '@/components/landing/LandingComprehensiveBanner';
 import { AvailableCoursesSection } from '@/components/landing/AvailableCoursesSection';
 import { LearningStepsSection } from '@/components/landing/LearningStepsSection';
 import { WhyJoinUsSection } from '@/components/landing/WhyJoinUsSection';
@@ -17,6 +18,7 @@ export default function HomePage() {
 
       <main className="flex-1 mt-2 sm:mt-3">
         <HeroSection />
+        <LandingComprehensiveBanner />
         <AvailableCoursesSection />
         <LearningStepsSection />
         <WhyJoinUsSection />

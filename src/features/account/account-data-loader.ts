@@ -32,6 +32,7 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
   let rawAttempts: any[] = [], rawMistakes: any[] = [], rawWatch: any[] = [];
   let lockedQuizMistakesCount = 0;
   let lockedHomeworkMistakesCount = 0;
+  let lockedComprehensiveMistakesCount = 0;
 
   const bundleRes = await supabase.rpc('get_student_account_bundle');
   if (bundleRes?.error) {
@@ -53,6 +54,7 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
     rawWatch = Array.isArray(b.watch_history) ? b.watch_history : [];
     lockedQuizMistakesCount = Number(b.locked_quiz_mistakes_count || 0);
     lockedHomeworkMistakesCount = Number(b.locked_homework_mistakes_count || 0);
+    lockedComprehensiveMistakesCount = Number(b.locked_comprehensive_mistakes_count || 0);
     if (dashData && queryClient?.setQueryData) {
       try { queryClient.setQueryData(['student-dashboard-data'], dashData); } catch {}
     }
@@ -148,14 +150,20 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
   });
 
   const {
-    quizResults, homeworkResults, uniqueQuizzesTakenCount, quizzesPassedCount,
+    comprehensiveResults, quizResults, homeworkResults, uniqueQuizzesTakenCount, quizzesPassedCount,
     hasUnrevealedQuizMistakes, hasUnrevealedHomeworkMistakes,
   } = summarizeExamAttempts(rawAttempts);
+
+  const availableComprehensiveExams = Array.isArray(dashData?.comprehensive_exams)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ? dashData.comprehensive_exams.filter((e: any) => e.can_start || e.has_in_progress)
+    : [];
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const mistakes: StudentMistakeItem[] = rawMistakes.map((m: any) => ({
     id: m.mistake_id,
-    category: m.source_type === 'homework' ? 'homework' : 'quiz',
+    examId: m.exam_id || undefined,
+    category: m.source_type === 'comprehensive' ? 'comprehensive' : m.source_type === 'homework' ? 'homework' : 'quiz',
     sourceTitle: m.exam_title || 'امتحان',
     questionId: m.question_id,
     questionText: m.question_text || 'سؤال مراجعة',
@@ -192,11 +200,13 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
   return {
     userId: user.id,
     profile, stats, enrolledCourses, invoices, sessions, logoutsToday, logoutsThisWeek,
-    quizResults, homeworkResults, watchHistory, mistakes,
+    comprehensiveResults, availableComprehensiveExams, quizResults, homeworkResults, watchHistory, mistakes,
     hasUnrevealedQuizMistakes: hasUnrevealedQuizMistakes || lockedQuizMistakesCount > 0,
     hasUnrevealedHomeworkMistakes: hasUnrevealedHomeworkMistakes || lockedHomeworkMistakesCount > 0,
+    hasUnrevealedComprehensiveMistakes: lockedComprehensiveMistakesCount > 0,
     lockedQuizMistakesCount,
     lockedHomeworkMistakesCount,
+    lockedComprehensiveMistakesCount,
   };
 }
 

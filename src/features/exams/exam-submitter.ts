@@ -7,19 +7,20 @@ export interface ServerExamSubmissionResponse {
   ok: boolean;
   unauthenticated?: boolean;
   error?: string;
-  score?: number;
+  score?: number | null;
   totalPoints?: number;
-  percentage?: number;
+  percentage?: number | null;
   passed?: boolean;
+  scoreHidden?: boolean;
   gradingStatus?: 'graded' | 'pending_review';
   pendingEssayCount?: number;
-  mcqScore?: number;
+  mcqScore?: number | null;
   mcqTotalPoints?: number;
   essayTotalPoints?: number;
   unlockNextWhileGrading?: boolean;
-  examType?: 'quiz' | 'homework';
+  examType?: 'quiz' | 'homework' | 'comprehensive';
   lessonRequiredPassPercentage?: number;
-  correctCount?: number;
+  correctCount?: number | null;
   attemptId?: string;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   reviewData?: any | null;
@@ -85,22 +86,24 @@ export async function submitServerExamAttempt(params: {
       p_attempt_id: params.attemptId,
     });
 
+    const scoreHidden = Boolean(data.score_hidden);
     return {
       ok: true,
       attemptId: params.attemptId,
-      score: Number(data.score) || 0,
+      score: scoreHidden ? null : (Number(data.score) || 0),
       totalPoints: Number(data.total_points) > 0 ? Number(data.total_points) : undefined,
-      percentage: Number(data.score_percentage) || 0,
-      passed: !!data.passed,
+      percentage: scoreHidden ? null : (Number(data.score_percentage) || 0),
+      passed: scoreHidden ? false : !!data.passed,
+      scoreHidden,
       gradingStatus: data.grading_status === 'pending_review' ? 'pending_review' : 'graded',
       pendingEssayCount: typeof data.pending_essay_count === 'number' ? data.pending_essay_count : 0,
-      mcqScore: typeof data.mcq_score === 'number' ? data.mcq_score : Number(data.mcq_score ?? data.score ?? 0),
+      mcqScore: scoreHidden ? null : (typeof data.mcq_score === 'number' ? data.mcq_score : Number(data.mcq_score ?? data.score ?? 0)),
       mcqTotalPoints: typeof data.mcq_total_points === 'number' ? data.mcq_total_points : Number(data.mcq_total_points ?? 0),
       essayTotalPoints: typeof data.essay_total_points === 'number' ? data.essay_total_points : Number(data.essay_total_points ?? 0),
       unlockNextWhileGrading: data.unlock_next_while_grading !== false,
-      examType: data.exam_type === 'homework' ? 'homework' : data.exam_type === 'quiz' ? 'quiz' : undefined,
+      examType: data.exam_type === 'homework' ? 'homework' : data.exam_type === 'comprehensive' ? 'comprehensive' : data.exam_type === 'quiz' ? 'quiz' : undefined,
       lessonRequiredPassPercentage: typeof data.lesson_required_pass_percentage === 'number' ? data.lesson_required_pass_percentage : undefined,
-      correctCount: Number(data.correct_answers_count) || 0,
+      correctCount: scoreHidden ? null : (Number(data.correct_answers_count) || 0),
       reviewData: rev ?? null,
       reviewQuestions: Array.isArray(rev?.questions) ? rev.questions : null,
     };

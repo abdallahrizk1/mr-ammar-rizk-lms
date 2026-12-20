@@ -1,6 +1,7 @@
 export type AccountTabId =
   | 'profile'
   | 'security'
+  | 'comprehensive'
   | 'quizzes'
   | 'homework'
   | 'watch_history'

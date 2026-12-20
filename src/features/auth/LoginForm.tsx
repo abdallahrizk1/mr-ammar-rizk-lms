@@ -31,12 +31,16 @@ export function LoginForm() {
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [lockoutUntil, setLockoutUntil] = useState<number | null>(null);
   const [isForgotModalOpen, setIsForgotModalOpen] = useState(false);
+  const [registerHref, setRegisterHref] = useState('/register');
   const [, setTick] = useState(0);
 
   useEffect(() => {
     try {
       const savedLockout = localStorage.getItem('lms_login_lockout_until');
       if (savedLockout && Number(savedLockout) > Date.now()) setLockoutUntil(Number(savedLockout));
+      const rawRedirect = new URLSearchParams(window.location.search).get('redirect');
+      const safe = sanitizeSameOriginRedirect(rawRedirect, '');
+      if (safe && safe !== '/dashboard') setRegisterHref(`/register?redirect=${encodeURIComponent(safe)}`);
     } catch {}
   }, []);
 
@@ -61,14 +65,8 @@ export function LoginForm() {
     if (isLocked) return;
 
     const cleanPhone = normalizePhoneNumber(phone);
-    if (!/^01[0125]\d{8}$/.test(cleanPhone)) {
-      setErrorMsg('اكتب رقم موبايل مصري صحيح مكون من 11 رقم');
-      return;
-    }
-    if (!password) {
-      setErrorMsg('اكتب كلمة السر');
-      return;
-    }
+    if (!/^01[0125]\d{8}$/.test(cleanPhone)) { setErrorMsg('اكتب رقم موبايل مصري صحيح مكون من 11 رقم'); return; }
+    if (!password) { setErrorMsg('اكتب كلمة السر'); return; }
 
     setIsSubmitting(true);
     setErrorMsg('');
@@ -237,7 +235,7 @@ export function LoginForm() {
 
       <p className="mt-4 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400">
         طالب جديد؟{' '}
-        <Link prefetch={false} href="/register" className="font-bold text-bio-teal hover:text-bio-deep dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors">حساب جديد</Link>
+        <Link prefetch={false} href={registerHref} className="font-bold text-bio-teal hover:text-bio-deep dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors">حساب جديد</Link>
       </p>
 
       <ForgotPasswordModal isOpen={isForgotModalOpen} onClose={() => setIsForgotModalOpen(false)} />

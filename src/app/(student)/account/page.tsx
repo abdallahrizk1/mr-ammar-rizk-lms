@@ -10,11 +10,13 @@ import {
   BookOpen,
   Video,
   AlertCircle,
+  Trophy,
 } from 'lucide-react';
 import { AccountTabId } from '@/features/account/account-types';
 import { StudentProfileCard } from '@/features/account/StudentProfileCard';
 import { ProfileAndBillingTab } from '@/features/account/ProfileAndBillingTab';
 import { SecurityAndSessionsTab } from '@/features/account/SecurityAndSessionsTab';
+import { ComprehensiveResultsTab } from '@/features/account/ComprehensiveResultsTab';
 import { QuizResultsTab } from '@/features/account/QuizResultsTab';
 import { HomeworkResultsTab } from '@/features/account/HomeworkResultsTab';
 import { WatchHistoryTab } from '@/features/account/WatchHistoryTab';
@@ -25,7 +27,7 @@ import type { StudentMistakeItem } from '@/lib/data/exam-types';
 import { loadStudentAccountData } from '@/features/account/account-data-loader';
 import { useAccountTabUnread } from '@/features/account/account-tab-unread';
 
-const VALID_TABS = new Set<string>(['profile', 'security', 'quizzes', 'homework', 'watch_history', 'mistakes']);
+const VALID_TABS = new Set<string>(['profile', 'security', 'comprehensive', 'quizzes', 'homework', 'watch_history', 'mistakes']);
 
 function AccountPageContent() {
   const router = useRouter();
@@ -60,17 +62,20 @@ function AccountPageContent() {
 
   const mistakes = useMemo(() => bundle?.mistakes || [], [bundle?.mistakes]);
   const watchHistory = useMemo(() => bundle?.watchHistory || [], [bundle?.watchHistory]);
+  const comprehensiveResults = useMemo(() => bundle?.comprehensiveResults || [], [bundle?.comprehensiveResults]);
+  const availableComprehensiveExams = useMemo(() => bundle?.availableComprehensiveExams || [], [bundle?.availableComprehensiveExams]);
   const quizResults = useMemo(() => bundle?.quizResults || [], [bundle?.quizResults]);
   const homeworkResults = useMemo(() => bundle?.homeworkResults || [], [bundle?.homeworkResults]);
 
   const currentTabIds = useMemo(
     () => ({
+      comprehensive: comprehensiveResults.map((item) => item.id),
       quizzes: quizResults.map((item) => item.id),
       homework: homeworkResults.map((item) => item.id),
       watch_history: watchHistory.map((item) => item.id),
       mistakes: mistakes.map((item) => item.id),
     }),
-    [quizResults, homeworkResults, watchHistory, mistakes]
+    [comprehensiveResults, quizResults, homeworkResults, watchHistory, mistakes]
   );
 
   const { unreadCounts, markTabSeen } = useAccountTabUnread({
@@ -100,6 +105,7 @@ function AccountPageContent() {
   const tabsConfig = [
     { id: 'profile', label: 'الملف الشخصي والاشتراكات', icon: User },
     { id: 'security', label: 'الأمان وتاريخ الدخول', icon: Shield },
+    { id: 'comprehensive', label: 'الامتحانات الشاملة', icon: Trophy, badge: unreadCounts.comprehensive || availableComprehensiveExams.length },
     { id: 'quizzes', label: 'نتائج الامتحانات', icon: Award, badge: unreadCounts.quizzes },
     { id: 'homework', label: 'نتائج الواجب', icon: BookOpen, badge: unreadCounts.homework },
     { id: 'watch_history', label: 'مشاهدات الفيديوهات', icon: Video, badge: unreadCounts.watch_history },
@@ -177,6 +183,13 @@ function AccountPageContent() {
             />
           )}
 
+          {activeTab === 'comprehensive' && (
+            <ComprehensiveResultsTab
+              results={comprehensiveResults}
+              availableExams={availableComprehensiveExams}
+            />
+          )}
+
           {activeTab === 'quizzes' && (
             <QuizResultsTab quizResults={quizResults} />
           )}
@@ -199,8 +212,10 @@ function AccountPageContent() {
                 onMistakesUpdated={handleMistakesUpdated}
                 hasUnrevealedQuizMistakes={bundle.hasUnrevealedQuizMistakes}
                 hasUnrevealedHomeworkMistakes={bundle.hasUnrevealedHomeworkMistakes}
+                hasUnrevealedComprehensiveMistakes={bundle.hasUnrevealedComprehensiveMistakes}
                 lockedQuizMistakesCount={bundle.lockedQuizMistakesCount}
                 lockedHomeworkMistakesCount={bundle.lockedHomeworkMistakesCount}
+                lockedComprehensiveMistakesCount={bundle.lockedComprehensiveMistakesCount}
               />
             </div>
           )}

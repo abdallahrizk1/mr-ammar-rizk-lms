@@ -2,15 +2,16 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { ArrowLeft, ArrowRight, ShieldCheck, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { normalizeDigits, normalizePhoneNumber, sanitizePhoneInput } from '@/lib/utils/input-normalizer';
 import { createClient } from '@/lib/supabase/client';
 import { clearStudentClientCaches, syncStudentStorageOwner } from '@/lib/utils/student-storage';
 import { resetClientSessionCache } from '@/lib/supabase/client-session';
-import { recordClientLoginSession } from '@/lib/utils/device-session';
+import { recordClientLoginSession, sanitizeSameOriginRedirect } from '@/lib/utils/device-session';
 import { registerStudentAction } from '@/app/actions/auth-actions';
-import { DEFAULT_GRADE_LEVEL, getAllowedEducationTypesForGrade } from '@/lib/utils/grades';
+import { DEFAULT_GRADE_LEVEL, getAllowedEducationTypesForGrade, isValidPlatformGrade } from '@/lib/utils/grades';
 import { GuideVideoButton } from '@/components/ui/GuideVideoButton';
 import { PLATFORM_GRADES, EDUCATION_TYPES, EGYPTIAN_GOVERNORATES, type FullRegisterInput } from './types';
 import { RegisterSuccessCard } from './RegisterSuccessCard';
@@ -21,11 +22,19 @@ const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ||
 
 export function MultiStepRegisterForm() {
   const queryClient = useQueryClient();
+  const searchParams = useSearchParams();
+  const initialGradeParam = searchParams?.get('grade') || '';
+  const resolvedInitialGrade = (isValidPlatformGrade(initialGradeParam) ? initialGradeParam : DEFAULT_GRADE_LEVEL) as FullRegisterInput['gradeId'];
+  const redirectTo = sanitizeSameOriginRedirect(searchParams?.get('redirect') || null, '/dashboard');
+  const loginHref = redirectTo !== '/dashboard' ? `/login?redirect=${encodeURIComponent(redirectTo)}` : '/login';
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [formData, setFormData] = useState<FullRegisterInput>({
-    fullName: '', phone: '', gradeId: DEFAULT_GRADE_LEVEL as FullRegisterInput['gradeId'],
-    educationType: 'general', governorate: 'القاهرة', gender: 'male',
-    parentPhone: '', password: '', confirmPassword: '',
+  const [formData, setFormData] = useState<FullRegisterInput>(() => {
+    const allowed = getAllowedEducationTypesForGrade(resolvedInitialGrade);
+    return {
+      fullName: '', phone: '', gradeId: resolvedInitialGrade,
+      educationType: allowed[0] || 'general', governorate: 'القاهرة', gender: 'male',
+      parentPhone: '', password: '', confirmPassword: '',
+    };
   });
   const [arabicHint, setArabicHint] = useState(false);
   const [showPass, setShowPass] = useState(false);
@@ -50,8 +59,7 @@ export function MultiStepRegisterForm() {
 
   useEffect(() => {
     if (step !== 3 || !TURNSTILE_SITE_KEY || typeof window === 'undefined') return;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const getTs = () => (window as any).turnstile;
+    const getTs = () => (window as unknown as { turnstile?: { render: Function; remove: Function; reset: Function } }).turnstile;
     const renderWidget = () => {
       const ts = getTs();
       if (ts && turnstileRef.current && !widgetIdRef.current) {
@@ -62,9 +70,7 @@ export function MultiStepRegisterForm() {
     else {
       const existing = document.querySelector('script[data-turnstile="1"]');
       if (!existing) {
-        const s = document.createElement('script');
-        s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true; s.dataset.turnstile = '1'; s.onload = renderWidget;
-        document.head.appendChild(s);
+        const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true; s.dataset.turnstile = '1'; s.onload = renderWidget; document.head.appendChild(s);
       } else existing.addEventListener('load', renderWidget, { once: true });
     }
     return () => { const ts = getTs(); if (ts && widgetIdRef.current) { try { ts.remove(widgetIdRef.current); } catch {} widgetIdRef.current = null; } };
@@ -73,12 +79,7 @@ export function MultiStepRegisterForm() {
   const updateField = (field: keyof FullRegisterInput, value: string) => {
     setFormData((prev) => {
       const next = { ...prev, [field]: value };
-      if (field === 'gradeId') {
-        const allowed = getAllowedEducationTypesForGrade(value);
-        if (!allowed.includes(next.educationType)) {
-          next.educationType = allowed[0];
-        }
-      }
+      if (field === 'gradeId') { const allowed = getAllowedEducationTypesForGrade(value); if (!allowed.includes(next.educationType)) next.educationType = allowed[0]; }
       return next;
     });
     setErrors((prev) => ({ ...prev, [field]: '' }));
@@ -118,39 +119,26 @@ export function MultiStepRegisterForm() {
       gender: formData.gender, password: formData.password, turnstileToken: turnstileToken || undefined,
     });
 
-    if (!res.success) {
-      resetTurnstile();
-      setErrors({ submit: res.error || 'تعذر إنشاء الحساب حالياً' });
-      setIsSubmitting(false);
-      return;
-    }
+    if (!res.success) { resetTurnstile(); setErrors({ submit: res.error || 'تعذر إنشاء الحساب حالياً' }); setIsSubmitting(false); return; }
 
     clearStudentClientCaches();
     try {
       const supabase = createClient();
       const { data: signData, error: signErr } = await supabase.auth.signInWithPassword({ email: res.virtualEmail!, password: formData.password });
-      if (signErr || !signData?.user?.id) {
-        setErrors({ submit: 'تم إنشاء الحساب، لكن تعذر الدخول تلقائياً. ادخل من صفحة الدخول.' });
-        setIsSubmitting(false);
-        return;
-      }
+      if (signErr || !signData?.user?.id) { setErrors({ submit: 'تم إنشاء الحساب، لكن تعذر الدخول تلقائياً. ادخل من صفحة الدخول.' }); setIsSubmitting(false); return; }
       resetClientSessionCache();
       await queryClient.cancelQueries({ queryKey: ['navbar-auth-session'] });
       queryClient.clear();
       syncStudentStorageOwner(signData.user.id);
       await recordClientLoginSession(supabase);
       await queryClient.invalidateQueries({ queryKey: ['navbar-auth-session'] });
-    } catch {
-      setErrors({ submit: 'تم إنشاء الحساب، ادخل يدوياً من صفحة الدخول.' });
-      setIsSubmitting(false);
-      return;
-    }
+    } catch { setErrors({ submit: 'تم إنشاء الحساب، ادخل يدوياً من صفحة الدخول.' }); setIsSubmitting(false); return; }
 
     setIsSubmitting(false);
     setIsSuccess(true);
   };
 
-  if (isSuccess) return <RegisterSuccessCard fullName={formData.fullName} />;
+  if (isSuccess) return <RegisterSuccessCard fullName={formData.fullName} redirectTo={redirectTo} />;
 
   const inputClass = 'w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-base sm:text-sm text-slate-900 placeholder-slate-400 focus:border-bio-teal focus:outline-none focus:ring-2 focus:ring-bio-teal/20 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white dark:placeholder-slate-400 dark:focus:border-emerald-400 dark:focus:ring-emerald-400/25';
 
@@ -240,7 +228,7 @@ export function MultiStepRegisterForm() {
 
       <p className="mt-4 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400">
         عندك حساب قبل كده؟{' '}
-        <Link prefetch={false} href="/login" className="font-bold text-bio-teal hover:text-bio-deep dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors">دخول</Link>
+        <Link prefetch={false} href={loginHref} className="font-bold text-bio-teal hover:text-bio-deep dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors">دخول</Link>
       </p>
     </div>
   );

@@ -16,17 +16,18 @@ export interface ExamSubmissionResult {
   totalQuestions: number;
   solvedCount: number;
   correctCount: number;
-  score: number;
+  score: number | null;
   totalPoints?: number;
-  percentage: number;
+  percentage: number | null;
   isPassed: boolean;
+  scoreHidden?: boolean;
   gradingStatus?: 'graded' | 'pending_review';
   pendingEssayCount?: number;
-  mcqScore?: number;
+  mcqScore?: number | null;
   mcqTotalPoints?: number;
   essayTotalPoints?: number;
   unlockNextWhileGrading?: boolean;
   passingScorePercent?: number;
-  examType?: 'quiz' | 'homework';
+  examType?: 'quiz' | 'homework' | 'comprehensive';
   lessonRequiredPassPercentage?: number;
 }

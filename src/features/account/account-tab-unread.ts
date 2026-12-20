@@ -3,9 +3,10 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import type { AccountTabId } from './account-types';
 
-export type BadgeableAccountTab = 'quizzes' | 'homework' | 'watch_history' | 'mistakes';
+export type BadgeableAccountTab = 'comprehensive' | 'quizzes' | 'homework' | 'watch_history' | 'mistakes';
 
 export const BADGEABLE_ACCOUNT_TABS: readonly BadgeableAccountTab[] = [
+  'comprehensive',
   'quizzes',
   'homework',
   'watch_history',
@@ -19,6 +20,7 @@ export type AccountTabUnreadCounts = Record<BadgeableAccountTab, number>;
 const STORAGE_KEY_PREFIX = 'lms_account_seen_tabs_v1:';
 
 export const EMPTY_SEEN_TABS: SeenAccountTabIds = {
+  comprehensive: [],
   quizzes: [],
   homework: [],
   watch_history: [],
@@ -26,6 +28,7 @@ export const EMPTY_SEEN_TABS: SeenAccountTabIds = {
 };
 
 export const ZERO_UNREAD_COUNTS: AccountTabUnreadCounts = {
+  comprehensive: 0,
   quizzes: 0,
   homework: 0,
   watch_history: 0,
@@ -33,7 +36,7 @@ export const ZERO_UNREAD_COUNTS: AccountTabUnreadCounts = {
 };
 
 export function isBadgeableAccountTab(tab: AccountTabId): tab is BadgeableAccountTab {
-  return tab === 'quizzes' || tab === 'homework' || tab === 'watch_history' || tab === 'mistakes';
+  return tab === 'comprehensive' || tab === 'quizzes' || tab === 'homework' || tab === 'watch_history' || tab === 'mistakes';
 }
 
 export function getAccountSeenStorageKey(userScope: string): string {
@@ -65,6 +68,7 @@ export function readSeenAccountTabs(
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return { ...EMPTY_SEEN_TABS };
     return {
+      comprehensive: uniqueStrings(parsed.comprehensive),
       quizzes: uniqueStrings(parsed.quizzes),
       homework: uniqueStrings(parsed.homework),
       watch_history: uniqueStrings(parsed.watch_history),
@@ -105,6 +109,7 @@ export function reconcileSeenAccountTabs(
   activeTab: AccountTabId
 ): SeenAccountTabIds {
   const next: SeenAccountTabIds = {
+    comprehensive: [],
     quizzes: [],
     homework: [],
     watch_history: [],

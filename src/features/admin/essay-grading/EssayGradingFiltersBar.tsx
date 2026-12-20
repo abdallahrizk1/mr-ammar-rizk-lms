@@ -91,7 +91,9 @@ export function EssayGradingFiltersBar({
                         : 'border-slate-200 dark:border-teal-500/20 bg-slate-50 dark:bg-[#071719] text-slate-600 dark:text-slate-300'
                   }`}
                 >
-                  <span className="truncate max-w-[190px] sm:max-w-[240px]">{b.exam_title}</span>
+                  <span className="truncate max-w-[190px] sm:max-w-[240px]">
+                    {b.exam_type === 'comprehensive' ? `🏆 ${b.exam_title}` : b.exam_title}
+                  </span>
                   {b.pending_count > 0 ? (
                     <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black shrink-0 ${isSelected ? 'bg-white/25 text-white' : 'bg-amber-500 text-white'}`}>
                       {b.pending_count} معلّق

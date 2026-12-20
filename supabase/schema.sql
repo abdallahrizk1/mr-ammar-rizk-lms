@@ -20,8 +20,9 @@ EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 ALTER TYPE public.payment_status ADD VALUE IF NOT EXISTS 'cancelled';
 
 DO $$ BEGIN
-  CREATE TYPE public.exam_type AS ENUM ('quiz', 'homework');
+  CREATE TYPE public.exam_type AS ENUM ('quiz', 'homework', 'comprehensive');
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+ALTER TYPE public.exam_type ADD VALUE IF NOT EXISTS 'comprehensive';
 
 DO $$ BEGIN
   CREATE TYPE public.lecture_item_type AS ENUM ('video', 'pdf', 'quiz', 'homework', 'solution_video', 'solution_pdf');
@@ -139,10 +140,22 @@ ALTER TABLE public.lessons ENABLE ROW LEVEL SECURITY;
 -- (8) EXAMS TABLE
 CREATE TABLE IF NOT EXISTS public.exams (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  lesson_id UUID NOT NULL REFERENCES public.lessons(id) ON DELETE CASCADE,
+  lesson_id UUID REFERENCES public.lessons(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
   description TEXT,
   exam_type public.exam_type NOT NULL DEFAULT 'quiz',
+  target_grade_level TEXT DEFAULT NULL CHECK (target_grade_level IS NULL OR target_grade_level IN ('prep_3', '1', '2', '3', 'all')),
+  target_education_type TEXT NOT NULL DEFAULT 'all' CHECK (target_education_type IN ('all', 'general', 'azhar', 'languages')),
+  target_course_id UUID REFERENCES public.courses(id) ON DELETE SET NULL,
+  is_published BOOLEAN NOT NULL DEFAULT true,
+  show_on_landing BOOLEAN NOT NULL DEFAULT true,
+  starts_at TIMESTAMPTZ DEFAULT NULL,
+  ends_at TIMESTAMPTZ DEFAULT NULL,
+  reward_text TEXT DEFAULT NULL CHECK (reward_text IS NULL OR char_length(BTRIM(reward_text)) <= 240),
+  hide_answers_until_end BOOLEAN NOT NULL DEFAULT true,
+  hide_score_until_end BOOLEAN NOT NULL DEFAULT false,
+  answers_released_manually BOOLEAN NOT NULL DEFAULT false,
+  published_notified_at TIMESTAMPTZ DEFAULT NULL,
   duration_minutes INT NOT NULL DEFAULT 30 CHECK (duration_minutes > 0),
   pass_percentage INT NOT NULL DEFAULT 50 CHECK (pass_percentage BETWEEN 0 AND 100),
   max_attempts INT DEFAULT NULL CHECK (max_attempts IS NULL OR max_attempts > 0),
@@ -156,7 +169,14 @@ CREATE TABLE IF NOT EXISTS public.exams (
   entries_count INT NOT NULL DEFAULT 0,
   completions_count INT NOT NULL DEFAULT 0,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  deleted_at TIMESTAMPTZ
+  deleted_at TIMESTAMPTZ,
+  CONSTRAINT exams_scope_integrity_check CHECK (
+    (exam_type IN ('quiz', 'homework') AND lesson_id IS NOT NULL)
+    OR (exam_type = 'comprehensive' AND lesson_id IS NULL AND target_grade_level IS NOT NULL)
+  ),
+  CONSTRAINT exams_schedule_window_check CHECK (
+    starts_at IS NULL OR ends_at IS NULL OR ends_at > starts_at
+  )
 );
 ALTER TABLE public.exams ENABLE ROW LEVEL SECURITY;
 
@@ -410,6 +430,7 @@ CREATE TABLE IF NOT EXISTS public.notifications (
   body TEXT NOT NULL,
   target_type TEXT NOT NULL CHECK (target_type IN ('all', 'grade', 'course', 'student')),
   target_grade_level TEXT,
+  target_education_type TEXT DEFAULT NULL CHECK (target_education_type IS NULL OR target_education_type IN ('all', 'general', 'azhar', 'languages')),
   target_course_id UUID REFERENCES public.courses(id) ON DELETE CASCADE,
   target_student_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -435,6 +456,19 @@ ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS allow_review_before_pass BOOLE
 ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS unlock_next_while_grading BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS max_attempts INT DEFAULT NULL;
 ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS retake_cooldown_seconds INT NOT NULL DEFAULT 0;
+ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS target_grade_level TEXT DEFAULT NULL;
+ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS target_education_type TEXT NOT NULL DEFAULT 'all';
+ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS target_course_id UUID REFERENCES public.courses(id) ON DELETE SET NULL;
+ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS is_published BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS show_on_landing BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS starts_at TIMESTAMPTZ DEFAULT NULL;
+ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS ends_at TIMESTAMPTZ DEFAULT NULL;
+ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS reward_text TEXT DEFAULT NULL;
+ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS hide_answers_until_end BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS hide_score_until_end BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS answers_released_manually BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.exams ADD COLUMN IF NOT EXISTS published_notified_at TIMESTAMPTZ DEFAULT NULL;
+ALTER TABLE public.notifications ADD COLUMN IF NOT EXISTS target_education_type TEXT DEFAULT NULL;
 ALTER TABLE public.exam_questions ADD COLUMN IF NOT EXISTS question_type TEXT NOT NULL DEFAULT 'mcq';
 ALTER TABLE public.exam_questions ADD COLUMN IF NOT EXISTS essay_input_mode TEXT NOT NULL DEFAULT 'both';
 ALTER TABLE public.exam_questions ADD COLUMN IF NOT EXISTS model_answer_text TEXT DEFAULT NULL;
@@ -458,6 +492,7 @@ ALTER TABLE public.exam_attempt_answers ADD COLUMN IF NOT EXISTS graded_by UUID 
 ALTER TABLE public.exam_attempt_answers ADD COLUMN IF NOT EXISTS graded_at TIMESTAMPTZ DEFAULT NULL;
 
 DO $$ BEGIN
+  ALTER TABLE public.exams ALTER COLUMN lesson_id DROP NOT NULL;
   ALTER TABLE public.exams ALTER COLUMN min_score TYPE NUMERIC(7, 2);
   ALTER TABLE public.exams ALTER COLUMN avg_score TYPE NUMERIC(7, 2);
   ALTER TABLE public.exams ALTER COLUMN max_score TYPE NUMERIC(7, 2);
@@ -467,6 +502,28 @@ DO $$ BEGIN
   ALTER TABLE public.exam_attempts ALTER COLUMN score TYPE NUMERIC(7, 2);
   ALTER TABLE public.exam_attempts ALTER COLUMN score_percentage TYPE NUMERIC(7, 2);
   ALTER TABLE public.exam_attempt_answers ALTER COLUMN awarded_points TYPE NUMERIC(7, 2);
+EXCEPTION WHEN OTHERS THEN NULL; END $$;
+
+DO $$ BEGIN
+  ALTER TABLE public.exams DROP CONSTRAINT IF EXISTS exams_target_grade_level_check;
+  ALTER TABLE public.exams ADD CONSTRAINT exams_target_grade_level_check CHECK (target_grade_level IS NULL OR target_grade_level IN ('prep_3', '1', '2', '3', 'all'));
+  ALTER TABLE public.exams DROP CONSTRAINT IF EXISTS exams_target_education_type_check;
+  ALTER TABLE public.exams ADD CONSTRAINT exams_target_education_type_check CHECK (target_education_type IN ('all', 'general', 'azhar', 'languages'));
+  ALTER TABLE public.exams DROP CONSTRAINT IF EXISTS exams_reward_text_check;
+  ALTER TABLE public.exams ADD CONSTRAINT exams_reward_text_check CHECK (reward_text IS NULL OR char_length(BTRIM(reward_text)) <= 240);
+  ALTER TABLE public.exams DROP CONSTRAINT IF EXISTS exams_scope_integrity_check;
+  ALTER TABLE public.exams ADD CONSTRAINT exams_scope_integrity_check CHECK (
+    (exam_type IN ('quiz', 'homework') AND lesson_id IS NOT NULL)
+    OR (exam_type = 'comprehensive' AND lesson_id IS NULL AND target_grade_level IS NOT NULL)
+  );
+  ALTER TABLE public.exams DROP CONSTRAINT IF EXISTS exams_schedule_window_check;
+  ALTER TABLE public.exams ADD CONSTRAINT exams_schedule_window_check CHECK (
+    starts_at IS NULL OR ends_at IS NULL OR ends_at > starts_at
+  );
+  ALTER TABLE public.notifications DROP CONSTRAINT IF EXISTS notifications_target_education_type_check;
+  ALTER TABLE public.notifications ADD CONSTRAINT notifications_target_education_type_check CHECK (
+    target_education_type IS NULL OR target_education_type IN ('all', 'general', 'azhar', 'languages')
+  );
 EXCEPTION WHEN OTHERS THEN NULL; END $$;
 
 DO $$ BEGIN
@@ -567,6 +624,8 @@ CREATE INDEX IF NOT EXISTS idx_login_sessions_user ON public.login_sessions(user
 CREATE INDEX IF NOT EXISTS idx_course_modules_map_module ON public.course_modules_map(module_id);
 CREATE INDEX IF NOT EXISTS idx_lessons_module ON public.lessons(module_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_exams_lesson ON public.exams(lesson_id);
+CREATE INDEX IF NOT EXISTS idx_exams_target_course_id ON public.exams(target_course_id);
+CREATE INDEX IF NOT EXISTS idx_exams_comprehensive_active ON public.exams(target_grade_level, is_published, starts_at, ends_at) WHERE exam_type = 'comprehensive' AND deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_lesson_items_lesson ON public.lesson_items(lesson_id, sort_order);
 CREATE INDEX IF NOT EXISTS idx_lesson_items_unlock_exam ON public.lesson_items(unlock_after_exam_id);
 CREATE INDEX IF NOT EXISTS idx_exam_questions_exam ON public.exam_questions(exam_id, sort_order);
@@ -728,6 +787,22 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.can_student_view_exam_score(p_exam_id UUID, p_grading_status TEXT)
+RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT COALESCE((
+    SELECT CASE
+      WHEN e.exam_type <> 'comprehensive' THEN true
+      WHEN COALESCE(p_grading_status, 'graded') = 'pending_review' THEN false
+      WHEN COALESCE(e.hide_score_until_end, false) = true
+           AND COALESCE(e.answers_released_manually, false) = false
+           AND (e.ends_at IS NULL OR NOW() < (e.ends_at + INTERVAL '60 seconds')) THEN false
+      ELSE true
+    END
+    FROM public.exams e
+    WHERE e.id = p_exam_id
+  ), true);
+$$;
+
 CREATE OR REPLACE FUNCTION public.can_student_reveal_exam_answers(p_student_id UUID, p_exam_id UUID)
 RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT (
@@ -746,51 +821,75 @@ RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
         SELECT 1 FROM public.exams e
         WHERE e.id = p_exam_id
           AND (
-            (
-              (COALESCE(e.allow_review_before_pass, false) = true OR e.exam_type = 'homework')
-              AND EXISTS (
-                SELECT 1 FROM public.exam_attempts ea_sub
-                WHERE ea_sub.exam_id = p_exam_id
-                  AND ea_sub.student_id = p_student_id
-                  AND ea_sub.status IN ('submitted', 'expired_submitted')
+            CASE
+              WHEN e.exam_type = 'comprehensive' THEN (
+                NOT EXISTS (
+                  SELECT 1 FROM public.exam_attempts ea_cpr
+                  WHERE ea_cpr.exam_id = p_exam_id
+                    AND ea_cpr.student_id = p_student_id
+                    AND ea_cpr.grading_status = 'pending_review'
+                )
+                AND EXISTS (
+                  SELECT 1 FROM public.exam_attempts ea_cg
+                  WHERE ea_cg.exam_id = p_exam_id
+                    AND ea_cg.student_id = p_student_id
+                    AND ea_cg.status IN ('submitted', 'expired_submitted')
+                    AND ea_cg.grading_status = 'graded'
+                )
+                AND (
+                  COALESCE(e.hide_answers_until_end, true) = false
+                  OR COALESCE(e.answers_released_manually, false) = true
+                  OR (e.ends_at IS NOT NULL AND NOW() >= (e.ends_at + INTERVAL '60 seconds'))
+                )
               )
-            )
-            OR EXISTS (
-              SELECT 1 FROM public.exam_attempts ea_p
-              WHERE ea_p.exam_id = p_exam_id
-                AND ea_p.student_id = p_student_id
-                AND ea_p.status = 'submitted'
-                AND ea_p.grading_status = 'graded'
-                AND ea_p.passed = true
-            )
-            OR (
-              e.max_attempts IS NOT NULL
-              AND NOT EXISTS (
-                SELECT 1 FROM public.exam_attempts ea_pr
-                WHERE ea_pr.exam_id = p_exam_id
-                  AND ea_pr.student_id = p_student_id
-                  AND ea_pr.grading_status = 'pending_review'
+              ELSE (
+                (
+                  (COALESCE(e.allow_review_before_pass, false) = true OR e.exam_type = 'homework')
+                  AND EXISTS (
+                    SELECT 1 FROM public.exam_attempts ea_sub
+                    WHERE ea_sub.exam_id = p_exam_id
+                      AND ea_sub.student_id = p_student_id
+                      AND ea_sub.status IN ('submitted', 'expired_submitted')
+                  )
+                )
+                OR EXISTS (
+                  SELECT 1 FROM public.exam_attempts ea_p
+                  WHERE ea_p.exam_id = p_exam_id
+                    AND ea_p.student_id = p_student_id
+                    AND ea_p.status = 'submitted'
+                    AND ea_p.grading_status = 'graded'
+                    AND ea_p.passed = true
+                )
+                OR (
+                  e.max_attempts IS NOT NULL
+                  AND NOT EXISTS (
+                    SELECT 1 FROM public.exam_attempts ea_pr
+                    WHERE ea_pr.exam_id = p_exam_id
+                      AND ea_pr.student_id = p_student_id
+                      AND ea_pr.grading_status = 'pending_review'
+                  )
+                  AND (
+                    SELECT COUNT(*)::INT FROM public.exam_attempts ea_c
+                    WHERE ea_c.exam_id = p_exam_id
+                      AND ea_c.student_id = p_student_id
+                      AND ea_c.status IN ('submitted', 'expired_submitted')
+                      AND ea_c.grading_status = 'graded'
+                  ) >= e.max_attempts
+                )
+                OR (
+                  EXISTS (
+                    SELECT 1 FROM public.student_mistakes_bank smb
+                    WHERE smb.student_id = p_student_id
+                      AND smb.exam_id = p_exam_id
+                  )
+                  AND NOT EXISTS (
+                    SELECT 1 FROM public.exam_attempts ea_any
+                    WHERE ea_any.exam_id = p_exam_id
+                      AND ea_any.student_id = p_student_id
+                  )
+                )
               )
-              AND (
-                SELECT COUNT(*)::INT FROM public.exam_attempts ea_c
-                WHERE ea_c.exam_id = p_exam_id
-                  AND ea_c.student_id = p_student_id
-                  AND ea_c.status IN ('submitted', 'expired_submitted')
-                  AND ea_c.grading_status = 'graded'
-              ) >= e.max_attempts
-            )
-            OR (
-              EXISTS (
-                SELECT 1 FROM public.student_mistakes_bank smb
-                WHERE smb.student_id = p_student_id
-                  AND smb.exam_id = p_exam_id
-              )
-              AND NOT EXISTS (
-                SELECT 1 FROM public.exam_attempts ea_any
-                WHERE ea_any.exam_id = p_exam_id
-                  AND ea_any.student_id = p_student_id
-              )
-            )
+            END
           )
       )
     )
@@ -1549,6 +1648,17 @@ BEGIN
     IF NEW.title IS NOT DISTINCT FROM OLD.title
        AND NEW.description IS NOT DISTINCT FROM OLD.description
        AND NEW.exam_type IS NOT DISTINCT FROM OLD.exam_type
+       AND NEW.target_grade_level IS NOT DISTINCT FROM OLD.target_grade_level
+       AND NEW.target_education_type IS NOT DISTINCT FROM OLD.target_education_type
+       AND NEW.target_course_id IS NOT DISTINCT FROM OLD.target_course_id
+       AND NEW.is_published IS NOT DISTINCT FROM OLD.is_published
+       AND NEW.show_on_landing IS NOT DISTINCT FROM OLD.show_on_landing
+       AND NEW.starts_at IS NOT DISTINCT FROM OLD.starts_at
+       AND NEW.ends_at IS NOT DISTINCT FROM OLD.ends_at
+       AND NEW.reward_text IS NOT DISTINCT FROM OLD.reward_text
+       AND NEW.hide_answers_until_end IS NOT DISTINCT FROM OLD.hide_answers_until_end
+       AND NEW.hide_score_until_end IS NOT DISTINCT FROM OLD.hide_score_until_end
+       AND NEW.answers_released_manually IS NOT DISTINCT FROM OLD.answers_released_manually
        AND NEW.duration_minutes IS NOT DISTINCT FROM OLD.duration_minutes
        AND NEW.pass_percentage IS NOT DISTINCT FROM OLD.pass_percentage
        AND NEW.max_attempts IS NOT DISTINCT FROM OLD.max_attempts
@@ -1796,17 +1906,27 @@ USING (
   (
     deleted_at IS NULL
     AND (SELECT public.is_active_user((SELECT auth.uid())))
-    AND EXISTS (
-      SELECT 1 FROM public.lessons l
-      JOIN public.modules m ON m.id = l.module_id
-      JOIN public.course_modules_map cmm ON cmm.module_id = m.id
-      JOIN public.courses c ON c.id = cmm.course_id
-      WHERE l.id = exams.lesson_id
-        AND l.deleted_at IS NULL
-        AND (l.publish_at IS NULL OR l.publish_at <= NOW())
-        AND m.deleted_at IS NULL
-        AND c.deleted_at IS NULL
-        AND c.is_published = true
+    AND (
+      EXISTS (
+        SELECT 1 FROM public.lessons l
+        JOIN public.modules m ON m.id = l.module_id
+        JOIN public.course_modules_map cmm ON cmm.module_id = m.id
+        JOIN public.courses c ON c.id = cmm.course_id
+        WHERE l.id = exams.lesson_id
+          AND l.deleted_at IS NULL
+          AND (l.publish_at IS NULL OR l.publish_at <= NOW())
+          AND m.deleted_at IS NULL
+          AND c.deleted_at IS NULL
+          AND c.is_published = true
+      )
+      OR (
+        exam_type = 'comprehensive'
+        AND COALESCE(is_published, false) = true
+        AND (
+          target_course_id IS NULL
+          OR (SELECT public.is_student_enrolled_in_course_or_bundle((SELECT auth.uid()), target_course_id))
+        )
+      )
     )
   )
   OR (SELECT public.has_admin_permission('manage_exams'))
@@ -1871,14 +1991,34 @@ WITH CHECK ((SELECT public.has_admin_permission('manage_exams')));
 
 DROP POLICY IF EXISTS "attempts_select" ON public.exam_attempts;
 CREATE POLICY "attempts_select" ON public.exam_attempts FOR SELECT TO authenticated
-USING (student_id = (SELECT auth.uid()) OR (SELECT public.has_admin_permission('manage_exams')));
+USING (
+  (SELECT public.has_admin_permission('manage_exams'))
+  OR (
+    student_id = (SELECT auth.uid())
+    AND (
+      status = 'in_progress'
+      OR (SELECT public.can_student_view_exam_score(exam_id, grading_status))
+    )
+  )
+);
 
 DROP POLICY IF EXISTS "answers_select" ON public.exam_attempt_answers;
 CREATE POLICY "answers_select" ON public.exam_attempt_answers FOR SELECT TO authenticated
 USING (
   EXISTS (
     SELECT 1 FROM public.exam_attempts ea
-    WHERE ea.id = attempt_id AND (ea.student_id = (SELECT auth.uid()) OR (SELECT public.has_admin_permission('manage_exams')))
+    JOIN public.exams e ON e.id = ea.exam_id
+    WHERE ea.id = attempt_id
+      AND (
+        (SELECT public.has_admin_permission('manage_exams'))
+        OR (
+          ea.student_id = (SELECT auth.uid())
+          AND (
+            e.exam_type <> 'comprehensive'
+            OR (SELECT public.can_student_reveal_exam_answers(ea.student_id, ea.exam_id))
+          )
+        )
+      )
   )
 );
 
@@ -1980,7 +2120,15 @@ USING (
     AND (
       target_type = 'all'
       OR target_student_id = (SELECT auth.uid())
-      OR (target_type = 'grade' AND target_grade_level = (SELECT grade_level FROM public.profiles WHERE id = (SELECT auth.uid())))
+      OR (
+        target_type = 'grade'
+        AND target_grade_level = (SELECT grade_level FROM public.profiles WHERE id = (SELECT auth.uid()))
+        AND (
+          target_education_type IS NULL
+          OR target_education_type = 'all'
+          OR target_education_type = (SELECT education_type FROM public.profiles WHERE id = (SELECT auth.uid()))
+        )
+      )
       OR (target_type = 'course' AND (SELECT public.is_student_enrolled_in_course_or_bundle((SELECT auth.uid()), target_course_id)))
     )
   )
@@ -2229,13 +2377,120 @@ BEGIN
     ), '[]'::jsonb),
     'recent_exam_attempts', COALESCE((
       SELECT jsonb_agg(ea_row) FROM (
-        SELECT ea.id AS attempt_id, e.title AS exam_title, e.exam_type, ea.score, ea.score_percentage, ea.passed, ea.grading_status, ea.submitted_at
+        SELECT
+          ea.id AS attempt_id,
+          e.title AS exam_title,
+          e.exam_type,
+          CASE WHEN public.can_student_view_exam_score(ea.exam_id, ea.grading_status) THEN ea.score ELSE NULL END AS score,
+          CASE WHEN public.can_student_view_exam_score(ea.exam_id, ea.grading_status) THEN ea.score_percentage ELSE NULL END AS score_percentage,
+          CASE WHEN public.can_student_view_exam_score(ea.exam_id, ea.grading_status) THEN ea.passed ELSE NULL END AS passed,
+          NOT public.can_student_view_exam_score(ea.exam_id, ea.grading_status) AS score_hidden,
+          ea.grading_status,
+          ea.submitted_at
         FROM public.exam_attempts ea
         JOIN public.exams e ON e.id = ea.exam_id AND e.deleted_at IS NULL
         WHERE ea.student_id = v_student_id AND ea.status IN ('submitted', 'expired_submitted')
           AND ea.submitted_at >= (NOW() - INTERVAL '14 days')
         ORDER BY ea.submitted_at DESC LIMIT 100
       ) ea_row
+    ), '[]'::jsonb),
+    'comprehensive_exams', COALESCE((
+      SELECT jsonb_agg(
+        jsonb_build_object(
+          'id', ce_row.id,
+          'title', ce_row.title,
+          'description', ce_row.description,
+          'reward_text', ce_row.reward_text,
+          'target_grade_level', ce_row.target_grade_level,
+          'target_education_type', ce_row.target_education_type,
+          'target_course_id', ce_row.target_course_id,
+          'target_course_title', ce_row.target_course_title,
+          'duration_minutes', ce_row.duration_minutes,
+          'pass_percentage', ce_row.pass_percentage,
+          'max_attempts', ce_row.max_attempts,
+          'starts_at', ce_row.starts_at,
+          'ends_at', ce_row.ends_at,
+          'questions_count', ce_row.questions_count,
+          'total_points', ce_row.total_points,
+          'window_status', ce_row.window_status,
+          'has_in_progress', ce_row.has_in_progress,
+          'attempts_used', ce_row.attempts_used,
+          'latest_attempt_id', ce_row.latest_attempt_id,
+          'latest_grading_status', ce_row.latest_grading_status,
+          'latest_score', CASE WHEN ce_row.latest_attempt_id IS NOT NULL AND ce_row.can_view_score THEN ce_row.latest_score ELSE NULL END,
+          'latest_score_percentage', CASE WHEN ce_row.latest_attempt_id IS NOT NULL AND ce_row.can_view_score THEN ce_row.latest_score_percentage ELSE NULL END,
+          'latest_passed', CASE WHEN ce_row.latest_attempt_id IS NOT NULL AND ce_row.can_view_score THEN ce_row.latest_passed ELSE NULL END,
+          'score_hidden', (ce_row.latest_attempt_id IS NOT NULL AND NOT ce_row.can_view_score),
+          'can_reveal_answers', ce_row.can_reveal_answers,
+          'can_start', (
+            ce_row.window_status = 'active'
+            AND ce_row.questions_count > 0
+            AND NOT ce_row.has_pending_review
+            AND (ce_row.has_in_progress OR ce_row.max_attempts IS NULL OR ce_row.attempts_used < ce_row.max_attempts)
+          )
+        ) ORDER BY
+          CASE ce_row.window_status WHEN 'active' THEN 0 WHEN 'upcoming' THEN 1 ELSE 2 END ASC,
+          COALESCE(ce_row.starts_at, ce_row.created_at) DESC
+      )
+      FROM (
+        SELECT
+          e.id, e.title, e.description, e.reward_text, e.target_grade_level, e.target_education_type,
+          e.target_course_id, c_req.title AS target_course_title, e.duration_minutes, e.pass_percentage,
+          e.max_attempts, e.starts_at, e.ends_at, e.created_at,
+          (SELECT COUNT(*)::INT FROM public.exam_questions eq WHERE eq.exam_id = e.id AND eq.deleted_at IS NULL) AS questions_count,
+          COALESCE((SELECT SUM(eq.points) FROM public.exam_questions eq WHERE eq.exam_id = e.id AND eq.deleted_at IS NULL), 0)::NUMERIC(7, 2) AS total_points,
+          CASE
+            WHEN e.starts_at IS NOT NULL AND NOW() < e.starts_at THEN 'upcoming'
+            WHEN e.ends_at IS NOT NULL AND NOW() >= e.ends_at THEN 'ended'
+            ELSE 'active'
+          END AS window_status,
+          EXISTS (
+            SELECT 1 FROM public.exam_attempts ea_ip
+            WHERE ea_ip.exam_id = e.id AND ea_ip.student_id = v_student_id
+              AND ea_ip.status = 'in_progress' AND (ea_ip.expires_at + INTERVAL '60 seconds') > NOW()
+          ) AS has_in_progress,
+          EXISTS (
+            SELECT 1 FROM public.exam_attempts ea_pr
+            WHERE ea_pr.exam_id = e.id AND ea_pr.student_id = v_student_id
+              AND ea_pr.grading_status = 'pending_review'
+          ) AS has_pending_review,
+          (
+            SELECT COUNT(*)::INT FROM public.exam_attempts ea_cnt
+            WHERE ea_cnt.exam_id = e.id AND ea_cnt.student_id = v_student_id
+              AND ea_cnt.status IN ('submitted', 'expired_submitted')
+          ) AS attempts_used,
+          lat.id AS latest_attempt_id,
+          lat.grading_status AS latest_grading_status,
+          lat.score AS latest_score,
+          lat.score_percentage AS latest_score_percentage,
+          lat.passed AS latest_passed,
+          CASE
+            WHEN lat.id IS NULL THEN true
+            ELSE public.can_student_view_exam_score(e.id, lat.grading_status)
+          END AS can_view_score,
+          public.can_student_reveal_exam_answers(v_student_id, e.id) AS can_reveal_answers
+        FROM public.exams e
+        LEFT JOIN public.courses c_req ON c_req.id = e.target_course_id AND c_req.deleted_at IS NULL
+        LEFT JOIN LATERAL (
+          SELECT ea_l.id, ea_l.grading_status, ea_l.score, ea_l.score_percentage, ea_l.passed
+          FROM public.exam_attempts ea_l
+          WHERE ea_l.exam_id = e.id AND ea_l.student_id = v_student_id
+            AND ea_l.status IN ('submitted', 'expired_submitted')
+          ORDER BY ea_l.submitted_at DESC NULLS LAST
+          LIMIT 1
+        ) lat ON true
+        WHERE e.exam_type = 'comprehensive'
+          AND e.deleted_at IS NULL
+          AND COALESCE(e.is_published, false) = true
+          AND (e.target_grade_level = 'all' OR e.target_grade_level = v_profile.grade_level)
+          AND (COALESCE(e.target_education_type, 'all') = 'all' OR e.target_education_type = v_profile.education_type)
+          AND (e.target_course_id IS NULL OR public.is_student_enrolled_in_course_or_bundle(v_student_id, e.target_course_id))
+          AND (
+            e.ends_at IS NULL
+            OR e.ends_at > NOW()
+            OR (lat.id IS NOT NULL AND e.ends_at >= (NOW() - INTERVAL '7 days'))
+          )
+      ) ce_row
     ), '[]'::jsonb),
     'notifications_summary', (
       SELECT jsonb_build_object(
@@ -2249,7 +2504,11 @@ BEGIN
           FROM public.notifications n2
           WHERE (
             n2.target_type = 'all'
-            OR (n2.target_type = 'grade' AND n2.target_grade_level = v_profile.grade_level)
+            OR (
+              n2.target_type = 'grade'
+              AND n2.target_grade_level = v_profile.grade_level
+              AND (n2.target_education_type IS NULL OR n2.target_education_type = 'all' OR n2.target_education_type = v_profile.education_type)
+            )
             OR (n2.target_type = 'student' AND n2.target_student_id = v_student_id)
             OR (n2.target_type = 'course' AND public.is_student_enrolled_in_course_or_bundle(v_student_id, n2.target_course_id))
           )
@@ -2259,7 +2518,11 @@ BEGIN
       FROM public.notifications n
       WHERE (
         n.target_type = 'all'
-        OR (n.target_type = 'grade' AND n.target_grade_level = v_profile.grade_level)
+        OR (
+          n.target_type = 'grade'
+          AND n.target_grade_level = v_profile.grade_level
+          AND (n.target_education_type IS NULL OR n.target_education_type = 'all' OR n.target_education_type = v_profile.education_type)
+        )
         OR (n.target_type = 'student' AND n.target_student_id = v_student_id)
         OR (n.target_type = 'course' AND public.is_student_enrolled_in_course_or_bundle(v_student_id, n.target_course_id))
       )
@@ -3045,11 +3308,217 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.get_public_comprehensive_exams()
+RETURNS JSONB LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'id', row_data.id,
+      'title', row_data.title,
+      'description', row_data.description,
+      'reward_text', row_data.reward_text,
+      'target_grade_level', row_data.target_grade_level,
+      'target_education_type', row_data.target_education_type,
+      'duration_minutes', row_data.duration_minutes,
+      'starts_at', row_data.starts_at,
+      'ends_at', row_data.ends_at,
+      'questions_count', row_data.questions_count,
+      'window_status', row_data.window_status
+    ) ORDER BY
+      CASE row_data.window_status WHEN 'active' THEN 0 ELSE 1 END ASC,
+      COALESCE(row_data.starts_at, row_data.created_at) DESC
+  ), '[]'::jsonb)
+  FROM (
+    SELECT
+      e.id, e.title, e.description, e.reward_text, e.target_grade_level, e.target_education_type,
+      e.duration_minutes, e.starts_at, e.ends_at, e.created_at,
+      (SELECT COUNT(*)::INT FROM public.exam_questions eq WHERE eq.exam_id = e.id AND eq.deleted_at IS NULL) AS questions_count,
+      CASE
+        WHEN e.starts_at IS NOT NULL AND NOW() < e.starts_at THEN 'upcoming'
+        ELSE 'active'
+      END AS window_status
+    FROM public.exams e
+    WHERE e.exam_type = 'comprehensive'
+      AND e.deleted_at IS NULL
+      AND COALESCE(e.is_published, false) = true
+      AND COALESCE(e.show_on_landing, true) = true
+      AND e.target_course_id IS NULL
+      AND (e.ends_at IS NULL OR e.ends_at > NOW())
+      AND (e.starts_at IS NULL OR e.starts_at <= (NOW() + INTERVAL '14 days'))
+    LIMIT 6
+  ) row_data
+  WHERE row_data.questions_count > 0;
+$$;
+
+CREATE OR REPLACE FUNCTION public.get_comprehensive_exam_entry(p_exam_id UUID)
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_exam RECORD;
+  v_profile RECORD;
+  v_questions_count INT := 0;
+  v_total_points NUMERIC(7, 2) := 0;
+  v_has_essay BOOLEAN := false;
+  v_window_status TEXT := 'active';
+  v_auth_state TEXT := 'guest';
+  v_active_attempt_id UUID := NULL;
+  v_latest RECORD;
+  v_latest_json JSONB := NULL;
+  v_has_latest BOOLEAN := false;
+  v_attempts_used INT := 0;
+  v_has_pending_review BOOLEAN := false;
+  v_can_view_score BOOLEAN := true;
+  v_can_reveal BOOLEAN := false;
+  v_remaining_window_seconds INT := NULL;
+BEGIN
+  SELECT
+    e.id, e.title, e.description, e.reward_text, e.exam_type,
+    e.target_grade_level, e.target_education_type, e.target_course_id,
+    c.title AS target_course_title,
+    e.is_published, e.starts_at, e.ends_at, e.duration_minutes,
+    e.pass_percentage, e.max_attempts, e.hide_answers_until_end,
+    e.hide_score_until_end, e.answers_released_manually
+  INTO v_exam
+  FROM public.exams e
+  LEFT JOIN public.courses c ON c.id = e.target_course_id AND c.deleted_at IS NULL
+  WHERE e.id = p_exam_id
+    AND e.exam_type = 'comprehensive'
+    AND e.deleted_at IS NULL;
+
+  IF NOT FOUND OR (COALESCE(v_exam.is_published, false) = false AND NOT public.has_admin_permission('manage_exams')) THEN
+    RETURN jsonb_build_object('found', false);
+  END IF;
+
+  SELECT
+    COUNT(*)::INT,
+    COALESCE(SUM(eq.points), 0)::NUMERIC(7, 2),
+    COALESCE(BOOL_OR(eq.question_type = 'essay'), false)
+  INTO v_questions_count, v_total_points, v_has_essay
+  FROM public.exam_questions eq
+  WHERE eq.exam_id = p_exam_id AND eq.deleted_at IS NULL;
+
+  IF v_exam.starts_at IS NOT NULL AND NOW() < v_exam.starts_at THEN
+    v_window_status := 'upcoming';
+  ELSIF v_exam.ends_at IS NOT NULL AND NOW() >= v_exam.ends_at THEN
+    v_window_status := 'ended';
+  ELSE
+    v_window_status := 'active';
+  END IF;
+
+  IF v_exam.ends_at IS NOT NULL AND v_exam.ends_at > NOW() THEN
+    v_remaining_window_seconds := GREATEST(0, EXTRACT(EPOCH FROM (v_exam.ends_at - NOW()))::INT);
+  END IF;
+
+  IF v_uid IS NOT NULL THEN
+    SELECT id, grade_level, education_type, review_status, deleted_at
+    INTO v_profile
+    FROM public.profiles
+    WHERE id = v_uid;
+
+    IF NOT FOUND OR v_profile.deleted_at IS NOT NULL OR v_profile.review_status = 'suspended' THEN
+      v_auth_state := 'suspended';
+    ELSE
+      SELECT ea.id INTO v_active_attempt_id
+      FROM public.exam_attempts ea
+      WHERE ea.exam_id = p_exam_id AND ea.student_id = v_uid
+        AND ea.status = 'in_progress' AND (ea.expires_at + INTERVAL '60 seconds') > NOW()
+      ORDER BY ea.started_at DESC LIMIT 1;
+
+      SELECT COUNT(*)::INT, COALESCE(BOOL_OR(ea.grading_status = 'pending_review'), false)
+      INTO v_attempts_used, v_has_pending_review
+      FROM public.exam_attempts ea
+      WHERE ea.exam_id = p_exam_id AND ea.student_id = v_uid
+        AND ea.status IN ('submitted', 'expired_submitted');
+
+      SELECT ea.id, ea.status, ea.grading_status, ea.score, ea.score_percentage, ea.passed,
+             ea.total_questions, ea.solved_questions, ea.correct_answers_count, ea.submitted_at
+      INTO v_latest
+      FROM public.exam_attempts ea
+      WHERE ea.exam_id = p_exam_id AND ea.student_id = v_uid
+        AND ea.status IN ('submitted', 'expired_submitted')
+      ORDER BY ea.submitted_at DESC NULLS LAST LIMIT 1;
+      v_has_latest := FOUND;
+
+      IF v_has_latest THEN
+        v_can_view_score := public.can_student_view_exam_score(p_exam_id, v_latest.grading_status);
+        v_latest_json := jsonb_build_object(
+          'id', v_latest.id,
+          'status', v_latest.status,
+          'grading_status', v_latest.grading_status,
+          'score_hidden', NOT v_can_view_score,
+          'score', CASE WHEN v_can_view_score THEN v_latest.score ELSE NULL END,
+          'score_percentage', CASE WHEN v_can_view_score THEN v_latest.score_percentage ELSE NULL END,
+          'passed', CASE WHEN v_can_view_score THEN v_latest.passed ELSE NULL END,
+          'total_questions', v_latest.total_questions,
+          'solved_questions', v_latest.solved_questions,
+          'correct_answers_count', CASE WHEN v_can_view_score THEN v_latest.correct_answers_count ELSE NULL END,
+          'submitted_at', v_latest.submitted_at
+        );
+      END IF;
+      v_can_reveal := public.can_student_reveal_exam_answers(v_uid, p_exam_id);
+
+      IF v_active_attempt_id IS NOT NULL THEN
+        v_auth_state := 'in_progress';
+      ELSIF v_has_pending_review THEN
+        v_auth_state := 'submitted';
+      ELSIF v_exam.max_attempts IS NOT NULL AND v_attempts_used >= v_exam.max_attempts THEN
+        v_auth_state := 'submitted';
+      ELSIF v_exam.target_grade_level <> 'all' AND v_profile.grade_level <> v_exam.target_grade_level THEN
+        v_auth_state := 'ineligible_grade';
+      ELSIF COALESCE(v_exam.target_education_type, 'all') <> 'all' AND v_profile.education_type <> v_exam.target_education_type THEN
+        v_auth_state := 'ineligible_education';
+      ELSIF v_exam.target_course_id IS NOT NULL AND NOT public.is_student_enrolled_in_course_or_bundle(v_uid, v_exam.target_course_id) THEN
+        v_auth_state := 'ineligible_course';
+      ELSIF v_window_status = 'upcoming' THEN
+        v_auth_state := 'not_started';
+      ELSIF v_window_status = 'ended' THEN
+        v_auth_state := CASE WHEN v_has_latest THEN 'submitted' ELSE 'ended' END;
+      ELSIF v_questions_count = 0 THEN
+        v_auth_state := 'no_questions';
+      ELSE
+        v_auth_state := 'eligible';
+      END IF;
+    END IF;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'found', true,
+    'exam', jsonb_build_object(
+      'id', v_exam.id,
+      'title', v_exam.title,
+      'description', v_exam.description,
+      'reward_text', v_exam.reward_text,
+      'target_grade_level', v_exam.target_grade_level,
+      'target_education_type', v_exam.target_education_type,
+      'target_course_id', v_exam.target_course_id,
+      'target_course_title', v_exam.target_course_title,
+      'duration_minutes', v_exam.duration_minutes,
+      'pass_percentage', v_exam.pass_percentage,
+      'max_attempts', v_exam.max_attempts,
+      'starts_at', v_exam.starts_at,
+      'ends_at', v_exam.ends_at,
+      'questions_count', v_questions_count,
+      'total_points', v_total_points,
+      'has_essay', v_has_essay,
+      'hide_answers_until_end', COALESCE(v_exam.hide_answers_until_end, true),
+      'hide_score_until_end', COALESCE(v_exam.hide_score_until_end, false),
+      'window_status', v_window_status,
+      'remaining_window_seconds', v_remaining_window_seconds
+    ),
+    'auth_state', v_auth_state,
+    'active_attempt_id', v_active_attempt_id,
+    'attempts_used', v_attempts_used,
+    'can_reveal_answers', v_can_reveal,
+    'latest_attempt', v_latest_json
+  );
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.start_or_resume_exam(p_exam_id UUID)
 RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_student_id UUID := auth.uid();
   v_exam RECORD;
+  v_profile RECORD;
   v_attempt RECORD;
   v_question_ids UUID[];
   v_questions JSONB;
@@ -3059,17 +3528,40 @@ DECLARE
   v_last_submitted_at TIMESTAMPTZ;
   v_expired_rec RECORD;
   v_exp_pending INT := 0;
+  v_expires_at TIMESTAMPTZ;
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
 
   PERFORM pg_advisory_xact_lock(hashtext('start_exam_' || v_student_id::text || '_' || p_exam_id::text));
 
-  SELECT id, lesson_id, title, exam_type, duration_minutes, pass_percentage, max_attempts, retake_cooldown_seconds, shuffle_questions, unlock_next_while_grading, min_score, avg_score, max_score, entries_count, completions_count
+  SELECT id, lesson_id, title, exam_type, target_grade_level, target_education_type, target_course_id,
+         is_published, starts_at, ends_at, duration_minutes, pass_percentage, max_attempts,
+         retake_cooldown_seconds, shuffle_questions, unlock_next_while_grading,
+         min_score, avg_score, max_score, entries_count, completions_count
   INTO v_exam FROM public.exams WHERE id = p_exam_id AND deleted_at IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'EXAM_NOT_FOUND'; END IF;
 
-  IF v_exam.lesson_id IS NULL OR NOT public.is_lesson_unlocked_for_student(v_student_id, v_exam.lesson_id) THEN
-    RAISE EXCEPTION 'EXAM_LESSON_LOCKED: لا يمكنك دخول هذا الامتحان قبل فتح المحاضرة الخاصة به';
+  IF v_exam.exam_type = 'comprehensive' THEN
+    IF COALESCE(v_exam.is_published, false) = false THEN
+      RAISE EXCEPTION 'EXAM_NOT_PUBLISHED: هذا الامتحان الشامل غير منشور حالياً';
+    END IF;
+    SELECT grade_level, education_type INTO v_profile
+    FROM public.profiles WHERE id = v_student_id AND deleted_at IS NULL;
+    IF NOT FOUND THEN RAISE EXCEPTION 'PROFILE_NOT_FOUND'; END IF;
+    IF v_exam.target_grade_level IS NOT NULL AND v_exam.target_grade_level <> 'all' AND v_profile.grade_level <> v_exam.target_grade_level THEN
+      RAISE EXCEPTION 'EXAM_GRADE_MISMATCH: هذا الامتحان الشامل مخصص لصف دراسي آخر';
+    END IF;
+    IF COALESCE(v_exam.target_education_type, 'all') <> 'all' AND v_profile.education_type <> v_exam.target_education_type THEN
+      RAISE EXCEPTION 'EXAM_EDUCATION_MISMATCH: هذا الامتحان الشامل مخصص لشعبة تعليمية أخرى';
+    END IF;
+    IF v_exam.target_course_id IS NOT NULL AND NOT public.is_student_enrolled_in_course_or_bundle(v_student_id, v_exam.target_course_id) THEN
+      RAISE EXCEPTION 'EXAM_COURSE_LOCKED: هذا الامتحان الشامل مخصص لمشتركي الكورس المرتبط به فقط';
+    END IF;
+  ELSE
+    IF v_exam.lesson_id IS NULL OR NOT public.is_lesson_unlocked_for_student(v_student_id, v_exam.lesson_id) THEN
+      RAISE EXCEPTION 'EXAM_LESSON_LOCKED: لا يمكنك دخول هذا الامتحان قبل فتح المحاضرة الخاصة به';
+    END IF;
   END IF;
 
   SELECT * INTO v_attempt FROM public.exam_attempts
@@ -3077,6 +3569,14 @@ BEGIN
   ORDER BY started_at DESC LIMIT 1;
 
   IF NOT FOUND THEN
+    IF v_exam.exam_type = 'comprehensive' THEN
+      IF v_exam.starts_at IS NOT NULL AND NOW() < v_exam.starts_at THEN
+        RAISE EXCEPTION 'EXAM_NOT_STARTED: لم يبدأ موعد هذا الامتحان الشامل بعد';
+      END IF;
+      IF v_exam.ends_at IS NOT NULL AND NOW() >= v_exam.ends_at THEN
+        RAISE EXCEPTION 'EXAM_ENDED: انتهى موعد هذا الامتحان الشامل';
+      END IF;
+    END IF;
     FOR v_expired_rec IN
       SELECT id, expires_at, assigned_question_ids
       FROM public.exam_attempts
@@ -3157,8 +3657,16 @@ BEGIN
       RAISE EXCEPTION 'EXAM_HAS_NO_QUESTIONS: لم يتم إضافة أسئلة لهذا الامتحان بعد';
     END IF;
 
+    v_expires_at := NOW() + make_interval(mins => v_exam.duration_minutes);
+    IF v_exam.exam_type = 'comprehensive' AND v_exam.ends_at IS NOT NULL THEN
+      v_expires_at := LEAST(v_expires_at, v_exam.ends_at);
+      IF v_expires_at <= NOW() THEN
+        RAISE EXCEPTION 'EXAM_ENDED: انتهى موعد هذا الامتحان الشامل';
+      END IF;
+    END IF;
+
     INSERT INTO public.exam_attempts (exam_id, student_id, started_at, expires_at, total_questions, assigned_question_ids, status, grading_status)
-    VALUES (p_exam_id, v_student_id, NOW(), NOW() + (v_exam.duration_minutes * INTERVAL '1 minute'), cardinality(v_question_ids), v_question_ids, 'in_progress', 'graded')
+    VALUES (p_exam_id, v_student_id, NOW(), v_expires_at, cardinality(v_question_ids), v_question_ids, 'in_progress', 'graded')
     RETURNING * INTO v_attempt;
 
     UPDATE public.exams SET entries_count = entries_count + 1 WHERE id = p_exam_id RETURNING entries_count INTO v_exam.entries_count;
@@ -3249,6 +3757,7 @@ DECLARE
   v_grading_status TEXT := 'graded';
   v_passed BOOLEAN := false;
   v_final_status TEXT := 'submitted';
+  v_can_view_score BOOLEAN := true;
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
   IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
@@ -3444,19 +3953,29 @@ BEGIN
     FROM public.exams WHERE id = v_attempt.exam_id;
   END IF;
 
+  v_can_view_score := public.can_student_view_exam_score(v_attempt.exam_id, v_grading_status);
+
   RETURN jsonb_build_object(
-    'score', v_score, 'total_points', v_total, 'score_percentage', v_pct, 'passed', v_passed,
+    'score', CASE WHEN v_can_view_score THEN v_score ELSE NULL END,
+    'total_points', v_total,
+    'score_percentage', CASE WHEN v_can_view_score THEN v_pct ELSE NULL END,
+    'passed', CASE WHEN v_can_view_score THEN v_passed ELSE NULL END,
+    'score_hidden', NOT v_can_view_score,
     'grading_status', v_grading_status,
     'pending_essay_count', v_pending_essay_count,
-    'mcq_score', v_mcq_score,
+    'mcq_score', CASE WHEN v_can_view_score THEN v_mcq_score ELSE NULL END,
     'mcq_total_points', v_mcq_total,
     'essay_total_points', v_essay_total,
     'unlock_next_while_grading', v_attempt.unlock_next_while_grading,
     'exam_type', v_attempt.exam_type,
     'lesson_required_pass_percentage', COALESCE(v_attempt.lesson_req_pct, 50),
-    'solved_questions', v_solved_count, 'correct_answers_count', v_correct_count,
+    'solved_questions', v_solved_count,
+    'correct_answers_count', CASE WHEN v_can_view_score THEN v_correct_count ELSE NULL END,
     'status', v_final_status,
-    'exam_stats', jsonb_build_object('min_score', v_exam_stats.min_score, 'avg_score', v_exam_stats.avg_score, 'max_score', v_exam_stats.max_score, 'entries_count', v_exam_stats.entries_count, 'completions_count', v_exam_stats.completions_count)
+    'exam_stats', CASE
+      WHEN v_attempt.exam_type = 'comprehensive' THEN NULL
+      ELSE jsonb_build_object('min_score', v_exam_stats.min_score, 'avg_score', v_exam_stats.avg_score, 'max_score', v_exam_stats.max_score, 'entries_count', v_exam_stats.entries_count, 'completions_count', v_exam_stats.completions_count)
+    END
   );
 END;
 $$;
@@ -3468,16 +3987,20 @@ DECLARE
   v_attempt RECORD;
   v_exam RECORD;
   v_can_reveal_answers BOOLEAN := false;
+  v_is_admin BOOLEAN := false;
+  v_score_hidden BOOLEAN := false;
   v_req_pct INT := 50;
   v_items JSONB;
+  v_attempt_json JSONB;
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
-  IF NOT public.has_admin_permission('manage_exams') AND NOT public.is_active_user(v_student_id) THEN
+  v_is_admin := public.has_admin_permission('manage_exams');
+  IF NOT v_is_admin AND NOT public.is_active_user(v_student_id) THEN
     RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً';
   END IF;
 
   SELECT * INTO v_attempt FROM public.exam_attempts
-  WHERE id = p_attempt_id AND (student_id = v_student_id OR public.has_admin_permission('manage_exams'));
+  WHERE id = p_attempt_id AND (student_id = v_student_id OR v_is_admin);
 
   IF NOT FOUND OR v_attempt.status NOT IN ('submitted', 'expired_submitted') THEN
     RAISE EXCEPTION 'ATTEMPT_NOT_SUBMITTED_YET';
@@ -3487,6 +4010,7 @@ BEGIN
   v_req_pct := COALESCE(v_exam.pass_percentage, 50);
 
   v_can_reveal_answers := public.can_student_reveal_exam_answers(v_attempt.student_id, v_attempt.exam_id);
+  v_score_hidden := (NOT v_is_admin) AND (NOT public.can_student_view_exam_score(v_attempt.exam_id, v_attempt.grading_status));
 
   SELECT jsonb_agg(
     jsonb_build_object(
@@ -3497,12 +4021,12 @@ BEGIN
       'question_text', q.question_text,
       'selected_option', eaa.selected_option,
       'correct_option', CASE WHEN v_can_reveal_answers AND q.question_type = 'mcq' THEN q.correct_option ELSE NULL END,
-      'is_correct', CASE WHEN v_can_reveal_answers OR (q.question_type = 'essay' AND eaa.is_graded = true) THEN eaa.is_correct ELSE NULL END,
+      'is_correct', CASE WHEN v_can_reveal_answers OR (NOT v_score_hidden AND q.question_type = 'essay' AND eaa.is_graded = true) THEN eaa.is_correct ELSE NULL END,
       'essay_text', eaa.essay_text,
       'essay_image_r2_paths', to_jsonb(COALESCE(eaa.essay_image_r2_paths, '{}'::text[])),
-      'awarded_points', CASE WHEN q.question_type = 'essay' AND eaa.is_graded = true THEN eaa.awarded_points ELSE NULL END,
-      'teacher_feedback', CASE WHEN q.question_type = 'essay' AND eaa.is_graded = true THEN eaa.teacher_feedback ELSE NULL END,
-      'teacher_voice_r2_path', CASE WHEN q.question_type = 'essay' AND eaa.is_graded = true THEN eaa.teacher_voice_r2_path ELSE NULL END,
+      'awarded_points', CASE WHEN NOT v_score_hidden AND q.question_type = 'essay' AND eaa.is_graded = true THEN eaa.awarded_points ELSE NULL END,
+      'teacher_feedback', CASE WHEN NOT v_score_hidden AND q.question_type = 'essay' AND eaa.is_graded = true THEN eaa.teacher_feedback ELSE NULL END,
+      'teacher_voice_r2_path', CASE WHEN NOT v_score_hidden AND q.question_type = 'essay' AND eaa.is_graded = true THEN eaa.teacher_voice_r2_path ELSE NULL END,
       'is_graded', COALESCE(eaa.is_graded, true),
       'model_answer_text', CASE WHEN v_can_reveal_answers AND q.question_type = 'essay' THEN q.model_answer_text ELSE NULL END,
       'model_answer_image_r2_path', CASE WHEN v_can_reveal_answers AND q.question_type = 'essay' THEN q.model_answer_image_r2_path ELSE NULL END,
@@ -3513,10 +4037,24 @@ BEGIN
   JOIN public.exam_questions q ON q.id = u.q_id AND q.deleted_at IS NULL
   LEFT JOIN public.exam_attempt_answers eaa ON eaa.attempt_id = p_attempt_id AND eaa.question_id = q.id;
 
+  v_attempt_json := to_jsonb(v_attempt);
+  IF v_score_hidden THEN
+    v_attempt_json := v_attempt_json || jsonb_build_object(
+      'score', NULL,
+      'score_percentage', NULL,
+      'passed', NULL,
+      'correct_answers_count', NULL
+    );
+  END IF;
+
   RETURN jsonb_build_object(
-    'attempt', row_to_json(v_attempt),
+    'attempt', v_attempt_json,
+    'exam_type', v_exam.exam_type,
+    'score_hidden', v_score_hidden,
     'answers_revealed', v_can_reveal_answers,
     'message', CASE
+      WHEN v_exam.exam_type = 'comprehensive' AND v_attempt.grading_status = 'pending_review' THEN 'تم استلام إجاباتك في الامتحان الشامل بنجاح؛ ستظهر النتيجة النهائية ومراجعة الإجابات فور انتهاء تصحيح الأسئلة المقالية'
+      WHEN v_exam.exam_type = 'comprehensive' AND NOT v_can_reveal_answers THEN 'مراجعة الإجابات الصحيحة ونموذج الحل مقفولة حالياً حفاظاً على نزاهة الامتحان الشامل، وستُتاح فور انتهاء موعد الامتحان أو فتحها من الإدارة'
       WHEN v_attempt.grading_status = 'pending_review' AND NOT v_can_reveal_answers THEN 'محاولتك قيد التصحيح اليدوي للأسئلة المقالية؛ ستظهر النتيجة النهائية ونموذج الإجابة فور الانتهاء من التصحيح'
       WHEN v_can_reveal_answers THEN NULL
       ELSE format('تظهر الإجابات الصحيحة النموذجية فور اجتيازك لنسبة النجاح المطلوبة (%s%%) في الوقت المحدد لمنع الغش قبل الإعادة', v_req_pct)
@@ -4061,6 +4599,7 @@ DECLARE
   v_watch JSONB;
   v_locked_quiz_count INT := 0;
   v_locked_hw_count INT := 0;
+  v_locked_comp_count INT := 0;
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
   IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
@@ -4070,8 +4609,9 @@ BEGIN
 
   SELECT
     COUNT(*) FILTER (WHERE smb.source_type = 'quiz' AND NOT public.can_student_reveal_exam_answers(v_student_id, smb.exam_id))::INT,
-    COUNT(*) FILTER (WHERE smb.source_type = 'homework' AND NOT public.can_student_reveal_exam_answers(v_student_id, smb.exam_id))::INT
-  INTO v_locked_quiz_count, v_locked_hw_count
+    COUNT(*) FILTER (WHERE smb.source_type = 'homework' AND NOT public.can_student_reveal_exam_answers(v_student_id, smb.exam_id))::INT,
+    COUNT(*) FILTER (WHERE smb.source_type = 'comprehensive' AND NOT public.can_student_reveal_exam_answers(v_student_id, smb.exam_id))::INT
+  INTO v_locked_quiz_count, v_locked_hw_count, v_locked_comp_count
   FROM public.student_mistakes_bank smb
   JOIN public.exam_questions eq ON eq.id = smb.question_id AND eq.deleted_at IS NULL
   WHERE smb.student_id = v_student_id;
@@ -4127,9 +4667,13 @@ BEGIN
 
   SELECT COALESCE(jsonb_agg(
     jsonb_build_object(
-      'id', ea.id, 'exam_id', ea.exam_id, 'score', ea.score, 'score_percentage', ea.score_percentage,
+      'id', ea.id, 'exam_id', ea.exam_id,
+      'score', CASE WHEN score_vis.can_view THEN ea.score ELSE NULL END,
+      'score_percentage', CASE WHEN score_vis.can_view THEN ea.score_percentage ELSE NULL END,
+      'score_hidden', NOT score_vis.can_view,
+      'can_reveal_answers', public.can_student_reveal_exam_answers(v_student_id, ea.exam_id),
       'total_questions', ea.total_questions, 'solved_questions', ea.solved_questions,
-      'correct_answers_count', ea.correct_answers_count,
+      'correct_answers_count', CASE WHEN score_vis.can_view THEN ea.correct_answers_count ELSE NULL END,
       'total_points', COALESCE((
         SELECT SUM(eq.points)
         FROM public.exam_questions eq
@@ -4138,14 +4682,18 @@ BEGIN
           AND (cardinality(ea.assigned_question_ids) = 0 OR eq.id = ANY(ea.assigned_question_ids))
       ), ea.total_questions),
       'started_at', ea.started_at,
-      'submitted_at', ea.submitted_at, 'passed', ea.passed,
+      'submitted_at', ea.submitted_at,
+      'passed', CASE WHEN score_vis.can_view THEN ea.passed ELSE NULL END,
       'grading_status', ea.grading_status, 'graded_at', ea.graded_at,
-      'exams', jsonb_build_object('id', e.id, 'title', e.title, 'exam_type', e.exam_type)
+      'exams', jsonb_build_object('id', e.id, 'title', e.title, 'exam_type', e.exam_type, 'reward_text', e.reward_text)
     ) ORDER BY ea.submitted_at DESC
   ), '[]'::jsonb)
   INTO v_attempts
   FROM public.exam_attempts ea
   LEFT JOIN public.exams e ON e.id = ea.exam_id
+  CROSS JOIN LATERAL (
+    SELECT public.can_student_view_exam_score(ea.exam_id, ea.grading_status) AS can_view
+  ) score_vis
   WHERE ea.student_id = v_student_id
     AND ea.status IN ('submitted', 'expired_submitted');
 
@@ -4170,6 +4718,7 @@ BEGIN
     'mistakes', v_mistakes,
     'locked_quiz_mistakes_count', v_locked_quiz_count,
     'locked_homework_mistakes_count', v_locked_hw_count,
+    'locked_comprehensive_mistakes_count', v_locked_comp_count,
     'watch_history', v_watch
   );
 END;
@@ -4650,10 +5199,10 @@ BEGIN
       COALESCE(e.title, 'اختبار') AS exam_title,
       COALESCE(e.exam_type::text, 'quiz') AS exam_type,
       e.lesson_id,
-      COALESCE(l.title, '') AS lesson_title,
+      COALESCE(l.title, CASE WHEN e.exam_type = 'comprehensive' THEN 'امتحان شامل' ELSE '' END) AS lesson_title,
       COALESCE(m.title, '') AS module_title,
-      best_course.course_id,
-      COALESCE(best_course.course_title, '') AS course_title,
+      COALESCE(e.target_course_id, best_course.course_id) AS course_id,
+      COALESCE(req_course.title, best_course.course_title, '') AS course_title,
       COALESCE(mapped_courses.course_ids, '[]'::jsonb) AS course_ids,
       ea.status,
       ea.grading_status,
@@ -4682,6 +5231,7 @@ BEGIN
     JOIN public.exams e ON e.id = ea.exam_id
     LEFT JOIN public.lessons l ON l.id = e.lesson_id
     LEFT JOIN public.modules m ON m.id = l.module_id
+    LEFT JOIN public.courses req_course ON req_course.id = e.target_course_id AND req_course.deleted_at IS NULL
     LEFT JOIN LATERAL (
       SELECT c.id AS course_id, c.title AS course_title
       FROM public.course_modules_map cmm
@@ -5289,16 +5839,17 @@ BEGIN
       e.id AS exam_id,
       e.title AS exam_title,
       e.exam_type::text AS exam_type,
-      COALESCE(l.title, '') AS lesson_title,
-      c_pick.course_id,
-      COALESCE(c_pick.course_title, '') AS course_title,
-      COALESCE(c_pick.grade_level, 'all') AS grade_level,
+      COALESCE(l.title, CASE WHEN e.exam_type = 'comprehensive' THEN 'امتحان شامل' ELSE '' END) AS lesson_title,
+      COALESCE(e.target_course_id, c_pick.course_id) AS course_id,
+      COALESCE(c_direct.title, c_pick.course_title, '') AS course_title,
+      COALESCE(e.target_grade_level, c_pick.grade_level, 'all') AS grade_level,
       COUNT(*) FILTER (WHERE ea.grading_status = 'pending_review')::INT AS pending_count,
       COUNT(*) FILTER (WHERE ea.grading_status = 'graded')::INT AS graded_count
     FROM public.exam_attempts ea
     JOIN public.exams e ON e.id = ea.exam_id AND e.deleted_at IS NULL
     JOIN public.profiles sp ON sp.id = ea.student_id
     LEFT JOIN public.lessons l ON l.id = e.lesson_id
+    LEFT JOIN public.courses c_direct ON c_direct.id = e.target_course_id AND c_direct.deleted_at IS NULL
     LEFT JOIN LATERAL (
       SELECT c.id AS course_id, c.title AS course_title, c.grade_level
       FROM public.course_modules_map cmm
@@ -5313,7 +5864,7 @@ BEGIN
         WHERE eq_has.exam_id = ea.exam_id AND eq_has.deleted_at IS NULL AND eq_has.question_type = 'essay'
       )
       AND (v_grade IS NULL OR v_grade = 'all' OR sp.grade_level = v_grade)
-    GROUP BY e.id, e.title, e.exam_type, l.title, c_pick.course_id, c_pick.course_title, c_pick.grade_level
+    GROUP BY e.id, e.title, e.exam_type, e.target_grade_level, e.target_course_id, l.title, c_direct.title, c_pick.course_id, c_pick.course_title, c_pick.grade_level
   ) b;
 
   WITH essay_attempts AS (
@@ -5337,9 +5888,9 @@ BEGIN
       COALESCE(sp.grade_level, '3') AS grade_level,
       e.title AS exam_title,
       e.exam_type::text AS exam_type,
-      COALESCE(l.title, '') AS lesson_title,
-      c_pick.course_id,
-      COALESCE(c_pick.course_title, '') AS course_title,
+      COALESCE(l.title, CASE WHEN e.exam_type = 'comprehensive' THEN 'امتحان شامل' ELSE '' END) AS lesson_title,
+      COALESCE(e.target_course_id, c_pick.course_id) AS course_id,
+      COALESCE(c_direct.title, c_pick.course_title, '') AS course_title,
       (
         SELECT COUNT(*)::INT
         FROM public.exam_attempt_answers eaa
@@ -5364,6 +5915,7 @@ BEGIN
     LEFT JOIN public.profiles cp ON cp.id = ea.claimed_by
     LEFT JOIN public.profiles gp ON gp.id = ea.graded_by
     LEFT JOIN public.lessons l ON l.id = e.lesson_id
+    LEFT JOIN public.courses c_direct ON c_direct.id = e.target_course_id AND c_direct.deleted_at IS NULL
     LEFT JOIN LATERAL (
       SELECT c.id AS course_id, c.title AS course_title
       FROM public.course_modules_map cmm
@@ -5385,6 +5937,7 @@ BEGIN
       AND (v_grade IS NULL OR v_grade = 'all' OR sp.grade_level = v_grade)
       AND (
         p_course_id IS NULL
+        OR e.target_course_id = p_course_id
         OR EXISTS (
           SELECT 1 FROM public.course_modules_map cmm_f
           WHERE cmm_f.module_id = l.module_id AND cmm_f.course_id = p_course_id
@@ -5529,6 +6082,7 @@ BEGIN
     AND (p_exclude_attempt_id IS NULL OR ea.id <> p_exclude_attempt_id)
     AND (
       p_course_id IS NULL
+      OR e.target_course_id = p_course_id
       OR EXISTS (
         SELECT 1 FROM public.course_modules_map cmm
         WHERE cmm.module_id = l.module_id AND cmm.course_id = p_course_id
@@ -5790,17 +6344,40 @@ BEGIN
       190
     );
     v_notif_body := LEFT(
-      format(
-        'درجتك النهائية هي %s من %s (%s%%) — %s. يمكنك الآن فتح مراجعة الإجابات لمراجعة ملاحظات التصحيح.',
-        trim(to_char(v_new_score, 'FM99990.##')),
-        trim(to_char(v_total_points, 'FM99990.##')),
-        trim(to_char(v_new_pct, 'FM990.##')),
-        CASE
-          WHEN v_exam.exam_type = 'homework' THEN 'تم إتمام تصحيح الواجب بنجاح'
-          WHEN v_new_passed THEN 'مبروك النجاح والاجتياز'
-          ELSE 'لم تصل لنسبة الاجتياز المطلوبة ويمكنك إعادة الامتحان الآن'
-        END
-      ),
+      CASE
+        WHEN v_exam.exam_type = 'comprehensive' THEN
+          CASE
+            WHEN NOT public.can_student_view_exam_score(v_attempt.exam_id, 'graded') THEN
+              'تم إتمام تصحيح الأسئلة المقالية في الامتحان الشامل، وستظهر نتيجتك النهائية ومراجعة الإجابات فور انتهاء موعد الامتحان.'
+            WHEN public.can_student_reveal_exam_answers(v_attempt.student_id, v_attempt.exam_id) THEN
+              format(
+                'درجتك النهائية في الامتحان الشامل هي %s من %s (%s%%) — %s. يمكنك الآن فتح تبويب الامتحانات الشاملة في حسابك لمراجعة ملاحظات التصحيح.',
+                trim(to_char(v_new_score, 'FM99990.##')),
+                trim(to_char(v_total_points, 'FM99990.##')),
+                trim(to_char(v_new_pct, 'FM990.##')),
+                CASE WHEN v_new_passed THEN 'أداء ممتاز وموفق' ELSE 'تم إتمام تصحيح الامتحان الشامل' END
+              )
+            ELSE
+              format(
+                'درجتك النهائية في الامتحان الشامل هي %s من %s (%s%%). ستُتاح مراجعة الإجابات ونموذج الحل فور انتهاء موعد الامتحان.',
+                trim(to_char(v_new_score, 'FM99990.##')),
+                trim(to_char(v_total_points, 'FM99990.##')),
+                trim(to_char(v_new_pct, 'FM990.##'))
+              )
+          END
+        ELSE
+          format(
+            'درجتك النهائية هي %s من %s (%s%%) — %s. يمكنك الآن فتح مراجعة الإجابات لمراجعة ملاحظات التصحيح.',
+            trim(to_char(v_new_score, 'FM99990.##')),
+            trim(to_char(v_total_points, 'FM99990.##')),
+            trim(to_char(v_new_pct, 'FM990.##')),
+            CASE
+              WHEN v_exam.exam_type = 'homework' THEN 'تم إتمام تصحيح الواجب بنجاح'
+              WHEN v_new_passed THEN 'مبروك النجاح والاجتياز'
+              ELSE 'لم تصل لنسبة الاجتياز المطلوبة ويمكنك إعادة الامتحان الآن'
+            END
+          )
+      END,
       1900
     );
 
@@ -5819,6 +6396,273 @@ BEGIN
     'graded_at', v_graded_now,
     'was_regrade', v_was_already_graded,
     'obsolete_voice_paths', to_jsonb(COALESCE(v_obsolete_voices, '{}'::text[]))
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_publish_comprehensive_exam_notification(p_exam_id UUID)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_exam RECORD;
+  v_target_type TEXT;
+  v_notif_id UUID;
+  v_title TEXT;
+  v_body TEXT;
+BEGIN
+  IF v_uid IS NULL OR NOT public.has_admin_permission('manage_exams') THEN
+    RAISE EXCEPTION 'FORBIDDEN_EXAMS_ONLY';
+  END IF;
+
+  SELECT id, title, exam_type, is_published, target_grade_level, target_education_type,
+         target_course_id, duration_minutes, reward_text, published_notified_at
+  INTO v_exam
+  FROM public.exams
+  WHERE id = p_exam_id AND deleted_at IS NULL
+  FOR UPDATE;
+
+  IF NOT FOUND OR v_exam.exam_type <> 'comprehensive' THEN
+    RAISE EXCEPTION 'COMPREHENSIVE_EXAM_NOT_FOUND';
+  END IF;
+
+  IF COALESCE(v_exam.is_published, false) = false THEN
+    RAISE EXCEPTION 'EXAM_NOT_PUBLISHED';
+  END IF;
+
+  IF v_exam.published_notified_at IS NOT NULL THEN
+    RETURN jsonb_build_object(
+      'sent', false,
+      'already_notified', true,
+      'published_notified_at', v_exam.published_notified_at
+    );
+  END IF;
+
+  IF v_exam.target_course_id IS NOT NULL THEN
+    v_target_type := 'course';
+  ELSIF COALESCE(v_exam.target_grade_level, 'all') = 'all' THEN
+    v_target_type := 'all';
+  ELSE
+    v_target_type := 'grade';
+  END IF;
+
+  v_title := LEFT('امتحان شامل جديد متاح الآن: ' || v_exam.title, 190);
+  v_body := LEFT(
+    'الامتحان الشامل (' || v_exam.title || ') متاح الآن بمدة ' || v_exam.duration_minutes::text || ' دقيقة.' ||
+    CASE
+      WHEN NULLIF(BTRIM(COALESCE(v_exam.reward_text, '')), '') IS NOT NULL
+      THEN ' ' || BTRIM(v_exam.reward_text) || '.'
+      ELSE ''
+    END ||
+    ' ادخل لوحة التحكم لبدء الامتحان.',
+    1900
+  );
+
+  INSERT INTO public.notifications (title, body, target_type, target_grade_level, target_education_type, target_course_id)
+  VALUES (
+    v_title,
+    v_body,
+    v_target_type,
+    CASE WHEN v_target_type = 'grade' THEN v_exam.target_grade_level ELSE NULL END,
+    CASE WHEN v_target_type = 'grade' THEN COALESCE(v_exam.target_education_type, 'all') ELSE NULL END,
+    CASE WHEN v_target_type = 'course' THEN v_exam.target_course_id ELSE NULL END
+  )
+  RETURNING id INTO v_notif_id;
+
+  UPDATE public.exams
+  SET published_notified_at = NOW()
+  WHERE id = p_exam_id;
+
+  INSERT INTO public.audit_logs (actor_id, action_type, target_id, details)
+  VALUES (
+    v_uid,
+    'COMPREHENSIVE_EXAM_NOTIFIED',
+    p_exam_id,
+    jsonb_build_object('notification_id', v_notif_id, 'target_type', v_target_type, 'target_grade_level', v_exam.target_grade_level, 'target_education_type', v_exam.target_education_type)
+  );
+
+  RETURN jsonb_build_object(
+    'sent', true,
+    'already_notified', false,
+    'notification_id', v_notif_id
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_get_comprehensive_leaderboard(
+  p_exam_id UUID,
+  p_grade_level TEXT DEFAULT NULL,
+  p_governorate TEXT DEFAULT NULL,
+  p_grading_status TEXT DEFAULT 'all',
+  p_search TEXT DEFAULT NULL,
+  p_limit INT DEFAULT 50,
+  p_offset INT DEFAULT 0
+)
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_grade TEXT := NULLIF(BTRIM(COALESCE(p_grade_level, '')), '');
+  v_gov TEXT := NULLIF(BTRIM(COALESCE(p_governorate, '')), '');
+  v_status TEXT := COALESCE(NULLIF(BTRIM(p_grading_status), ''), 'all');
+  v_search TEXT := NULLIF(BTRIM(COALESCE(p_search, '')), '');
+  v_limit INT := LEAST(200, GREATEST(1, COALESCE(p_limit, 50)));
+  v_offset INT := GREATEST(0, COALESCE(p_offset, 0));
+  v_exam RECORD;
+  v_summary JSONB;
+  v_total_filtered BIGINT := 0;
+  v_items JSONB := '[]'::jsonb;
+  v_governorates JSONB := '[]'::jsonb;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.has_admin_permission('manage_exams') THEN
+    RAISE EXCEPTION 'FORBIDDEN_EXAMS_ONLY';
+  END IF;
+
+  SELECT id, title, target_grade_level, target_education_type, target_course_id,
+         duration_minutes, pass_percentage, max_attempts, reward_text, starts_at, ends_at,
+         is_published, hide_answers_until_end, hide_score_until_end, answers_released_manually
+  INTO v_exam
+  FROM public.exams
+  WHERE id = p_exam_id AND exam_type = 'comprehensive' AND deleted_at IS NULL;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'COMPREHENSIVE_EXAM_NOT_FOUND';
+  END IF;
+
+  WITH best_per_student AS (
+    SELECT DISTINCT ON (ea.student_id)
+      ea.id AS attempt_id,
+      ea.student_id,
+      ea.status,
+      ea.grading_status,
+      ea.score,
+      ea.score_percentage,
+      ea.passed,
+      ea.total_questions,
+      ea.solved_questions,
+      ea.correct_answers_count,
+      ea.started_at,
+      ea.submitted_at,
+      ea.graded_at,
+      COALESCE((
+        SELECT SUM(eq.points)
+        FROM public.exam_questions eq
+        WHERE eq.exam_id = ea.exam_id AND eq.deleted_at IS NULL
+          AND (cardinality(ea.assigned_question_ids) = 0 OR eq.id = ANY(ea.assigned_question_ids))
+      ), ea.total_questions)::NUMERIC(7, 2) AS total_points,
+      CASE
+        WHEN ea.submitted_at IS NOT NULL THEN GREATEST(0, EXTRACT(EPOCH FROM (ea.submitted_at - ea.started_at))::INT)
+        ELSE NULL
+      END AS duration_seconds_taken,
+      (
+        SELECT COUNT(*)::INT FROM public.exam_attempts ea_c
+        WHERE ea_c.exam_id = p_exam_id AND ea_c.student_id = ea.student_id
+          AND ea_c.status IN ('submitted', 'expired_submitted')
+      ) AS attempts_count
+    FROM public.exam_attempts ea
+    WHERE ea.exam_id = p_exam_id
+      AND ea.status IN ('submitted', 'expired_submitted')
+    ORDER BY
+      ea.student_id,
+      (ea.grading_status = 'graded') DESC,
+      ea.score DESC,
+      CASE WHEN ea.submitted_at IS NOT NULL THEN GREATEST(0, EXTRACT(EPOCH FROM (ea.submitted_at - ea.started_at))::INT) ELSE 9999999 END ASC,
+      ea.submitted_at ASC NULLS LAST
+  ),
+  ranked AS (
+    SELECT
+      ROW_NUMBER() OVER (
+        ORDER BY
+          (b.grading_status = 'graded') DESC,
+          b.score DESC,
+          b.duration_seconds_taken ASC NULLS LAST,
+          b.submitted_at ASC NULLS LAST,
+          b.attempt_id ASC
+      )::INT AS rank_position,
+      b.*,
+      COALESCE(p.full_name, 'طالب') AS student_name,
+      COALESCE(p.phone, '') AS student_phone,
+      COALESCE(p.parent_phone, '') AS parent_phone,
+      COALESCE(p.grade_level, '1') AS grade_level,
+      COALESCE(p.education_type, 'general') AS education_type,
+      COALESCE(p.governorate, '') AS governorate
+    FROM best_per_student b
+    JOIN public.profiles p ON p.id = b.student_id
+  ),
+  filtered AS (
+    SELECT * FROM ranked r
+    WHERE (v_grade IS NULL OR v_grade = 'all' OR r.grade_level = v_grade)
+      AND (v_gov IS NULL OR v_gov = 'all' OR r.governorate = v_gov)
+      AND (
+        v_status = 'all'
+        OR (v_status = 'graded' AND r.grading_status = 'graded')
+        OR (v_status = 'pending_review' AND r.grading_status = 'pending_review')
+      )
+      AND (
+        v_search IS NULL
+        OR r.student_name ILIKE '%' || v_search || '%'
+        OR r.student_phone ILIKE '%' || v_search || '%'
+        OR r.parent_phone ILIKE '%' || v_search || '%'
+      )
+  )
+  SELECT
+    jsonb_build_object(
+      'total_participants', (SELECT COUNT(*)::INT FROM ranked),
+      'graded_count', (SELECT COUNT(*) FILTER (WHERE grading_status = 'graded')::INT FROM ranked),
+      'pending_count', (SELECT COUNT(*) FILTER (WHERE grading_status = 'pending_review')::INT FROM ranked),
+      'passed_count', (SELECT COUNT(*) FILTER (WHERE grading_status = 'graded' AND passed = true)::INT FROM ranked),
+      'max_score', COALESCE((SELECT MAX(score) FILTER (WHERE grading_status = 'graded') FROM ranked), 0),
+      'avg_score', COALESCE((SELECT ROUND(AVG(score) FILTER (WHERE grading_status = 'graded'), 2) FROM ranked), 0),
+      'avg_percentage', COALESCE((SELECT ROUND(AVG(score_percentage) FILTER (WHERE grading_status = 'graded'), 1) FROM ranked), 0)
+    ),
+    COALESCE((SELECT jsonb_agg(DISTINCT governorate ORDER BY governorate) FROM ranked WHERE governorate <> ''), '[]'::jsonb),
+    (SELECT COUNT(*) FROM filtered),
+    COALESCE((
+      SELECT jsonb_agg(jsonb_build_object(
+        'rank', f.rank_position,
+        'attempt_id', f.attempt_id,
+        'student_id', f.student_id,
+        'student_name', f.student_name,
+        'student_phone', f.student_phone,
+        'parent_phone', f.parent_phone,
+        'grade_level', f.grade_level,
+        'education_type', f.education_type,
+        'governorate', f.governorate,
+        'grading_status', f.grading_status,
+        'score', f.score,
+        'total_points', f.total_points,
+        'score_percentage', f.score_percentage,
+        'passed', f.passed,
+        'solved_questions', f.solved_questions,
+        'total_questions', f.total_questions,
+        'correct_answers_count', f.correct_answers_count,
+        'duration_seconds_taken', f.duration_seconds_taken,
+        'attempts_count', f.attempts_count,
+        'submitted_at', f.submitted_at
+      ))
+      FROM (
+        SELECT * FROM filtered
+        ORDER BY rank_position ASC
+        LIMIT v_limit OFFSET v_offset
+      ) f
+    ), '[]'::jsonb)
+  INTO v_summary, v_governorates, v_total_filtered, v_items;
+
+  RETURN jsonb_build_object(
+    'exam', jsonb_build_object(
+      'id', v_exam.id,
+      'title', v_exam.title,
+      'target_grade_level', v_exam.target_grade_level,
+      'target_education_type', v_exam.target_education_type,
+      'duration_minutes', v_exam.duration_minutes,
+      'pass_percentage', v_exam.pass_percentage,
+      'reward_text', v_exam.reward_text,
+      'starts_at', v_exam.starts_at,
+      'ends_at', v_exam.ends_at,
+      'is_published', v_exam.is_published,
+      'answers_released_manually', v_exam.answers_released_manually
+    ),
+    'summary', v_summary,
+    'governorates', v_governorates,
+    'total', v_total_filtered,
+    'items', v_items
   );
 END;
 $$;
@@ -5851,7 +6695,10 @@ GRANT EXECUTE ON FUNCTION public.has_admin_permission(TEXT) TO anon, authenticat
 GRANT EXECUTE ON FUNCTION public.is_super_admin() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_active_user(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_student_enrolled_in_course_or_bundle(UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.can_student_view_exam_score(UUID, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.can_student_reveal_exam_answers(UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.get_public_comprehensive_exams() TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.get_comprehensive_exam_entry(UUID) TO anon, authenticated;
 GRANT SELECT ON public.platform_settings, public.courses, public.modules, public.course_modules_map, public.lessons TO anon;
 
 GRANT SELECT, UPDATE ON public.profiles TO authenticated;
@@ -5891,6 +6738,8 @@ GRANT EXECUTE ON FUNCTION public.admin_get_essay_grading_queue(TEXT, TEXT, UUID,
 GRANT EXECUTE ON FUNCTION public.admin_claim_essay_attempt(UUID, BOOLEAN) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_claim_next_essay_attempt(UUID, UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_grade_exam_attempt(UUID, JSONB, TIMESTAMPTZ, BOOLEAN) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_publish_comprehensive_exam_notification(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_get_comprehensive_leaderboard(UUID, TEXT, TEXT, TEXT, TEXT, INT, INT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.save_essay_draft_answer(UUID, UUID, TEXT, TEXT, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.get_admin_audit_logs_and_trash(INT, INT, BOOLEAN, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.cleanup_old_audit_logs(INT) TO authenticated;

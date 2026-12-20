@@ -69,9 +69,22 @@ export interface AdminLessonItem {
 
 export interface AdminExam {
   id: string;
-  lesson_id: string;
+  lesson_id: string | null;
   title: string;
-  exam_type: 'quiz' | 'homework';
+  description?: string | null;
+  exam_type: 'quiz' | 'homework' | 'comprehensive';
+  target_grade_level?: string | null;
+  target_education_type?: string | null;
+  target_course_id?: string | null;
+  is_published?: boolean;
+  show_on_landing?: boolean;
+  starts_at?: string | null;
+  ends_at?: string | null;
+  reward_text?: string | null;
+  hide_answers_until_end?: boolean;
+  hide_score_until_end?: boolean;
+  answers_released_manually?: boolean;
+  published_notified_at?: string | null;
   duration_minutes: number;
   pass_percentage: number;
   max_attempts?: number | null;

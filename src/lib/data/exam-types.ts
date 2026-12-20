@@ -14,14 +14,18 @@ export interface ExamQuestion {
 
 export interface ExamResultSummary {
   id: string;
+  examId?: string;
   examName: string;
+  rewardText?: string | null;
   totalQuestions: number;
   totalPoints?: number;
-  score: number;
-  percentage: number;
+  score: number | null;
+  percentage: number | null;
+  scoreHidden?: boolean;
+  canRevealAnswers?: boolean;
   gradingStatus?: 'graded' | 'pending_review';
   solvedCount: number;
-  correctCount: number;
+  correctCount: number | null;
   startTime: string;
   endTime: string;
   questions: ExamQuestion[];
@@ -30,7 +34,8 @@ export interface ExamResultSummary {
 
 export interface StudentMistakeItem {
   id: string;
-  category: 'quiz' | 'homework';
+  examId?: string;
+  category: 'quiz' | 'homework' | 'comprehensive';
   sourceTitle: string;
   questionId: string;
   questionText: string;

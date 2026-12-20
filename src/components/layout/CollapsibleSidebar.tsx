@@ -10,8 +10,10 @@ import {
   User,
   ChevronRight,
   LogOut,
+  Trophy,
 } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { STUDENT_DASHBOARD_QUERY_KEY } from '@/lib/utils/student-dashboard-query';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, resetClientSessionCache } from '@/lib/supabase/client-session';
 import { clearStudentClientCaches } from '@/lib/utils/student-storage';
@@ -32,10 +34,17 @@ const NAV_ITEMS = [
 export function CollapsibleSidebar({ className = '', onLogout }: CollapsibleSidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const pathname = usePathname();
-  const isPublicCourseRoute = pathname === '/courses' || /^\/courses\/[^/]+$/.test(pathname || '');
+  const isPublicCourseRoute = pathname === '/courses' || /^\/courses\/[^/]+$/.test(pathname || '') || (pathname || '').startsWith('/exams/');
   const [hasSession, setHasSession] = useState(!isPublicCourseRoute);
   const router = useRouter();
   const queryClient = useQueryClient();
+  // Reads already-cached dashboard data with zero extra network calls
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: cachedDash } = useQuery<any>({ queryKey: STUDENT_DASHBOARD_QUERY_KEY, enabled: false });
+  const activeCompExam = Array.isArray(cachedDash?.comprehensive_exams)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ? cachedDash.comprehensive_exams.find((e: any) => e.window_status === 'active' || e.window_status === 'upcoming')
+    : null;
 
   useEffect(() => {
     const supabase = createClient();
@@ -101,8 +110,26 @@ export function CollapsibleSidebar({ className = '', onLogout }: CollapsibleSide
           {!isCollapsed && <span className="text-xs">تصغير النافذة</span>}
         </button>
 
-        {/* 4 Main Nav Items (Image 5) */}
+        {/* 4 Main Nav Items + Dynamic Active Comprehensive Exam */}
         <nav className="space-y-1.5">
+          {activeCompExam && (
+            <Link
+              href={`/exams/${activeCompExam.id}`}
+              prefetch={false}
+              title={activeCompExam.title || 'الامتحان الشامل'}
+              className={`flex items-center justify-between gap-2 rounded-xl p-2.5 text-xs sm:text-sm font-black transition border ${
+                pathname?.startsWith('/exams/')
+                  ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
+                  : 'bg-amber-500/15 text-amber-900 dark:text-amber-300 border-amber-400/50 hover:bg-amber-500/25'
+              }`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <Trophy className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
+                {!isCollapsed && <span className="truncate">الامتحان الشامل</span>}
+              </span>
+              {!isCollapsed && <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse shrink-0" />}
+            </Link>
+          )}
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;

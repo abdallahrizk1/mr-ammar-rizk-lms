@@ -1,7 +1,7 @@
 export interface EssayExamBucket {
   exam_id: string;
   exam_title: string;
-  exam_type: 'quiz' | 'homework';
+  exam_type: 'quiz' | 'homework' | 'comprehensive';
   lesson_title: string;
   course_id: string | null;
   course_title: string;
@@ -14,7 +14,7 @@ export interface EssayQueueItem {
   attempt_id: string;
   exam_id: string;
   exam_title: string;
-  exam_type: 'quiz' | 'homework';
+  exam_type: 'quiz' | 'homework' | 'comprehensive';
   lesson_title: string;
   course_id: string | null;
   course_title: string;
@@ -86,7 +86,7 @@ export interface EssayGradingAttemptDetails {
   exam: {
     id: string;
     title: string;
-    exam_type: 'quiz' | 'homework';
+    exam_type: 'quiz' | 'homework' | 'comprehensive';
     pass_percentage: number;
     duration_minutes: number;
     unlock_next_while_grading?: boolean;

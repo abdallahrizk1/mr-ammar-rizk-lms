@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { TopNavbar } from '@/components/layout/TopNavbar';
 import { AuthBrandPanel } from '@/components/ui/AuthBrandPanel';
 import { MultiStepRegisterForm } from '@/features/auth/MultiStepRegisterForm';
@@ -16,7 +16,9 @@ export default function RegisterPage() {
         <div className="w-full lg:grid lg:grid-cols-12 lg:overflow-hidden lg:rounded-3xl lg:border lg:border-slate-200/90 lg:bg-white lg:shadow-xl dark:lg:border-teal-500/25 dark:lg:bg-[#0D2628]">
           <AuthBrandPanel mode="register" />
           <div className="lg:col-span-7 flex items-center justify-center lg:p-6">
-            <MultiStepRegisterForm />
+            <Suspense fallback={<div className="p-8 text-xs font-bold text-slate-400">جارٍ تجهيز نموذج التسجيل...</div>}>
+              <MultiStepRegisterForm />
+            </Suspense>
           </div>
         </div>
       </main>

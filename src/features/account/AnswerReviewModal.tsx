@@ -62,6 +62,7 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
 
   const answersRevealed = reviewData ? !!reviewData.answers_revealed : true;
   const isPendingReview = reviewData?.attempt?.grading_status === 'pending_review' || result?.gradingStatus === 'pending_review';
+  const isScoreHidden = Boolean(reviewData?.score_hidden) || Boolean(result?.scoreHidden);
   const score = reviewData?.attempt?.score ?? result?.score ?? 0;
   const totalPoints = rawQuestions.length > 0
     ? rawQuestions.reduce((acc, q) => acc + (Number(q.points) > 0 ? Number(q.points) : 1), 0)
@@ -86,8 +87,10 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
           <div className="min-w-0">
             <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-emerald-300 truncate">نموذج إجابة: {title}</h2>
             <div className="mt-1 flex items-center gap-2 text-xs">
-              {isPendingReview ? (
-                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-black text-amber-700 dark:text-amber-300">⏳ قيد تصحيح الأسئلة المقالية</span>
+              {isPendingReview || isScoreHidden ? (
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-black text-amber-700 dark:text-amber-300">
+                  {isPendingReview ? '⏳ قيد تصحيح الأسئلة المقالية' : '🔒 النتيجة النهائية محفوظة لحين انتهاء الموعد'}
+                </span>
               ) : (
                 <>
                   <span className="font-bold text-bio-teal dark:text-emerald-400">الدرجة: {score} من {totalPoints}</span>

@@ -112,7 +112,7 @@ export async function middleware(request: NextRequest) {
     cleanPath === '/account' || cleanPath.startsWith('/account/') ||
     cleanPath === '/forum' || cleanPath.startsWith('/forum/') ||
     /^\/courses\/[^/]+\/(?:subscribe|exam)(?:\/|$)/.test(cleanPath);
-  const isCoursesRoute = cleanPath === '/courses' || cleanPath.startsWith('/courses/');
+  const isCoursesRoute = cleanPath === '/courses' || cleanPath.startsWith('/courses/') || cleanPath === '/exams' || cleanPath.startsWith('/exams/');
 
   try {
     if (AUTH_REDIRECT_PATHS.has(cleanPath)) {

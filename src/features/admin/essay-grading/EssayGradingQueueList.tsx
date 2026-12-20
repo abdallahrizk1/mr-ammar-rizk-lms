@@ -66,7 +66,7 @@ export function EssayGradingQueueList({
               )}
             </div>
             <p className="text-xs text-slate-600 dark:text-teal-200/75 truncate">
-              {row.exam_title} {row.course_title ? `• ${row.course_title}` : ''} • سُلّم في {formatCairoDateTime(row.submitted_at)}
+              {row.exam_type === 'comprehensive' ? '🏆 امتحان شامل • ' : ''}{row.exam_title} {row.course_title ? `• ${row.course_title}` : ''} • سُلّم في {formatCairoDateTime(row.submitted_at)}
             </p>
           </div>
           <button

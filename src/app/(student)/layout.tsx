@@ -19,6 +19,7 @@ export default function StudentLayout({
   const pathname = usePathname() || '';
   const isPublicCourseRoute =
     pathname === '/courses' ||
+    pathname.startsWith('/exams/') ||
     (pathname.startsWith('/courses/') && !pathname.includes('/subscribe') && !pathname.includes('/exam'));
 
   const { data: settings } = useQuery({

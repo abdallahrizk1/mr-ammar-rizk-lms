@@ -15,6 +15,17 @@ import type {
   ExamQuestion,
 } from '@/lib/data/exam-types';
 
+export interface AccountAvailableComprehensiveExam {
+  id: string;
+  title: string;
+  reward_text?: string | null;
+  duration_minutes: number;
+  questions_count: number;
+  window_status: 'active' | 'upcoming' | 'ended';
+  has_in_progress: boolean;
+  can_start: boolean;
+}
+
 export interface AccountDataBundle {
   userId?: string;
   profile: StudentProfile;
@@ -24,14 +35,18 @@ export interface AccountDataBundle {
   sessions: LoginSessionItem[];
   logoutsToday: number;
   logoutsThisWeek: number;
+  comprehensiveResults: ExamResultSummary[];
+  availableComprehensiveExams: AccountAvailableComprehensiveExam[];
   quizResults: ExamResultSummary[];
   homeworkResults: ExamResultSummary[];
   watchHistory: WatchHistoryItem[];
   mistakes: StudentMistakeItem[];
   hasUnrevealedQuizMistakes?: boolean;
   hasUnrevealedHomeworkMistakes?: boolean;
+  hasUnrevealedComprehensiveMistakes?: boolean;
   lockedQuizMistakesCount?: number;
   lockedHomeworkMistakesCount?: number;
+  lockedComprehensiveMistakesCount?: number;
 }
 
 export const DEFAULT_PROFILE: StudentProfile = {
@@ -135,37 +150,46 @@ export async function fetchRawAttemptReview(attemptId: string): Promise<{ data: 
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function summarizeExamAttempts(rows: any[]) {
+  const comprehensiveResults: ExamResultSummary[] = [];
   const quizResults: ExamResultSummary[] = [];
   const homeworkResults: ExamResultSummary[] = [];
   const uniqueQuizIds = new Set<string>();
   const uniquePassedQuizIds = new Set<string>();
   const passedExamIds = new Set<string>();
-  const failedWithMistakesByExam = new Map<string, 'quiz' | 'homework'>();
+  const failedWithMistakesByExam = new Map<string, 'quiz' | 'homework' | 'comprehensive'>();
 
   for (const row of rows) {
-    const examType: 'quiz' | 'homework' = row.exams?.exam_type === 'homework' ? 'homework' : 'quiz';
+    const rawType = row.exams?.exam_type;
+    const examType: 'quiz' | 'homework' | 'comprehensive' =
+      rawType === 'comprehensive' ? 'comprehensive' : rawType === 'homework' ? 'homework' : 'quiz';
+    const scoreHidden = Boolean(row.score_hidden);
     if (row.exam_id) {
       if (row.passed === true) passedExamIds.add(row.exam_id);
-      else if (Number(row.correct_answers_count || 0) < Number(row.total_questions || 0)) {
+      else if (!scoreHidden && Number(row.correct_answers_count || 0) < Number(row.total_questions || 0)) {
         failedWithMistakesByExam.set(row.exam_id, examType);
       }
     }
     const summary: ExamResultSummary = {
       id: row.id,
-      examName: row.exams?.title || 'امتحان',
+      examId: row.exam_id || row.exams?.id,
+      examName: row.exams?.title || (examType === 'comprehensive' ? 'امتحان شامل' : 'امتحان'),
+      rewardText: row.exams?.reward_text ?? null,
       totalQuestions: row.total_questions || 0,
       totalPoints: row.total_points != null ? Number(row.total_points) : undefined,
-      score: Number(Number(row.score || 0).toFixed(2)),
-      percentage: Math.round(Number(row.score_percentage) || 0),
+      score: scoreHidden ? null : Number(Number(row.score || 0).toFixed(2)),
+      percentage: scoreHidden ? null : Math.round(Number(row.score_percentage) || 0),
+      scoreHidden,
+      canRevealAnswers: row.can_reveal_answers !== false,
       gradingStatus: row.grading_status === 'pending_review' ? 'pending_review' : 'graded',
       solvedCount: row.solved_questions || 0,
-      correctCount: row.correct_answers_count || 0,
+      correctCount: scoreHidden ? null : (row.correct_answers_count || 0),
       startTime: row.started_at ? new Date(row.started_at).toLocaleDateString('ar-EG') : 'اليوم',
       endTime: row.submitted_at ? new Date(row.submitted_at).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }) : '',
       questions: [],
       studentAnswers: {},
     };
-    if (examType === 'homework') homeworkResults.push(summary);
+    if (examType === 'comprehensive') comprehensiveResults.push(summary);
+    else if (examType === 'homework') homeworkResults.push(summary);
     else {
       quizResults.push(summary);
       const qKey = row.exam_id || row.id;
@@ -183,6 +207,7 @@ export function summarizeExamAttempts(rows: any[]) {
   });
 
   return {
+    comprehensiveResults,
     quizResults,
     homeworkResults,
     uniqueQuizzesTakenCount: uniqueQuizIds.size,
