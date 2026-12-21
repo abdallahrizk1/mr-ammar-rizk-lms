@@ -62,26 +62,78 @@ export function HeroSection() {
             </div>
           </div>
 
-          <div className="lg:col-span-5 flex justify-center">
-            <div className="relative w-full max-w-[270px] sm:max-w-[300px] lg:max-w-[320px]">
-              <div className="pointer-events-none absolute -inset-3 rounded-[2rem] bg-gradient-to-tr from-[#6EE7B7]/20 via-teal-400/15 to-transparent blur-2xl" />
-              <div className="relative overflow-hidden rounded-3xl border border-white/20 bg-[#071E20] shadow-2xl">
-                <div className="aspect-[4/5] w-full overflow-hidden">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/images/teacher-portrait.jpg"
-                    alt="مستر عمار رزق"
-                    width={320}
-                    height={400}
-                    fetchPriority="high"
-                    decoding="async"
-                    className="h-full w-full object-cover object-[50%_15%]"
+          <div className="lg:col-span-5 flex justify-center py-2">
+            <div className="relative w-full max-w-[276px] sm:max-w-[308px] lg:max-w-[332px]">
+              {/* Subtle mint-teal ambient halo isolating the portrait from the grid */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-5 rounded-[2.5rem] blur-3xl opacity-85"
+                style={{
+                  background:
+                    'radial-gradient(circle at 82% 18%, rgba(110, 231, 183, 0.24), transparent 55%), radial-gradient(circle at 18% 82%, rgba(20, 184, 166, 0.26), transparent 55%)',
+                }}
+              />
+
+              {/* Offset backing plate for quiet depth separation */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 translate-x-2.5 translate-y-2.5 rounded-[28px] border border-[#6EE7B7]/25 bg-[#041416]/60"
+              />
+
+              {/* Outer metallic hairline border in platform emerald palette */}
+              <div className="relative rounded-[28px] bg-gradient-to-br from-[#6EE7B7]/80 via-[#14B8A6]/50 to-[#0D9488]/60 p-[1.5px] shadow-[0_28px_65px_-16px_rgba(0,0,0,0.85),0_12px_26px_-10px_rgba(4,20,22,0.75)]">
+                {/* Inner dark gallery matte isolating portrait edges from hero background */}
+                <div className="relative rounded-[26.5px] bg-[#05181A] p-2.5 sm:p-3">
+                  {/* Subtle top specular edge */}
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-[#6EE7B7]/50 to-transparent"
                   />
-                </div>
-                <div className="border-t border-white/10 bg-[#051618]/95 px-4 py-3 text-right">
-                  <div className="text-sm sm:text-base font-black text-white">مستر عمار رزق</div>
-                  <div className="text-xs font-semibold text-[#6EE7B7] mt-0.5">
-                    تالتة إعدادي • أولى وتانية وتالتة ثانوي
+
+                  {/* Concentric architectural corner accents */}
+                  <span aria-hidden="true" className="pointer-events-none absolute top-1 right-1 h-6 w-6 rounded-tr-[22px] border-t-2 border-r-2 border-[#6EE7B7]/75" />
+                  <span aria-hidden="true" className="pointer-events-none absolute top-1 left-1 h-6 w-6 rounded-tl-[22px] border-t-2 border-l-2 border-[#6EE7B7]/50" />
+                  <span aria-hidden="true" className="pointer-events-none absolute bottom-1 right-1 h-6 w-6 rounded-br-[22px] border-b-2 border-r-2 border-[#34D399]/60" />
+                  <span aria-hidden="true" className="pointer-events-none absolute bottom-1 left-1 h-6 w-6 rounded-bl-[22px] border-b-2 border-l-2 border-[#6EE7B7]/75" />
+
+                  <div className="relative aspect-[4/5] w-full overflow-hidden rounded-[17px] bg-[#1E0F0A] ring-1 ring-white/15">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src="/images/teacher-portrait.jpg"
+                      alt="مستر عمار رزق"
+                      width={754}
+                      height={942}
+                      fetchPriority="high"
+                      decoding="async"
+                      className="h-full w-full object-cover object-top"
+                    />
+                    {/* Gentle edge vignette so artwork melts smoothly into the frame */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 shadow-[inset_0_0_26px_rgba(8,4,3,0.48)]"
+                      style={{
+                        background:
+                          'radial-gradient(ellipse at 50% 42%, transparent 58%, rgba(12, 6, 4, 0.34) 100%)',
+                      }}
+                    />
+                  </div>
+
+                  {/* Integrated caption plaque */}
+                  <div className="relative mt-2.5 overflow-hidden rounded-[14px] border border-white/10 bg-gradient-to-b from-[#0A2528]/90 to-[#06181A]/95 px-3.5 py-2.5 text-right">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-[#6EE7B7]/0 via-[#6EE7B7]/60 to-[#14B8A6]/0"
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-sm sm:text-base font-black text-white">مستر عمار رزق</div>
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#6EE7B7]/35 bg-[#6EE7B7]/15 px-2 py-0.5 text-[10px] font-bold text-[#6EE7B7]">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#6EE7B7]" />
+                        <span>علوم وأحياء</span>
+                      </span>
+                    </div>
+                    <div className="text-xs font-semibold text-[#6EE7B7] mt-0.5">
+                      تالتة إعدادي • أولى وتانية وتالتة ثانوي
+                    </div>
                   </div>
                 </div>
               </div>

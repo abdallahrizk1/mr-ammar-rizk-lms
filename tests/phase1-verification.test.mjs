@@ -171,7 +171,7 @@ test('Input Normalizer: Virtual Email generator for Supabase Auth', () => {
 
 // 6. Server Magic Bytes WebP Validator Logic Verification (testing actual src/lib/server/image-security.ts)
 test('Asset Verification: Teacher photo and brand logo exist in public/images/', () => {
-  const teacherImg = path.join(projectRoot, 'public', 'images', 'teacher-ammar.jpg');
+  const teacherImg = path.join(projectRoot, 'public', 'images', 'teacher-portrait.jpg');
   const logoImg = path.join(projectRoot, 'public', 'images', 'logo-ammar.png');
   assert.ok(fs.existsSync(teacherImg), 'Teacher photo must exist in public/images/');
   assert.ok(fs.existsSync(logoImg), 'Logo must exist in public/images/');

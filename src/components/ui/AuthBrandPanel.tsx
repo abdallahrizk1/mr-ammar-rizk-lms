@@ -27,17 +27,31 @@ export function AuthBrandPanel({ mode }: AuthBrandPanelProps) {
       />
 
       <div className="relative z-10 space-y-5">
-        <div className="flex items-center gap-3.5">
-          <div className="h-24 w-20 shrink-0 overflow-hidden rounded-2xl border-2 border-[#6EE7B7]/60 bg-[#071719] shadow-lg">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/images/teacher-portrait.jpg"
-              alt="مستر عمار رزق"
-              width={80}
-              height={96}
-              decoding="async"
-              className="h-full w-full object-cover object-[50%_15%]"
+        <div className="flex items-center gap-4">
+          <div className="relative shrink-0">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-2 rounded-[22px] bg-gradient-to-tr from-[#6EE7B7]/25 via-transparent to-[#14B8A6]/25 blur-lg"
             />
+            <div className="relative rounded-[20px] bg-gradient-to-br from-[#6EE7B7]/80 via-[#14B8A6]/50 to-[#0D9488]/60 p-[1.5px] shadow-[0_14px_30px_-8px_rgba(0,0,0,0.72)]">
+              <div className="rounded-[18.5px] bg-[#05181A] p-1">
+                <div className="relative aspect-[4/5] w-[86px] overflow-hidden rounded-[14.5px] bg-[#1E0F0A] ring-1 ring-white/15">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/images/teacher-portrait.jpg"
+                    alt="مستر عمار رزق"
+                    width={754}
+                    height={942}
+                    decoding="async"
+                    className="h-full w-full object-cover object-top"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 shadow-[inset_0_0_14px_rgba(8,4,3,0.45)]"
+                  />
+                </div>
+              </div>
+            </div>
           </div>
           <div>
             <h2 className="text-lg font-black leading-snug">
