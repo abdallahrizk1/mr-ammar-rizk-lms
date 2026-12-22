@@ -120,7 +120,7 @@ export function LoginForm() {
           <LogIn className="h-5 w-5" />
         </div>
         <h1 className="text-xl font-black text-slate-900 dark:text-white">تسجيل الدخول</h1>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-teal-200/75">مستر عمار رزق • علوم وعلوم متكاملة وأحياء</p>
+        <p className="text-xs sm:text-sm text-slate-500 dark:text-teal-200/75">مستر عمار رزق • أحياء وعلوم متكاملة وعلوم</p>
         <div className="pt-1 flex justify-center">
           <GuideVideoButton slot="login_help" label="فيديو الشرح" variant="subtle" />
         </div>
@@ -213,11 +213,7 @@ export function LoginForm() {
         </button>
       </form>
 
-      <p className="mt-3 text-center text-[11px] font-semibold text-slate-400 dark:text-teal-300/60">
-        يعمل الحساب على جهاز واحد فقط في نفس الوقت لحماية اشتراكك.
-      </p>
-
-      <p className="mt-2.5 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+      <p className="mt-3 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400">
         طالب جديد؟{' '}
         <Link prefetch={false} href={registerHref} className="font-bold text-bio-teal hover:text-bio-deep dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors">حساب جديد</Link>
       </p>

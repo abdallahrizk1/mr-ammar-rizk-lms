@@ -107,10 +107,10 @@ export interface GradeTrackCardMeta {
 }
 
 export const GRADE_TRACK_CARDS: readonly GradeTrackCardMeta[] = [
-  { id: 'prep_3', stage: 'تالتة إعدادي', subject: 'العلوم', trackHint: 'تأسيس واضح' },
-  { id: '1', stage: 'أولى ثانوي', subject: 'العلوم المتكاملة', trackHint: 'النظام الجديد' },
-  { id: '2', stage: 'تانية ثانوي', subject: 'الأحياء', trackHint: 'أزهري' },
   { id: '3', stage: 'تالتة ثانوي', subject: 'الأحياء', trackHint: 'عام وأزهري' },
+  { id: '2', stage: 'تانية ثانوي', subject: 'الأحياء', trackHint: 'أزهري' },
+  { id: '1', stage: 'أولى ثانوي', subject: 'العلوم المتكاملة', trackHint: 'النظام الجديد' },
+  { id: 'prep_3', stage: 'تالتة إعدادي', subject: 'العلوم', trackHint: 'تأسيس واضح' },
 ] as const;
 
 export function getGradeTrackCardMeta(gradeLevel?: string | null): GradeTrackCardMeta | null {

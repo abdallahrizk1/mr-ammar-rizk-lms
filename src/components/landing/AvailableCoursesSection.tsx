@@ -33,10 +33,20 @@ export function AvailableCoursesSection() {
     refetchOnReconnect: false,
   });
 
-  const availableGradeCards = useMemo(() => {
-    const present = new Set(courses.map((c) => String(c.grade_level || '').trim()));
-    return GRADE_TRACK_CARDS.filter((card) => present.has(card.id));
+  const courseCountsByGrade = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const card of GRADE_TRACK_CARDS) {
+      counts[card.id] = courses.filter(
+        (c) => String(c.grade_level || '').trim() === card.id || String(c.grade_level || '').trim() === 'all'
+      ).length;
+    }
+    return counts;
   }, [courses]);
+
+  const availableGradeCards = useMemo(
+    () => GRADE_TRACK_CARDS.filter((card) => (courseCountsByGrade[card.id] ?? 0) > 0),
+    [courseCountsByGrade]
+  );
 
   const hasFreeCourse = useMemo(
     () => courses.some((c) => Boolean(c.is_free || Number(c.price || 0) <= 0)),
@@ -45,17 +55,20 @@ export function AvailableCoursesSection() {
 
   const dynamicFilters = useMemo(() => {
     const items: Array<{ id: string; label: string }> = [{ id: 'all', label: 'الكل' }];
-    for (const card of availableGradeCards) {
-      items.push({ id: card.id, label: card.stage });
+    for (const card of GRADE_TRACK_CARDS) {
+      if ((courseCountsByGrade[card.id] ?? 0) > 0 || activeFilter === card.id) {
+        items.push({ id: card.id, label: card.stage });
+      }
     }
     if (hasFreeCourse) {
       items.push({ id: 'free', label: 'مجاني' });
     }
     return items;
-  }, [availableGradeCards, hasFreeCourse]);
+  }, [courseCountsByGrade, activeFilter, hasFreeCourse]);
 
   const effectiveFilter = dynamicFilters.some((f) => f.id === activeFilter) ? activeFilter : 'all';
-  const showFilters = availableGradeCards.length >= 2 || (availableGradeCards.length >= 1 && hasFreeCourse);
+  const showFilters = availableGradeCards.length >= 2 || effectiveFilter !== 'all' || (availableGradeCards.length >= 1 && hasFreeCourse);
+  const selectedGradeMeta = GRADE_TRACK_CARDS.find((card) => card.id === effectiveFilter) ?? null;
 
   const filteredCourses = useMemo(
     () =>
@@ -81,13 +94,13 @@ export function AvailableCoursesSection() {
   return (
     <section id="courses" className="py-8 sm:py-10 bg-slate-50 dark:bg-[#071719] transition-colors" dir="rtl">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-8">
-        {!isLoading && (
-          <LandingGradeTracks
-            cards={availableGradeCards}
-            activeFilter={effectiveFilter}
-            onSelectGrade={handleSelectGradeCard}
-          />
-        )}
+        <LandingGradeTracks
+          cards={GRADE_TRACK_CARDS}
+          activeFilter={effectiveFilter}
+          countsByGrade={courseCountsByGrade}
+          isLoading={isLoading}
+          onSelectGrade={handleSelectGradeCard}
+        />
 
         <div ref={trackSectionRef} className="space-y-4 scroll-mt-20">
           <div className="flex items-end justify-between gap-3">
@@ -179,8 +192,21 @@ export function AvailableCoursesSection() {
             ) : filteredCourses.length > 0 ? (
               filteredCourses.map((course) => <LandingCourseCard key={course.id} course={course} />)
             ) : (
-              <div className="w-full py-12 text-center text-sm font-bold text-slate-500 dark:text-teal-200/70 border border-dashed border-slate-300 dark:border-teal-500/25 rounded-2xl p-6">
-                سيتم نشر الكورسات قريباً
+              <div className="w-full py-10 text-center space-y-3 border border-dashed border-slate-300 dark:border-teal-500/25 rounded-2xl p-6 bg-white/70 dark:bg-[#0D2628]/60">
+                <p className="text-sm font-bold text-slate-600 dark:text-teal-100/80">
+                  {selectedGradeMeta
+                    ? `سيتم نشر كورسات ${selectedGradeMeta.stage} قريباً`
+                    : 'سيتم نشر الكورسات قريباً'}
+                </p>
+                {effectiveFilter !== 'all' && courses.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveFilter('all')}
+                    className="inline-flex items-center justify-center rounded-xl bg-[#134647] hover:bg-[#0B2D2E] dark:bg-emerald-600 dark:hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-white transition"
+                  >
+                    عرض كل الكورسات المتاحة
+                  </button>
+                )}
               </div>
             )}
           </div>

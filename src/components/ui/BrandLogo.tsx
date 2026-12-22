@@ -54,7 +54,7 @@ export function BrandLogo({
         </span>
         {showSubtitle && (
           <span className="text-xs font-semibold text-slate-500 dark:text-teal-200/70 truncate">
-            علوم • علوم متكاملة • أحياء
+            أحياء • علوم متكاملة • علوم
           </span>
         )}
       </div>

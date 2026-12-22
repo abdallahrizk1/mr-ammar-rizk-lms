@@ -174,7 +174,7 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
                   مستر <span className="text-bio-teal dark:text-emerald-400">عمار رزق</span>
                 </span>
                 <span className="hidden sm:block text-[11px] font-semibold text-slate-500 dark:text-teal-200/70 whitespace-nowrap">
-                  علوم • علوم متكاملة • أحياء
+                  أحياء • علوم متكاملة • علوم
                 </span>
               </div>
             </Link>

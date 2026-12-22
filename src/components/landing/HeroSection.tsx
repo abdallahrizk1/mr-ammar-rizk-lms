@@ -23,7 +23,7 @@ export function HeroSection() {
           <div className="lg:col-span-7 text-center lg:text-right space-y-4">
             <span className="inline-flex items-center gap-2 rounded-full border border-[#6EE7B7]/30 bg-[#6EE7B7]/10 px-3.5 py-1 text-xs font-bold text-[#6EE7B7]">
               <span className="h-2 w-2 rounded-full bg-[#6EE7B7]" />
-              <span>علوم • علوم متكاملة • أحياء</span>
+              <span>أحياء • علوم متكاملة • علوم</span>
             </span>
 
             <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black leading-snug tracking-tight">
@@ -31,11 +31,7 @@ export function HeroSection() {
               <span className="block mt-1 text-[#6EE7B7]">مع مستر عمار رزق</span>
             </h1>
 
-            <p className="mx-auto lg:mx-0 max-w-xl text-sm sm:text-base leading-relaxed text-teal-50/90">
-              شرح واضح بالرسومات، كويز بعد كل حصة، وبنك يجمع غلطاتك عشان تقفلها.
-            </p>
-
-            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5 pt-1">
+            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5 pt-2">
               <Link
                 href="/register"
                 prefetch={false}
@@ -128,11 +124,11 @@ export function HeroSection() {
                       <div className="text-sm sm:text-base font-black text-white">مستر عمار رزق</div>
                       <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#6EE7B7]/35 bg-[#6EE7B7]/15 px-2 py-0.5 text-[10px] font-bold text-[#6EE7B7]">
                         <span className="h-1.5 w-1.5 rounded-full bg-[#6EE7B7]" />
-                        <span>علوم وأحياء</span>
+                        <span>أحياء وعلوم</span>
                       </span>
                     </div>
-                    <div className="text-xs font-semibold text-[#6EE7B7] mt-0.5">
-                      تالتة إعدادي • أولى وتانية وتالتة ثانوي
+                    <div className="text-[11px] sm:text-xs font-semibold text-[#6EE7B7] mt-0.5 leading-relaxed">
+                      تالتة ثانوي • تانية ثانوي • أولى ثانوي • تالتة إعدادي
                     </div>
                   </div>
                 </div>

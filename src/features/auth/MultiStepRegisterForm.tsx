@@ -157,7 +157,7 @@ export function MultiStepRegisterForm() {
     <div dir="rtl" className="mx-auto w-full max-w-md sm:max-w-lg rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 text-slate-900 shadow-lg lg:border-0 lg:shadow-none dark:border-teal-500/25 dark:bg-[#0D2628] dark:text-white transition-colors">
       <div className="mb-3.5 text-center space-y-1">
         <h1 className="text-xl font-black text-bio-teal dark:text-emerald-400">حساب جديد</h1>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-teal-200/75">مستر عمار رزق • علوم وعلوم متكاملة وأحياء</p>
+        <p className="text-xs sm:text-sm text-slate-500 dark:text-teal-200/75">مستر عمار رزق • أحياء وعلوم متكاملة وعلوم</p>
         <div className="pt-1 flex justify-center">
           <GuideVideoButton slot="register_help" label="فيديو الشرح" variant="subtle" />
         </div>

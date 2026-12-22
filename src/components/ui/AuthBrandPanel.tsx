@@ -6,7 +6,7 @@ interface AuthBrandPanelProps {
 }
 
 const HIGHLIGHTS = [
-  'شرح واضح بالرسومات ومرتب حسب صفك',
+  'شرح منظم ومرتب حسب صفك',
   'كويز وواجب بعد كل حصة وتصحيح فوري',
   'بنك غلطاتي بيجمع الأسئلة اللي وقفت معاك',
 ];
@@ -58,7 +58,7 @@ export function AuthBrandPanel({ mode }: AuthBrandPanelProps) {
               {mode === 'login' ? 'أهلاً بيك من تاني' : 'يلا نبدأ سوا'}
             </h2>
             <p className="mt-0.5 text-sm font-bold text-[#6EE7B7]">مستر عمار رزق</p>
-            <p className="mt-0.5 text-xs text-teal-100/80">علوم • علوم متكاملة • أحياء</p>
+            <p className="mt-0.5 text-xs text-teal-100/80">أحياء • علوم متكاملة • علوم</p>
           </div>
         </div>
 

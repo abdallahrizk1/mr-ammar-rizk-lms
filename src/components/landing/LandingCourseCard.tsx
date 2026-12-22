@@ -34,7 +34,7 @@ export function LandingCourseCard({ course }: { course: LandingCourseItem }) {
               loading="lazy"
               decoding="async"
               onError={() => setThumbFailed(true)}
-              className="h-full w-full object-cover"
+              className="h-full w-full object-cover object-[50%_15%]"
             />
           ) : (
             <ScientificCourseCover gradeLevel={course.grade_level} />

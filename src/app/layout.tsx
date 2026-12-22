@@ -23,7 +23,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'مستر عمار رزق | علوم وعلوم متكاملة وأحياء',
+  title: 'مستر عمار رزق | أحياء وعلوم متكاملة وعلوم',
   icons: {
     icon: '/images/logo-ammar.png',
     apple: '/images/logo-ammar.png',

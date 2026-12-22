@@ -4,8 +4,8 @@ import { Lightbulb, AlertCircle, CheckCircle2, PlayCircle, MessageCircle, Users 
 const FEATURES = [
   {
     icon: Lightbulb,
-    title: 'شرح بالرسم',
-    desc: 'بنفهم الفكرة بالصور بدل الحفظ.',
+    title: 'شرح منظم',
+    desc: 'بنشرح المنهج خطوة بخطوة عشان تفهم وتطبق بسهولة.',
   },
   {
     icon: AlertCircle,
