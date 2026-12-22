@@ -128,7 +128,7 @@ export function HeroSection() {
                       </span>
                     </div>
                     <div className="text-[11px] sm:text-xs font-semibold text-[#6EE7B7] mt-0.5 leading-relaxed">
-                      تالتة ثانوي • تانية ثانوي • أولى ثانوي • تالتة إعدادي
+                      تالتة ثانوي • أولى ثانوي • تالتة إعدادي
                     </div>
                   </div>
                 </div>

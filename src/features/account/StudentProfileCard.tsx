@@ -65,10 +65,10 @@ export function StudentProfileCard({ profile }: StudentProfileCardProps) {
         </div>
 
         <div className="rounded-xl bg-slate-50 dark:bg-[#071719] border border-slate-200/70 dark:border-teal-500/15 p-2.5">
-          <span className="text-[11px] text-slate-400 dark:text-teal-300/60 block">المحافظة</span>
+          <span className="text-[11px] text-slate-400 dark:text-teal-300/60 block">المحافظة والمنطقة</span>
           <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white mt-0.5 flex items-center gap-1.5">
             <MapPin className="h-3.5 w-3.5 text-rose-500 shrink-0" />
-            {profile.governorate}
+            {profile.area ? `${profile.governorate} - ${profile.area}` : profile.governorate}
           </span>
         </div>
 

@@ -139,7 +139,7 @@ export function StudentReportHeader({
             </span>
             <span>•</span>
             <span>
-              <strong>المحافظة:</strong> {student.governorate}
+              <strong>المحافظة:</strong> {student.governorate}{student.area ? ` • ${student.area}` : ''}
             </span>
             <span>•</span>
             <span>

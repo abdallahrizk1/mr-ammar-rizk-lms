@@ -57,6 +57,7 @@ export const DEFAULT_PROFILE: StudentProfile = {
   phone: '01000000000',
   parentPhone: '01100000000',
   governorate: 'الإسكندرية',
+  area: 'سموحة',
   grade: 'الصف الأول الثانوي (العلوم المتكاملة)',
   studyType: 'عام',
 };

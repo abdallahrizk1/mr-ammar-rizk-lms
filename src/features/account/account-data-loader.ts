@@ -68,7 +68,7 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
   } else {
     const dashPromise = cachedDashboardData ? Promise.resolve({ data: cachedDashboardData, error: null }) : supabase.rpc('get_student_dashboard_data');
     const [profileRes, dashRes, invRes, sessionRes, attemptRes, mistakeRes, compRes] = await Promise.all([
-      supabase.from('profiles').select('id, full_name, phone, parent_phone, grade_level, education_type, governorate, gender, created_at').eq('id', user.id).maybeSingle(),
+      supabase.from('profiles').select('id, full_name, phone, parent_phone, grade_level, education_type, governorate, area, gender, created_at').eq('id', user.id).maybeSingle(),
       dashPromise,
       supabase.from('student_invoices').select('id, amount, payment_method, reference_number, status, created_at, courses:course_id(title)').eq('student_id', user.id).order('created_at', { ascending: false }),
       supabase.from('login_sessions').select('id, device_type, device_name, os_name, browser_name, is_active, revoked_reason, logout_count_today, logout_count_week, last_active_at, created_at').eq('user_id', user.id).order('last_active_at', { ascending: false }),
@@ -108,6 +108,7 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
     phone: pData?.phone || meta.phone || 'غير مسجل',
     parentPhone: pData?.parent_phone || meta.parent_phone || 'غير مسجل',
     governorate: pData?.governorate || meta.governorate || 'غير محدد',
+    area: pData?.area || meta.area || 'غير محدد',
     gender: (pData?.gender || meta.gender) === 'female' ? ('female' as const) : ('male' as const),
     grade: formatGrade(pData?.grade_level || meta.grade_level || '1'),
     studyType: formatStudyType(pData?.education_type || meta.education_type || 'general'),

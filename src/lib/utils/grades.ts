@@ -12,7 +12,7 @@ export interface GradeOption {
 
 export const DEFAULT_GRADE_LEVEL = '1';
 
-export const ALLOWED_GRADE_VALUES = ['prep_3', '1', '2', '3'] as const;
+export const ALLOWED_GRADE_VALUES = ['prep_3', '1', '3'] as const;
 
 export const PLATFORM_GRADES: readonly GradeOption[] = [
   {
@@ -26,12 +26,6 @@ export const PLATFORM_GRADES: readonly GradeOption[] = [
     label: 'الصف الأول الثانوي (العلوم المتكاملة)',
     shortLabel: 'أولى ثانوي (علوم متكاملة)',
     subject: 'العلوم المتكاملة',
-  },
-  {
-    value: '2',
-    label: 'الصف الثاني الثانوي (الأحياء)',
-    shortLabel: 'تانية ثانوي (أحياء)',
-    subject: 'الأحياء',
   },
   {
     value: '3',
@@ -51,7 +45,6 @@ export const LANDING_COURSE_FILTERS = [
   { id: 'all', label: 'الكل' },
   { id: 'prep_3', label: 'تالتة إعدادي (علوم)' },
   { id: '1', label: 'أولى ثانوي (علوم متكاملة)' },
-  { id: '2', label: 'تانية ثانوي (أحياء)' },
   { id: '3', label: 'تالتة ثانوي (أحياء)' },
   { id: 'free', label: 'مجاني' },
 ] as const;
@@ -87,7 +80,7 @@ export function formatEducationType(type?: string | null): string {
 
 export function isValidPlatformGrade(gradeLevel?: string | null): boolean {
   const val = String(gradeLevel ?? '').trim();
-  return val === 'prep_3' || val === '1' || val === '2' || val === '3';
+  return val === 'prep_3' || val === '1' || val === '3';
 }
 
 export type EducationTypeValue = 'general' | 'azhar' | 'languages';
@@ -100,7 +93,7 @@ export function getAllowedEducationTypesForGrade(gradeLevel?: string | null): re
 }
 
 export interface GradeTrackCardMeta {
-  id: 'prep_3' | '1' | '2' | '3';
+  id: 'prep_3' | '1' | '3';
   stage: string;
   subject: string;
   trackHint: string;
@@ -108,7 +101,6 @@ export interface GradeTrackCardMeta {
 
 export const GRADE_TRACK_CARDS: readonly GradeTrackCardMeta[] = [
   { id: '3', stage: 'تالتة ثانوي', subject: 'الأحياء', trackHint: 'عام وأزهري' },
-  { id: '2', stage: 'تانية ثانوي', subject: 'الأحياء', trackHint: 'أزهري' },
   { id: '1', stage: 'أولى ثانوي', subject: 'العلوم المتكاملة', trackHint: 'النظام الجديد' },
   { id: 'prep_3', stage: 'تالتة إعدادي', subject: 'العلوم', trackHint: 'تأسيس واضح' },
 ] as const;

@@ -21,6 +21,7 @@ export function StudentActionsTab({ student, onRefresh }: StudentActionsTabProps
   const [gradeLevel, setGradeLevel] = useState(student.grade_level);
   const [educationType, setEducationType] = useState(student.education_type);
   const [governorate, setGovernorate] = useState(student.governorate);
+  const [area, setArea] = useState(student.area || '');
   const [gender, setGender] = useState<'male' | 'female'>(student.gender);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -47,7 +48,7 @@ export function StudentActionsTab({ student, onRefresh }: StudentActionsTabProps
     e.preventDefault();
     setIsSavingProfile(true);
     setProfileMsg(null);
-    const res = await updateStudentProfileAction(student.id, { fullName, parentPhone, gradeLevel, educationType, governorate, gender });
+    const res = await updateStudentProfileAction(student.id, { fullName, parentPhone, gradeLevel, educationType, governorate, area, gender });
     setIsSavingProfile(false);
     setProfileMsg(res.success ? { ok: true, text: 'تم حفظ تعديلات بيانات الطالب بنجاح.' } : { ok: false, text: res.error || 'تعذر حفظ التعديلات' });
     if (res.success) onRefresh();
@@ -110,6 +111,7 @@ export function StudentActionsTab({ student, onRefresh }: StudentActionsTabProps
             <label className="block text-[11px] font-bold text-slate-500 mb-1">الصف الدراسي</label>
             <select value={gradeLevel} onChange={(e) => handleGradeChange(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-teal-500/30 bg-slate-50 dark:bg-[#071719] px-3 py-2 font-bold">
               {PLATFORM_GRADES.map((g) => (<option key={g.value} value={g.value}>{g.shortLabel}</option>))}
+              {student.grade_level === '2' && <option value="2">تانية ثانوي (أحياء - سابق)</option>}
             </select>
           </div>
           <div>
@@ -125,6 +127,10 @@ export function StudentActionsTab({ student, onRefresh }: StudentActionsTabProps
             <select value={governorate} onChange={(e) => setGovernorate(e.target.value)} className="w-full rounded-xl border border-slate-300 dark:border-teal-500/30 bg-slate-50 dark:bg-[#071719] px-3 py-2 font-bold">
               {EGYPTIAN_GOVERNORATES.map((gov) => (<option key={gov} value={gov}>{gov}</option>))}
             </select>
+          </div>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-500 mb-1">المنطقة</label>
+            <input type="text" value={area} onChange={(e) => setArea(e.target.value)} maxLength={80} placeholder="مثال: سموحة" className="w-full rounded-xl border border-slate-300 dark:border-teal-500/30 bg-slate-50 dark:bg-[#071719] px-3 py-2 font-bold" />
           </div>
           <div>
             <label className="block text-[11px] font-bold text-slate-500 mb-1">النوع</label>

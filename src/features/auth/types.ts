@@ -8,9 +8,10 @@ export const HIGH_SCHOOL_GRADES = PLATFORM_GRADES;
 export interface FullRegisterInput {
   fullName: string;
   phone: string;
-  gradeId: 'prep_3' | '1' | '2' | '3';
+  gradeId: 'prep_3' | '1' | '3';
   educationType: 'general' | 'azhar' | 'languages';
   governorate: string;
+  area: string;
   gender: 'male' | 'female';
   parentPhone: string;
   password: string;

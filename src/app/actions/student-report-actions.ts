@@ -14,6 +14,7 @@ export interface UpdateStudentProfilePayload {
   gradeLevel: string;
   educationType: string;
   governorate: string;
+  area?: string;
   gender: 'male' | 'female';
 }
 
@@ -39,19 +40,14 @@ export async function updateStudentProfileAction(
     }
 
     const gradeLevel = String(payload.gradeLevel || '').trim();
-    if (!isValidPlatformGrade(gradeLevel)) {
-      return { success: false, error: 'يرجى اختيار صف دراسي صحيح' };
-    }
-
     const educationType = String(payload.educationType || '').trim();
-    const allowedTracks = getAllowedEducationTypesForGrade(gradeLevel);
-    if (!allowedTracks.includes(educationType as (typeof allowedTracks)[number])) {
-      return { success: false, error: 'نوع التعليم المختار غير متوافق مع الصف الدراسي' };
-    }
-
     const governorate = String(payload.governorate || '').trim();
     if (!EGYPTIAN_GOVERNORATES_SET.has(governorate)) {
       return { success: false, error: 'يرجى اختيار محافظة صحيحة من القائمة' };
+    }
+    const rawArea = payload.area !== undefined ? String(payload.area).trim() : undefined;
+    if (rawArea !== undefined && (rawArea.length < 2 || rawArea.length > 80)) {
+      return { success: false, error: 'يرجى كتابة المنطقة بشكل صحيح (من 2 إلى 80 حرفاً)' };
     }
 
     const gender = payload.gender === 'female' ? 'female' : payload.gender === 'male' ? 'male' : null;
@@ -59,13 +55,23 @@ export async function updateStudentProfileAction(
 
     const { data: target, error: targetErr } = await adminClient
       .from('profiles')
-      .select('id, role, full_name, phone, parent_phone, grade_level, education_type, governorate, gender, deleted_at')
+      .select('id, role, full_name, phone, parent_phone, grade_level, education_type, governorate, area, gender, deleted_at')
       .eq('id', studentId)
       .maybeSingle();
 
     if (targetErr || !target || target.deleted_at || target.role !== 'student') {
       return { success: false, error: 'لم يتم العثور على حساب الطالب' };
     }
+
+    // Allow preserving legacy grade_level (e.g. '2') on existing students when unchanged
+    if (!isValidPlatformGrade(gradeLevel) && gradeLevel !== target.grade_level) {
+      return { success: false, error: 'يرجى اختيار صف دراسي صحيح' };
+    }
+    const allowedTracks = getAllowedEducationTypesForGrade(gradeLevel);
+    if (!allowedTracks.includes(educationType as (typeof allowedTracks)[number])) {
+      return { success: false, error: 'نوع التعليم المختار غير متوافق مع الصف الدراسي' };
+    }
+    const area = rawArea !== undefined ? rawArea : String(target.area || 'غير محدد');
 
     if (parentPhone === target.phone) {
       return { success: false, error: 'رقم ولي الأمر يجب أن يكون مختلفاً عن رقم هاتف الطالب' };
@@ -79,6 +85,7 @@ export async function updateStudentProfileAction(
         grade_level: gradeLevel,
         education_type: educationType,
         governorate,
+        area,
         gender,
       })
       .eq('id', studentId);
@@ -97,6 +104,7 @@ export async function updateStudentProfileAction(
           grade_level: target.grade_level,
           education_type: target.education_type,
           governorate: target.governorate,
+          area: target.area,
           gender: target.gender,
         },
         new_values: {
@@ -105,6 +113,7 @@ export async function updateStudentProfileAction(
           grade_level: gradeLevel,
           education_type: educationType,
           governorate,
+          area,
           gender,
         },
       },

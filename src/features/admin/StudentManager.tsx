@@ -22,6 +22,7 @@ export interface AdminStudentProfile {
   grade_level: string;
   education_type: string;
   governorate: string;
+  area?: string;
   gender?: string | null;
   review_status: string;
   is_verified_by_admin: boolean;
@@ -67,7 +68,7 @@ export function StudentManager() {
       const to = from + PAGE_SIZE - 1;
       let query = supabase
         .from('profiles')
-        .select('id, full_name, phone, parent_phone, grade_level, education_type, governorate, gender, review_status, is_verified_by_admin, instant_activation_banned, created_at', { count: 'exact' })
+        .select('id, full_name, phone, parent_phone, grade_level, education_type, governorate, area, gender, review_status, is_verified_by_admin, instant_activation_banned, created_at', { count: 'exact' })
         .eq('role', 'student')
         .is('deleted_at', null)
         .order('created_at', { ascending: false });
@@ -110,14 +111,14 @@ export function StudentManager() {
   const exportStudentsToExcel = () => {
     if (students.length === 0) return;
     const bom = '\uFEFF';
-    let csv = `${bom}اسم الطالب,النوع,رقم هاتف الطالب,رقم ولي الأمر,الصف,نوع التعليم,المحافظة,حالة الحساب,تاريخ التسجيل\n`;
+    let csv = `${bom}اسم الطالب,النوع,رقم هاتف الطالب,رقم ولي الأمر,الصف,نوع التعليم,المحافظة,المنطقة,حالة الحساب,تاريخ التسجيل\n`;
 
     students.forEach((s) => {
       const statusLabel = s.review_status === 'suspended' ? 'موقوف' : s.is_verified_by_admin ? 'موثق ومعتمد' : 'بانتظار المراجعة';
       csv += [
         sanitizeCsvCell(s.full_name), sanitizeCsvCell(s.gender === 'female' ? 'طالبة' : 'طالب'), sanitizeCsvCell(s.phone), sanitizeCsvCell(s.parent_phone),
         sanitizeCsvCell(formatGradeShort(s.grade_level)), sanitizeCsvCell(formatEducationType(s.education_type)),
-        sanitizeCsvCell(s.governorate), sanitizeCsvCell(statusLabel), sanitizeCsvCell(formatCairoDate(s.created_at)),
+        sanitizeCsvCell(s.governorate), sanitizeCsvCell(s.area || ''), sanitizeCsvCell(statusLabel), sanitizeCsvCell(formatCairoDate(s.created_at)),
       ].join(',') + '\n';
     });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });

@@ -41,7 +41,7 @@ export function StudentPrintableReport({
         <div><span className="text-slate-500 block text-[10px]">اسم الطالب</span><strong>{student.full_name}</strong></div>
         <div><span className="text-slate-500 block text-[10px]">الصف والشعبة</span><strong>{formatGradeLevel(student.grade_level)} ({formatEducationType(student.education_type)})</strong></div>
         <div><span className="text-slate-500 block text-[10px]">رقم الطالب / ولي الأمر</span><strong dir="ltr">{student.phone} / {student.parent_phone}</strong></div>
-        <div><span className="text-slate-500 block text-[10px]">المحافظة وتاريخ التسجيل</span><strong>{student.governorate} • {formatCairoDate(student.created_at)}</strong></div>
+        <div><span className="text-slate-500 block text-[10px]">المحافظة والمنطقة وتاريخ التسجيل</span><strong>{student.governorate}{student.area ? ` - ${student.area}` : ''} • {formatCairoDate(student.created_at)}</strong></div>
       </div>
 
       <div className="grid grid-cols-4 gap-2 text-center">

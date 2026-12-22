@@ -15,6 +15,7 @@ export interface RegisterStudentInput {
   gradeId: string;
   educationType: string;
   governorate: string;
+  area: string;
   gender: string;
   password: string;
   turnstileToken?: string;
@@ -24,9 +25,10 @@ const registerSchema = z.object({
   fullName: z.string().trim().min(3, 'الاسم يجب ألا يقل عن 3 أحرف').max(80, 'الاسم طويل جداً'),
   phone: z.string().regex(/^01[0125]\d{8}$/, 'رقم هاتف الطالب غير صحيح'),
   parentPhone: z.string().regex(/^01[0125]\d{8}$/, 'رقم هاتف ولي الأمر غير صحيح'),
-  gradeId: z.enum(['prep_3', '1', '2', '3']),
+  gradeId: z.enum(['prep_3', '1', '3']),
   educationType: z.enum(['general', 'azhar', 'languages']),
   governorate: z.string().trim().refine((g) => EGYPTIAN_GOVERNORATES_SET.has(g), 'يرجى اختيار محافظة مصرية صحيحة'),
+  area: z.string().trim().min(2, 'يرجى كتابة المنطقة (حرفين على الأقل)').max(80, 'اسم المنطقة طويل جداً'),
   gender: z.enum(['male', 'female']),
   password: z.string().min(6, 'كلمة السر يجب ألا تقل عن 6 أحرف').max(128, 'كلمة السر طويلة جداً'),
 });
@@ -90,6 +92,7 @@ export async function registerStudentAction(input: RegisterStudentInput) {
       gradeId: input.gradeId || DEFAULT_GRADE_LEVEL,
       educationType: input.educationType || 'general',
       governorate: input.governorate || 'الإسكندرية',
+      area: input.area || '',
       gender: input.gender || 'male',
       password: cleanPassword,
     });
@@ -143,6 +146,7 @@ export async function registerStudentAction(input: RegisterStudentInput) {
         grade_level: parsed.data.gradeId,
         education_type: parsed.data.educationType,
         governorate: parsed.data.governorate,
+        area: parsed.data.area,
         gender: parsed.data.gender,
       },
     });

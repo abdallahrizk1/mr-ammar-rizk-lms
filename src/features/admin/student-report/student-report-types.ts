@@ -1,6 +1,6 @@
 export interface StudentReportProfile {
   id: string; full_name: string; phone: string; parent_phone: string;
-  grade_level: string; education_type: string; governorate: string; gender: 'male' | 'female';
+  grade_level: string; education_type: string; governorate: string; area?: string; gender: 'male' | 'female';
   review_status: 'pending_review' | 'verified' | 'suspended';
   is_verified_by_admin: boolean; instant_activation_banned: boolean;
   created_at: string; updated_at: string;

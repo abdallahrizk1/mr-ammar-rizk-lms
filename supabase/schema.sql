@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   grade_level TEXT NOT NULL DEFAULT '3' CHECK (grade_level IN ('prep_3', '1', '2', '3')),
   education_type TEXT NOT NULL DEFAULT 'general' CHECK (education_type IN ('general', 'azhar', 'languages')),
   governorate TEXT NOT NULL DEFAULT 'الإسكندرية',
+  area TEXT NOT NULL DEFAULT 'غير محدد' CHECK (char_length(BTRIM(area)) >= 2 AND char_length(BTRIM(area)) <= 80),
   gender TEXT NOT NULL DEFAULT 'male' CHECK (gender IN ('male', 'female')),
   role public.user_role NOT NULL DEFAULT 'student',
   permissions JSONB NOT NULL DEFAULT '{}'::jsonb,
@@ -618,6 +619,9 @@ EXCEPTION WHEN OTHERS THEN NULL; END $$;
 DO $$ BEGIN
   ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_grade_level_check;
   ALTER TABLE public.profiles ADD CONSTRAINT profiles_grade_level_check CHECK (grade_level IN ('prep_3', '1', '2', '3'));
+  ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS area TEXT NOT NULL DEFAULT 'غير محدد';
+  ALTER TABLE public.profiles DROP CONSTRAINT IF EXISTS profiles_area_length_check;
+  ALTER TABLE public.profiles ADD CONSTRAINT profiles_area_length_check CHECK (char_length(BTRIM(area)) >= 2 AND char_length(BTRIM(area)) <= 80);
   ALTER TABLE public.courses DROP CONSTRAINT IF EXISTS courses_grade_level_check;
   ALTER TABLE public.courses ADD CONSTRAINT courses_grade_level_check CHECK (grade_level IN ('prep_3', '1', '2', '3', 'all'));
   ALTER TABLE public.forum_questions DROP CONSTRAINT IF EXISTS forum_questions_grade_level_check;
@@ -1177,6 +1181,11 @@ BEGIN
     END IF;
     NEW.governorate := BTRIM(NEW.governorate);
 
+    IF char_length(BTRIM(COALESCE(NEW.area, ''))) < 2 OR char_length(BTRIM(COALESCE(NEW.area, ''))) > 80 THEN
+      RAISE EXCEPTION 'INVALID_AREA: يرجى كتابة المنطقة بشكل صحيح';
+    END IF;
+    NEW.area := BTRIM(NEW.area);
+
     IF NEW.gender NOT IN ('male', 'female') THEN
       RAISE EXCEPTION 'INVALID_GENDER: النوع يجب أن يكون ذكر أو أنثى';
     END IF;
@@ -1247,7 +1256,7 @@ BEGIN
   END IF;
 
   INSERT INTO public.profiles (
-    id, full_name, phone, parent_phone, grade_level, education_type, governorate, gender, role, permissions
+    id, full_name, phone, parent_phone, grade_level, education_type, governorate, area, gender, role, permissions
   )
   VALUES (
     NEW.id,
@@ -1257,6 +1266,7 @@ BEGIN
     CASE WHEN (NEW.raw_user_meta_data ->> 'grade_level') IN ('prep_3', '1', '2', '3') THEN (NEW.raw_user_meta_data ->> 'grade_level') ELSE '3' END,
     CASE WHEN (NEW.raw_user_meta_data ->> 'education_type') IN ('general', 'azhar', 'languages') THEN (NEW.raw_user_meta_data ->> 'education_type') ELSE 'general' END,
     COALESCE(NULLIF(trim(NEW.raw_user_meta_data ->> 'governorate'), ''), 'الإسكندرية'),
+    COALESCE(NULLIF(trim(NEW.raw_user_meta_data ->> 'area'), ''), 'غير محدد'),
     CASE WHEN (NEW.raw_user_meta_data ->> 'gender') IN ('male', 'female') THEN (NEW.raw_user_meta_data ->> 'gender') ELSE 'male' END,
     v_staff_role,
     v_staff_perms
@@ -2465,7 +2475,7 @@ DECLARE
 BEGIN
   PERFORM public.assert_active_student_session();
 
-  SELECT id, full_name, phone, parent_phone, grade_level, education_type, governorate, gender, review_status, last_notifications_read_at, created_at
+  SELECT id, full_name, phone, parent_phone, grade_level, education_type, governorate, area, gender, review_status, last_notifications_read_at, created_at
   INTO v_profile FROM public.profiles WHERE id = v_student_id AND deleted_at IS NULL;
 
   IF NOT FOUND THEN RAISE EXCEPTION 'PROFILE_NOT_FOUND'; END IF;
@@ -2476,6 +2486,7 @@ BEGIN
       'id', v_profile.id, 'full_name', v_profile.full_name, 'phone', v_profile.phone,
       'parent_phone', v_profile.parent_phone, 'grade_level', v_profile.grade_level,
       'education_type', v_profile.education_type, 'governorate', v_profile.governorate,
+      'area', v_profile.area,
       'gender', v_profile.gender, 'review_status', v_profile.review_status, 'created_at', v_profile.created_at
     ),
     'enrolled_courses', COALESCE((
@@ -5306,6 +5317,7 @@ BEGIN
     'grade_level', p.grade_level,
     'education_type', p.education_type,
     'governorate', p.governorate,
+    'area', p.area,
     'gender', p.gender,
     'review_status', p.review_status,
     'is_verified_by_admin', p.is_verified_by_admin,

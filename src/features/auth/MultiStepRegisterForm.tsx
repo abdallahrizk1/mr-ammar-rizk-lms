@@ -33,7 +33,7 @@ export function MultiStepRegisterForm() {
     const allowed = getAllowedEducationTypesForGrade(resolvedInitialGrade);
     return {
       fullName: '', phone: '', gradeId: resolvedInitialGrade,
-      educationType: allowed[0] || 'general', governorate: 'القاهرة', gender: 'male',
+      educationType: allowed[0] || 'general', governorate: 'القاهرة', area: '', gender: 'male',
       parentPhone: '', password: '', confirmPassword: '',
     };
   });
@@ -98,6 +98,7 @@ export function MultiStepRegisterForm() {
     const errs: Record<string, string> = {};
     const cleanParentPhone = normalizePhoneNumber(formData.parentPhone);
     const cleanStudentPhone = normalizePhoneNumber(formData.phone);
+    if (formData.area.trim().length < 2) errs.area = 'اكتب المنطقة (حرفين على الأقل)';
     if (!/^01[0125]\d{8}$/.test(cleanParentPhone)) errs.parentPhone = 'رقم ولي الأمر مش صحيح (11 رقم)';
     else if (cleanParentPhone === cleanStudentPhone) errs.parentPhone = 'رقم ولي الأمر لازم يختلف عن رقمك';
     setErrors(errs);
@@ -117,7 +118,7 @@ export function MultiStepRegisterForm() {
     const res = await registerStudentAction({
       fullName: formData.fullName, phone: formData.phone, parentPhone: formData.parentPhone,
       gradeId: formData.gradeId, educationType: formData.educationType, governorate: formData.governorate,
-      gender: formData.gender, password: formData.password, turnstileToken: turnstileToken || undefined,
+      area: formData.area.trim(), gender: formData.gender, password: formData.password, turnstileToken: turnstileToken || undefined,
     });
 
     if (!res.success) { resetTurnstile(); setErrors({ submit: res.error || 'تعذر إنشاء الحساب حالياً' }); setIsSubmitting(false); return; }
@@ -127,16 +128,12 @@ export function MultiStepRegisterForm() {
       const supabase = createClient();
       const { data: signData, error: signErr } = await supabase.auth.signInWithPassword({ email: res.virtualEmail!, password: formData.password });
       if (signErr || !signData?.user?.id || !signData?.session?.access_token) {
-        setErrors({ submit: 'تم إنشاء الحساب، لكن تعذر الدخول تلقائياً. ادخل من صفحة الدخول.' });
-        setIsSubmitting(false);
-        return;
+        setErrors({ submit: 'تم إنشاء الحساب، لكن تعذر الدخول تلقائياً. ادخل من صفحة الدخول.' }); setIsSubmitting(false); return;
       }
       const claimRes = await claimCurrentStudentSessionAction(getClientDevicePayload(), signData.session.access_token);
       if (!claimRes.success) {
         try { await supabase.auth.signOut({ scope: 'local' }); } catch {}
-        setErrors({ submit: 'تم إنشاء الحساب، لكن تعذر تفعيل الجلسة تلقائياً. ادخل من صفحة الدخول.' });
-        setIsSubmitting(false);
-        return;
+        setErrors({ submit: 'تم إنشاء الحساب، لكن تعذر تفعيل الجلسة تلقائياً. ادخل من صفحة الدخول.' }); setIsSubmitting(false); return;
       }
       resetClientSessionCache();
       await queryClient.cancelQueries({ queryKey: ['navbar-auth-session'] });
@@ -158,9 +155,7 @@ export function MultiStepRegisterForm() {
       <div className="mb-3.5 text-center space-y-1">
         <h1 className="text-xl font-black text-bio-teal dark:text-emerald-400">حساب جديد</h1>
         <p className="text-xs sm:text-sm text-slate-500 dark:text-teal-200/75">مستر عمار رزق • أحياء وعلوم متكاملة وعلوم</p>
-        <div className="pt-1 flex justify-center">
-          <GuideVideoButton slot="register_help" label="فيديو الشرح" variant="subtle" />
-        </div>
+        <div className="pt-1 flex justify-center"><GuideVideoButton slot="register_help" label="فيديو الشرح" variant="subtle" /></div>
       </div>
 
       {errors.submit && (
@@ -197,7 +192,12 @@ export function MultiStepRegisterForm() {
               <AuthSelectField id="reg-grade" label="الصف الدراسي *" value={formData.gradeId} options={PLATFORM_GRADES} onChange={(val) => updateField('gradeId', val)} className="sm:col-span-2" />
               <AuthSelectField id="reg-education-type" label="نوع التعليم *" value={formData.educationType} options={allowedEducationOptions} onChange={(val) => updateField('educationType', val)} />
               <AuthSelectField id="reg-gender" label="النوع *" value={formData.gender} options={[{ value: 'male', label: 'ذكر' }, { value: 'female', label: 'أنثى' }]} onChange={(val) => updateField('gender', val)} />
-              <AuthSelectField id="reg-governorate" label="المحافظة *" value={formData.governorate} options={EGYPTIAN_GOVERNORATES.map((gov) => ({ value: gov, label: gov }))} onChange={(val) => updateField('governorate', val)} className="sm:col-span-2" />
+              <AuthSelectField id="reg-governorate" label="المحافظة *" value={formData.governorate} options={EGYPTIAN_GOVERNORATES.map((gov) => ({ value: gov, label: gov }))} onChange={(val) => updateField('governorate', val)} />
+              <div>
+                <label htmlFor="reg-area" className="mb-1.5 block text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">المنطقة *</label>
+                <input id="reg-area" name="area" type="text" maxLength={80} value={formData.area} onChange={(e) => updateField('area', e.target.value)} placeholder="مثال: سموحة / مدينة نصر" className={inputClass} />
+                {errors.area && <p className="mt-1 text-xs font-semibold text-rose-500">{errors.area}</p>}
+              </div>
             </div>
             <div>
               <label htmlFor="reg-parent-phone" className="mb-1.5 block text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200">رقم ولي الأمر (مختلف عن رقمك) *</label>

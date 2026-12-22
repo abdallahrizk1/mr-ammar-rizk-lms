@@ -5,6 +5,7 @@ export interface StudentProfile {
   phone: string;
   parentPhone: string;
   governorate: string;
+  area?: string;
   gender?: 'male' | 'female';
   grade: string;
   studyType: 'عام' | 'أزهري' | 'لغات';
@@ -57,6 +58,7 @@ export const INITIAL_STUDENT_PROFILE: StudentProfile = {
   phone: '01012345678',
   parentPhone: '01198765432',
   governorate: 'القاهرة',
+  area: 'مدينة نصر',
   grade: 'الصف الأول الثانوي (العلوم المتكاملة)',
   studyType: 'عام',
 };
