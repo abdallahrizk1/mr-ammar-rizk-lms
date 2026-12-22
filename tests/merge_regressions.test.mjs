@@ -47,6 +47,12 @@ async function setupPg() {
     );
     CREATE OR REPLACE FUNCTION auth.uid() RETURNS UUID LANGUAGE SQL AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     CREATE OR REPLACE FUNCTION auth.role() RETURNS TEXT LANGUAGE SQL AS $$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.role', true), ''), 'anon') $$;
+    CREATE OR REPLACE FUNCTION auth.jwt() RETURNS JSONB LANGUAGE SQL AS $$
+      SELECT jsonb_build_object(
+        'sub', NULLIF(current_setting('request.jwt.claim.sub', true), ''),
+        'session_id', NULLIF(current_setting('request.jwt.claim.sub', true), '')
+      )
+    $$;
     DO $$ BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
       IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN CREATE ROLE anon NOLOGIN; END IF;
@@ -79,6 +85,7 @@ test('Mistakes resolution avoids 42501 DELETE and preserves student session', as
       VALUES ('${qId}', '${examId}', 'https://cdn.test/q1.png', 'Q1', 'c');
     INSERT INTO public.student_mistakes_bank (student_id, question_id, exam_id, source_type, wrong_option)
       VALUES ('${stuId}', '${qId}', '${examId}', 'quiz', 'a');
+    UPDATE public.profiles SET active_session_id = '${stuId}' WHERE id = '${stuId}';
   `);
 
   // Confirm DB schema intentionally rejects direct authenticated DELETE on student_mistakes_bank
@@ -150,6 +157,7 @@ test('Exam retake creates fresh attempt_id and course-detail-loader computes rea
     INSERT INTO public.lesson_items (lesson_id, title, item_type, exam_id) VALUES ('${lessonId}', 'Quiz 2', 'quiz', '${examId}');
     INSERT INTO public.exam_questions (id, exam_id, image_url, question_text, correct_option)
       VALUES ('${qId}', '${examId}', 'https://cdn.test/q2.png', 'Q2', 'a');
+    UPDATE public.profiles SET active_session_id = '${stuId}' WHERE id = '${stuId}';
   `);
 
   await db.exec(`BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub', '${stuId}', true); SELECT set_config('request.jwt.claim.role', 'authenticated', true);`);
@@ -171,9 +179,9 @@ test('Exam retake creates fresh attempt_id and course-detail-loader computes rea
   assert.equal(sub2.passed, true);
   await db.exec('COMMIT;');
 
-  const examPage = fs.readFileSync(path.join(root, 'src/app/(student)/courses/[courseId]/exam/[examId]/page.tsx'), 'utf8');
-  assert.ok(examPage.includes('retakeNonce') && examPage.includes('setAttemptId(null)'), 'Exam page must reset attemptId and trigger start_or_resume_exam on retake');
-  assert.ok(examPage.includes("key={attemptId || 'init'}"), 'ExamTimer must remount per attemptId on retake');
+  const examRunner = fs.readFileSync(path.join(root, 'src/features/exams/ExamRunnerView.tsx'), 'utf8');
+  assert.ok(examRunner.includes('retakeNonce') && examRunner.includes('setAttemptId(null)'), 'Exam runner must reset attemptId and trigger start_or_resume_exam on retake');
+  assert.ok(examRunner.includes("key={attemptId || 'init'}"), 'ExamTimer must remount per attemptId on retake');
 
   const courseRow = { id: courseId, title: 'Bio', grade_level: 3, price: 0, is_free: true, is_bundle: false };
   const makeChain = (listResult, singleResult = listResult) => {

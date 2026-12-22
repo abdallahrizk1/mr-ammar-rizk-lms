@@ -5,14 +5,13 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Lock, Phone, LogIn, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { normalizeDigits, normalizePhoneNumber, sanitizePhoneInput, phoneToVirtualEmail } from '@/lib/utils/input-normalizer';
-import { createClient } from '@/lib/supabase/client';
+import { normalizeDigits, normalizePhoneNumber, sanitizePhoneInput } from '@/lib/utils/input-normalizer';
 import { syncStudentStorageOwner } from '@/lib/utils/student-storage';
 import { resetClientSessionCache } from '@/lib/supabase/client-session';
-import { recordClientLoginSession, sanitizeSameOriginRedirect } from '@/lib/utils/device-session';
+import { getClientDevicePayload, sanitizeSameOriginRedirect } from '@/lib/utils/device-session';
 import { STUDENT_DASHBOARD_QUERY_KEY, fetchStudentDashboardData } from '@/lib/utils/student-dashboard-query';
 import { PLATFORM_SETTINGS_QUERY_KEY, fetchPlatformSettings } from '@/lib/utils/platform-settings';
-import { checkStudentLoginRateLimitAction } from '@/app/actions/auth-actions';
+import { signInStudentAction } from '@/app/actions/student-auth-actions';
 import { GuideVideoButton } from '@/components/ui/GuideVideoButton';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
 
@@ -27,6 +26,7 @@ export function LoginForm() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [reasonNotice, setReasonNotice] = useState<{ tone: 'amber' | 'rose'; text: string } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [failedAttempts, setFailedAttempts] = useState(0);
   const [lockoutUntil, setLockoutUntil] = useState<number | null>(null);
@@ -38,9 +38,13 @@ export function LoginForm() {
     try {
       const savedLockout = localStorage.getItem('lms_login_lockout_until');
       if (savedLockout && Number(savedLockout) > Date.now()) setLockoutUntil(Number(savedLockout));
-      const rawRedirect = new URLSearchParams(window.location.search).get('redirect');
+      const params = new URLSearchParams(window.location.search);
+      const rawRedirect = params.get('redirect');
       const safe = sanitizeSameOriginRedirect(rawRedirect, '');
       if (safe && safe !== '/dashboard') setRegisterHref(`/register?redirect=${encodeURIComponent(safe)}`);
+      const reason = params.get('reason');
+      if (reason === 'session_replaced') setReasonNotice({ tone: 'amber', text: 'تم تسجيل خروجك من هذا الجهاز لأنه تم تسجيل الدخول إلى حسابك من جهاز آخر.' });
+      else if (reason === 'suspended') setReasonNotice({ tone: 'rose', text: 'تم إيقاف هذا الحساب مؤقتاً، يرجى التواصل مع الدعم الفني.' });
     } catch {}
   }, []);
 
@@ -72,68 +76,37 @@ export function LoginForm() {
     setErrorMsg('');
 
     try {
-      const rateCheck = await checkStudentLoginRateLimitAction(cleanPhone);
-      if (!rateCheck.allowed) {
-        setErrorMsg(rateCheck.error || 'تم إيقاف محاولات الدخول مؤقتاً لكثرة الطلبات');
-        setIsSubmitting(false);
-        return;
-      }
-
-      const supabase = createClient();
-      const virtualEmail = phoneToVirtualEmail(cleanPhone);
       queryClient.clear();
-
-      const { data, error } = await supabase.auth.signInWithPassword({ email: virtualEmail, password });
-
-      if (error) {
-        const nextAttempts = failedAttempts + 1;
-        setFailedAttempts(nextAttempts);
-        if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
-          const lockTime = Date.now() + LOCKOUT_DURATION_MS;
-          setLockoutUntil(lockTime);
-          try { localStorage.setItem('lms_login_lockout_until', String(lockTime)); } catch {}
-          setErrorMsg('تم قفل الدخول لمدة 5 دقائق بعد 5 محاولات خاطئة');
-        } else {
-          setErrorMsg(`بيانات الدخول غير صحيحة. متبقي ${MAX_FAILED_ATTEMPTS - nextAttempts} محاولات`);
-        }
+      const res = await signInStudentAction({ phone: cleanPhone, password, device: getClientDevicePayload() });
+      if (!res.success) {
+        if (res.invalidCredentials) {
+          const nextAttempts = failedAttempts + 1;
+          setFailedAttempts(nextAttempts);
+          if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
+            const lockTime = Date.now() + LOCKOUT_DURATION_MS;
+            setLockoutUntil(lockTime);
+            try { localStorage.setItem('lms_login_lockout_until', String(lockTime)); } catch {}
+            setErrorMsg('تم قفل الدخول لمدة 5 دقائق بعد 5 محاولات خاطئة');
+          } else setErrorMsg(`بيانات الدخول غير صحيحة. متبقي ${MAX_FAILED_ATTEMPTS - nextAttempts} محاولات`);
+        } else setErrorMsg(res.error || 'تعذر تسجيل الدخول حالياً، حاول مرة أخرى');
         setIsSubmitting(false);
         return;
       }
 
-      const userRole = data.user?.app_metadata?.role;
-      const isStaffUser = userRole === 'super_admin' || userRole === 'admin' || userRole === 'assistant';
-      if (!isStaffUser && data.user?.id) {
-        const { data: prof } = await supabase.from('profiles').select('review_status, deleted_at').eq('id', data.user.id).maybeSingle();
-        if (prof?.deleted_at || prof?.review_status === 'suspended') {
-          await supabase.auth.signOut();
-          resetClientSessionCache();
-          setErrorMsg('تم إيقاف هذا الحساب مؤقتاً، تواصل مع الدعم الفني');
-          setIsSubmitting(false);
-          return;
-        }
-      }
+      const isStaffUser = Boolean(res.isStaff);
       resetClientSessionCache();
-      if (data.user?.id) syncStudentStorageOwner(data.user.id);
-      if (!isStaffUser) {
-        try { localStorage.removeItem('lms_admin_auth_user'); } catch {}
-      }
-
+      if (res.userId) syncStudentStorageOwner(res.userId);
+      if (!isStaffUser) { try { localStorage.removeItem('lms_admin_auth_user'); } catch {} }
       const rawRedirect = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('redirect') : null;
       const safeRedirect = sanitizeSameOriginRedirect(rawRedirect, '/dashboard');
-
-      // Fire-and-forget dashboard warmup AFTER queryClient.clear() and auth success (never awaited)
+      // Fire-and-forget dashboard warmup AFTER queryClient.clear() and atomic session claim (never awaited)
       if (!isStaffUser && safeRedirect === '/dashboard') {
         void queryClient.prefetchQuery({ queryKey: STUDENT_DASHBOARD_QUERY_KEY, queryFn: fetchStudentDashboardData, staleTime: 5 * 60 * 1000 });
         void queryClient.prefetchQuery({ queryKey: PLATFORM_SETTINGS_QUERY_KEY, queryFn: fetchPlatformSettings, staleTime: 5 * 60 * 1000 });
       }
-
-      await recordClientLoginSession(supabase);
       setIsSubmitting(false);
-      if (isStaffUser) {
-        typeof window !== 'undefined' ? (window.location.href = '/admin') : router.push('/admin');
-      } else {
-        router.push(safeRedirect);
-      }
+      if (isStaffUser) typeof window !== 'undefined' ? (window.location.href = '/admin') : router.push('/admin');
+      else router.push(safeRedirect);
     } catch {
       setErrorMsg('تعذر الاتصال بالخادم، حاول مرة تانية');
       setIsSubmitting(false);
@@ -156,6 +129,13 @@ export function LoginForm() {
       {isLocked && (
         <div className="mb-3 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-center text-xs sm:text-sm font-bold text-rose-600 dark:text-rose-300">
           تم قفل الدخول مؤقتاً. انتظر {remainingSeconds} ثانية.
+        </div>
+      )}
+
+      {reasonNotice && !isLocked && !errorMsg && (
+        <div className={`mb-3 flex items-center gap-2 rounded-xl border p-3 text-xs sm:text-sm font-semibold ${reasonNotice.tone === 'amber' ? 'border-amber-400/50 bg-amber-500/10 text-amber-700 dark:text-amber-300' : 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'}`}>
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{reasonNotice.text}</span>
         </div>
       )}
 
@@ -233,7 +213,11 @@ export function LoginForm() {
         </button>
       </form>
 
-      <p className="mt-4 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+      <p className="mt-3 text-center text-[11px] font-semibold text-slate-400 dark:text-teal-300/60">
+        يعمل الحساب على جهاز واحد فقط في نفس الوقت لحماية اشتراكك.
+      </p>
+
+      <p className="mt-2.5 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400">
         طالب جديد؟{' '}
         <Link prefetch={false} href={registerHref} className="font-bold text-bio-teal hover:text-bio-deep dark:text-emerald-400 dark:hover:text-emerald-300 transition-colors">حساب جديد</Link>
       </p>

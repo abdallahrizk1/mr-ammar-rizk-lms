@@ -664,8 +664,8 @@ test('Runtime Guards: exam submitter, forum loader, secondary account errors, ad
   const subscribePage = read('app', '(student)', 'courses', '[courseId]', 'subscribe', 'page.tsx');
   assert.ok(!subscribePage.includes('DEFAULT_COURSE'), 'subscribe/page.tsx must not render fake DEFAULT_COURSE');
 
-  const examPage = read('app', '(student)', 'courses', '[courseId]', 'exam', '[examId]', 'page.tsx');
-  assert.ok(examPage.includes('submitServerExamAttempt') && examPage.includes('if (!res.ok)'), 'Exam page must abort before recordExamSubmission when submit fails');
+  const examRunner = read('features', 'exams', 'ExamRunnerView.tsx');
+  assert.ok(examRunner.includes('submitServerExamAttempt') && examRunner.includes('if (!res.ok)'), 'Exam runner must abort before recordExamSubmission when submit fails');
 
   const controls = read('features', 'video-player', 'VideoPlayerControls.tsx');
   assert.ok(controls.includes('if (isScrubbing) return;') && controls.includes('scrubTimeRef'), 'VideoPlayerControls must avoid firing video seeks mid-drag and keep fresh scrubTimeRef');

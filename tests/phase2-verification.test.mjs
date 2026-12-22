@@ -174,16 +174,16 @@ test('Sequential 50% Lock: Course details page dynamically unlocks next lecture 
 
 // 10. Mistakes Bank: Question diagram and removal on correct retake
 test('Mistakes Bank: Displays question diagram and removes mistake on correct retake', () => {
-  const mistakesBankFile = path.join(srcDir, 'features', 'account', 'MistakesBankTab.tsx');
-  assert.ok(fs.existsSync(mistakesBankFile), 'MistakesBankTab must exist');
-  const content = fs.readFileSync(mistakesBankFile, 'utf8');
-  assert.ok(content.includes('صورة السؤال'), 'MistakesBankTab must display question image/diagram');
+  const mistakeBrowseCardFile = path.join(srcDir, 'features', 'account', 'MistakeBrowseCard.tsx');
+  assert.ok(fs.existsSync(mistakeBrowseCardFile), 'MistakeBrowseCard must exist');
+  const content = fs.readFileSync(mistakeBrowseCardFile, 'utf8');
+  assert.ok(content.includes('صورة السؤال'), 'MistakeBrowseCard must display question image/diagram');
 
-  const examPageFile = path.join(srcDir, 'app', '(student)', 'courses', '[courseId]', 'exam', '[examId]', 'page.tsx');
-  const examContent = fs.readFileSync(examPageFile, 'utf8');
+  const examRunnerFile = path.join(srcDir, 'features', 'exams', 'ExamRunnerView.tsx');
+  const examContent = fs.readFileSync(examRunnerFile, 'utf8');
   assert.ok(
     examContent.includes('removeMistakeByQuestionId'),
-    'Exam page must remove mistake when answered correctly on re-attempt'
+    'Exam runner must remove mistake when answered correctly on re-attempt'
   );
 });
 
@@ -240,12 +240,12 @@ test('Pagination: All tables and lists implement 10-per-page PaginationControls'
 
 // 15. PDFs & Answer Key Files: External Open, Full View, and Direct Download
 test('PDFs & Solution Files: Supports opening externally, full view, and downloading across courses and account modals', () => {
-  const lectureItemContent = fs.readFileSync(path.join(srcDir, 'features', 'courses', 'LectureItem.tsx'), 'utf8');
+  const lectureItemRowContent = fs.readFileSync(path.join(srcDir, 'features', 'courses', 'LectureSectionItemRow.tsx'), 'utf8');
   const solutionsContent = fs.readFileSync(path.join(srcDir, 'features', 'courses', 'LectureSolutionsBlock.tsx'), 'utf8');
   const pdfModalContent = fs.readFileSync(path.join(srcDir, 'features', 'courses', 'PdfViewerModal.tsx'), 'utf8');
   const answerReviewContent = fs.readFileSync(path.join(srcDir, 'features', 'account', 'AnswerReviewModal.tsx'), 'utf8');
 
-  assert.ok(lectureItemContent.includes('فتح خارجياً'), 'LectureItem must allow opening PDF externally');
+  assert.ok(lectureItemRowContent.includes('فتح خارجياً'), 'LectureSectionItemRow must allow opening PDF externally');
   assert.ok(solutionsContent.includes('فتح خارجياً') && solutionsContent.includes('عرض كامل') && solutionsContent.includes('تحميل'), 'LectureSolutionsBlock must allow full view, external open, and download for answer keys');
   assert.ok(pdfModalContent.includes('فتح خارجياً') && pdfModalContent.includes('عرض كامل'), 'PdfViewerModal must support full-window toggle and external open');
   assert.ok(answerReviewContent.includes('فتح خارجياً') && answerReviewContent.includes('عرض كامل') && answerReviewContent.includes('تحميل'), 'AnswerReviewModal must support full view, external open, and download');

@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   is_verified_by_admin BOOLEAN NOT NULL DEFAULT false,
   instant_activation_banned BOOLEAN NOT NULL DEFAULT false,
   last_notifications_read_at TIMESTAMPTZ,
+  active_session_id UUID,
+  active_session_started_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   deleted_at TIMESTAMPTZ,
@@ -59,6 +61,11 @@ CREATE TABLE IF NOT EXISTS public.login_sessions (
   device_name TEXT NOT NULL DEFAULT 'Unknown Device',
   os_name TEXT NOT NULL DEFAULT 'Unknown OS',
   browser_name TEXT NOT NULL DEFAULT 'Browser',
+  client_device_id TEXT,
+  auth_session_id UUID,
+  is_active BOOLEAN NOT NULL DEFAULT false,
+  revoked_at TIMESTAMPTZ,
+  revoked_reason TEXT CHECK (revoked_reason IS NULL OR revoked_reason IN ('replaced_by_new_login', 'admin_kick', 'password_change', 'logout', 'suspended')),
   logout_count_today INT NOT NULL DEFAULT 0 CHECK (logout_count_today >= 0),
   logout_count_week INT NOT NULL DEFAULT 0 CHECK (logout_count_week >= 0),
   last_logout_at TIMESTAMPTZ,
@@ -567,7 +574,19 @@ ALTER TABLE public.lesson_items ADD COLUMN IF NOT EXISTS solution_kind TEXT DEFA
 ALTER TABLE public.lesson_items ADD COLUMN IF NOT EXISTS section_title TEXT DEFAULT NULL;
 ALTER TABLE public.lesson_items ADD COLUMN IF NOT EXISTS media_meta JSONB NOT NULL DEFAULT '{}'::jsonb;
 ALTER TABLE public.manual_lesson_unlocks ADD COLUMN IF NOT EXISTS reason TEXT;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS active_session_id UUID;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS active_session_started_at TIMESTAMPTZ;
 ALTER TABLE public.login_sessions ADD COLUMN IF NOT EXISTS last_logout_at TIMESTAMPTZ;
+ALTER TABLE public.login_sessions ADD COLUMN IF NOT EXISTS client_device_id TEXT;
+ALTER TABLE public.login_sessions ADD COLUMN IF NOT EXISTS auth_session_id UUID;
+ALTER TABLE public.login_sessions ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE public.login_sessions ADD COLUMN IF NOT EXISTS revoked_at TIMESTAMPTZ;
+ALTER TABLE public.login_sessions ADD COLUMN IF NOT EXISTS revoked_reason TEXT;
+DO $$ BEGIN
+  ALTER TABLE public.login_sessions DROP CONSTRAINT IF EXISTS login_sessions_revoked_reason_check;
+  ALTER TABLE public.login_sessions ADD CONSTRAINT login_sessions_revoked_reason_check
+    CHECK (revoked_reason IS NULL OR revoked_reason IN ('replaced_by_new_login', 'admin_kick', 'password_change', 'logout', 'suspended'));
+EXCEPTION WHEN OTHERS THEN NULL; END $$;
 ALTER TABLE public.lesson_completions ADD COLUMN IF NOT EXISTS is_completed BOOLEAN NOT NULL DEFAULT true;
 
 DO $$ BEGIN
@@ -675,6 +694,8 @@ CREATE INDEX IF NOT EXISTS idx_profiles_role_created_active ON public.profiles(r
 CREATE INDEX IF NOT EXISTS idx_forum_questions_pending ON public.forum_questions(status, created_at DESC) WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS idx_courses_published_created ON public.courses(is_published, created_at DESC) WHERE deleted_at IS NULL;
 CREATE INDEX IF NOT EXISTS idx_login_sessions_user_device ON public.login_sessions(user_id, device_name, browser_name, os_name);
+CREATE INDEX IF NOT EXISTS idx_login_sessions_user_client_device ON public.login_sessions(user_id, client_device_id) WHERE client_device_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_login_sessions_user_active ON public.login_sessions(user_id, is_active) WHERE is_active = true;
 CREATE INDEX IF NOT EXISTS idx_exam_attempts_student_submitted ON public.exam_attempts(student_id, submitted_at DESC);
 CREATE INDEX IF NOT EXISTS idx_daily_watch_logs_student_date ON public.daily_watch_logs(student_id, activity_date DESC);
 
@@ -710,6 +731,140 @@ RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
   );
 $$;
 
+CREATE OR REPLACE FUNCTION public.is_current_session_active(p_user_id UUID DEFAULT auth.uid())
+RETURNS BOOLEAN LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_role public.user_role;
+  v_active_sid UUID;
+  v_jwt_sid_raw TEXT;
+  v_jwt_sid UUID;
+BEGIN
+  IF p_user_id IS NULL THEN RETURN false; END IF;
+  IF auth.uid() IS NULL OR p_user_id <> auth.uid() OR current_setting('role', true) = 'service_role' THEN
+    RETURN true;
+  END IF;
+
+  SELECT p.role, p.active_session_id
+  INTO v_role, v_active_sid
+  FROM public.profiles p
+  WHERE p.id = p_user_id
+    AND p.deleted_at IS NULL
+    AND p.review_status <> 'suspended';
+
+  IF NOT FOUND THEN RETURN false; END IF;
+  IF v_role <> 'student' THEN RETURN true; END IF;
+
+  v_jwt_sid_raw := NULLIF(BTRIM(COALESCE(auth.jwt()->>'session_id', '')), '');
+  IF v_jwt_sid_raw IS NULL OR v_active_sid IS NULL THEN
+    RETURN false;
+  END IF;
+
+  BEGIN
+    v_jwt_sid := v_jwt_sid_raw::uuid;
+  EXCEPTION WHEN invalid_text_representation THEN
+    RETURN false;
+  END;
+
+  RETURN v_jwt_sid = v_active_sid;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.assert_active_student_session()
+RETURNS VOID LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_role public.user_role;
+  v_deleted_at TIMESTAMPTZ;
+  v_review_status TEXT;
+  v_active_sid UUID;
+  v_jwt_sid_raw TEXT;
+  v_jwt_sid UUID;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'UNAUTHORIZED';
+  END IF;
+
+  SELECT p.role, p.deleted_at, p.review_status, p.active_session_id
+  INTO v_role, v_deleted_at, v_review_status, v_active_sid
+  FROM public.profiles p
+  WHERE p.id = v_uid;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'PROFILE_NOT_FOUND';
+  END IF;
+
+  IF v_deleted_at IS NOT NULL OR v_review_status = 'suspended' THEN
+    RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً';
+  END IF;
+
+  IF v_role <> 'student' THEN
+    RETURN;
+  END IF;
+
+  v_jwt_sid_raw := NULLIF(BTRIM(COALESCE(auth.jwt()->>'session_id', '')), '');
+  IF v_jwt_sid_raw IS NULL OR v_active_sid IS NULL THEN
+    RAISE EXCEPTION 'SESSION_REVOKED: تم تسجيل الدخول إلى حسابك من جهاز آخر';
+  END IF;
+
+  BEGIN
+    v_jwt_sid := v_jwt_sid_raw::uuid;
+  EXCEPTION WHEN invalid_text_representation THEN
+    RAISE EXCEPTION 'SESSION_REVOKED: تم تسجيل الدخول إلى حسابك من جهاز آخر';
+  END;
+
+  IF v_jwt_sid <> v_active_sid THEN
+    RAISE EXCEPTION 'SESSION_REVOKED: تم تسجيل الدخول إلى حسابك من جهاز آخر';
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_my_session_active()
+RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_role public.user_role;
+  v_deleted_at TIMESTAMPTZ;
+  v_review_status TEXT;
+  v_active_sid UUID;
+  v_jwt_sid_raw TEXT;
+  v_jwt_sid UUID;
+BEGIN
+  IF v_uid IS NULL THEN
+    RETURN jsonb_build_object('active', false, 'reason', 'unauthorized');
+  END IF;
+
+  SELECT p.role, p.deleted_at, p.review_status, p.active_session_id
+  INTO v_role, v_deleted_at, v_review_status, v_active_sid
+  FROM public.profiles p
+  WHERE p.id = v_uid;
+
+  IF NOT FOUND OR v_deleted_at IS NOT NULL OR v_review_status = 'suspended' THEN
+    RETURN jsonb_build_object('active', false, 'reason', 'suspended');
+  END IF;
+
+  IF v_role <> 'student' THEN
+    RETURN jsonb_build_object('active', true, 'reason', NULL);
+  END IF;
+
+  v_jwt_sid_raw := NULLIF(BTRIM(COALESCE(auth.jwt()->>'session_id', '')), '');
+  IF v_jwt_sid_raw IS NULL OR v_active_sid IS NULL THEN
+    RETURN jsonb_build_object('active', false, 'reason', 'session_revoked');
+  END IF;
+
+  BEGIN
+    v_jwt_sid := v_jwt_sid_raw::uuid;
+  EXCEPTION WHEN invalid_text_representation THEN
+    RETURN jsonb_build_object('active', false, 'reason', 'session_revoked');
+  END;
+
+  IF v_jwt_sid <> v_active_sid THEN
+    RETURN jsonb_build_object('active', false, 'reason', 'session_revoked');
+  END IF;
+
+  RETURN jsonb_build_object('active', true, 'reason', NULL);
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.is_active_user(p_user_id UUID DEFAULT auth.uid())
 RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT EXISTS (
@@ -718,6 +873,10 @@ RETURNS BOOLEAN LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS
       AND (p_user_id = auth.uid() OR auth.uid() IS NULL OR public.has_admin_permission('manage_students'))
       AND p.deleted_at IS NULL
       AND p.review_status <> 'suspended'
+  )
+  AND (
+    p_user_id IS DISTINCT FROM auth.uid()
+    OR public.is_current_session_active(p_user_id)
   );
 $$;
 
@@ -970,6 +1129,10 @@ BEGIN
   END IF;
 
   IF current_user = 'authenticated' THEN
+    -- 0b. Active session pointers are exclusively managed by SECURITY DEFINER RPCs / service_role
+    NEW.active_session_id := OLD.active_session_id;
+    NEW.active_session_started_at := OLD.active_session_started_at;
+
     v_caller_role := CASE WHEN public.is_super_admin() THEN 'super_admin'::public.user_role ELSE 'student'::public.user_role END;
 
     -- 1. Non-super_admin can NEVER modify another staff member's profile (assistant/admin/super_admin)
@@ -2300,7 +2463,7 @@ DECLARE
   v_profile RECORD;
   v_result JSONB;
 BEGIN
-  IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  PERFORM public.assert_active_student_session();
 
   SELECT id, full_name, phone, parent_phone, grade_level, education_type, governorate, gender, review_status, last_notifications_read_at, created_at
   INTO v_profile FROM public.profiles WHERE id = v_student_id AND deleted_at IS NULL;
@@ -2576,8 +2739,8 @@ DECLARE
   v_result JSONB;
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
-  IF NOT public.has_admin_permission('manage_courses') AND NOT public.is_active_user(v_student_id) THEN
-    RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً';
+  IF NOT public.has_admin_permission('manage_courses') THEN
+    PERFORM public.assert_active_student_session();
   END IF;
 
   IF NOT public.has_admin_permission('manage_courses') AND NOT EXISTS (
@@ -2858,9 +3021,8 @@ DECLARE
   v_required_exam_id UUID;
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
-  IF NOT (public.has_admin_permission('manage_courses') OR public.has_admin_permission('manage_exams'))
-     AND NOT public.is_active_user(v_student_id) THEN
-    RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً';
+  IF NOT (public.has_admin_permission('manage_courses') OR public.has_admin_permission('manage_exams')) THEN
+    PERFORM public.assert_active_student_session();
   END IF;
 
   SELECT id, lesson_id, title, item_type, video_provider, solution_kind, section_title, media_meta, r2_path_or_url, unlock_after_exam_id, duration_seconds
@@ -3135,7 +3297,7 @@ DECLARE
   v_stored_completed BOOLEAN := false;
   v_cairo_today DATE := (NOW() AT TIME ZONE 'Africa/Cairo')::date;
 BEGIN
-  IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
+  PERFORM public.assert_active_student_session();
 
   IF NOT public.is_lesson_unlocked_for_student(v_student_id, p_lesson_id) THEN
     RAISE EXCEPTION 'LESSON_LOCKED';
@@ -3212,8 +3374,7 @@ DECLARE
   v_clean_replace TEXT;
   v_clean_remove TEXT;
 BEGIN
-  IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
-  IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
+  PERFORM public.assert_active_student_session();
 
   SELECT * INTO v_attempt
   FROM public.exam_attempts
@@ -3530,8 +3691,7 @@ DECLARE
   v_exp_pending INT := 0;
   v_expires_at TIMESTAMPTZ;
 BEGIN
-  IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
-  IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
+  PERFORM public.assert_active_student_session();
 
   PERFORM pg_advisory_xact_lock(hashtext('start_exam_' || v_student_id::text || '_' || p_exam_id::text));
 
@@ -3759,8 +3919,7 @@ DECLARE
   v_final_status TEXT := 'submitted';
   v_can_view_score BOOLEAN := true;
 BEGIN
-  IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
-  IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
+  PERFORM public.assert_active_student_session();
 
   SELECT ea.*, e.exam_type, COALESCE(e.pass_percentage, 50) AS pass_pct,
          COALESCE(e.unlock_next_while_grading, true) AS unlock_next_while_grading,
@@ -3995,8 +4154,8 @@ DECLARE
 BEGIN
   IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
   v_is_admin := public.has_admin_permission('manage_exams');
-  IF NOT v_is_admin AND NOT public.is_active_user(v_student_id) THEN
-    RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً';
+  IF NOT v_is_admin THEN
+    PERFORM public.assert_active_student_session();
   END IF;
 
   SELECT * INTO v_attempt FROM public.exam_attempts
@@ -4078,8 +4237,15 @@ BEGIN
     RETURN jsonb_build_object('success', false, 'error', 'UNAUTHORIZED');
   END IF;
 
-  IF NOT public.is_active_user(v_student_id) THEN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.profiles p
+    WHERE p.id = v_student_id AND p.deleted_at IS NULL AND p.review_status <> 'suspended'
+  ) THEN
     RETURN jsonb_build_object('success', false, 'error', 'ACCOUNT_SUSPENDED', 'message', 'تم إيقاف هذا الحساب مؤقتاً، يرجى التواصل مع الإدارة');
+  END IF;
+
+  IF NOT public.is_current_session_active(v_student_id) THEN
+    RETURN jsonb_build_object('success', false, 'error', 'SESSION_REVOKED', 'message', 'تم تسجيل الدخول إلى حسابك من جهاز آخر');
   END IF;
 
   PERFORM pg_advisory_xact_lock(hashtext('code_redeem_limit_' || v_student_id::text));
@@ -4185,8 +4351,11 @@ END;
 $$;
 
 CREATE OR REPLACE FUNCTION public.mark_all_notifications_read()
-RETURNS VOID LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  PERFORM public.assert_active_student_session();
   UPDATE public.profiles SET last_notifications_read_at = NOW() WHERE id = auth.uid();
+END;
 $$;
 
 CREATE OR REPLACE FUNCTION public.get_staff_auth_email(p_phone text)
@@ -4217,8 +4386,7 @@ DECLARE
   v_student_id UUID := auth.uid();
   v_res JSONB;
 BEGIN
-  IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
-  IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
+  PERFORM public.assert_active_student_session();
 
   SELECT COALESCE(jsonb_agg(
     jsonb_build_object(
@@ -4256,8 +4424,7 @@ DECLARE
   v_is_correct BOOLEAN := false;
   v_selected_normalized CHAR(1);
 BEGIN
-  IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
-  IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
+  PERFORM public.assert_active_student_session();
 
   SELECT smb.exam_id
   INTO v_exam_id
@@ -4372,48 +4539,148 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.record_user_login_session(
+DROP FUNCTION IF EXISTS public.record_user_login_session(TEXT, TEXT, TEXT, TEXT);
+CREATE OR REPLACE FUNCTION public.claim_student_active_session(
   p_device_type TEXT DEFAULT 'Mobile',
   p_device_name TEXT DEFAULT 'Unknown Device',
   p_os_name TEXT DEFAULT 'Unknown OS',
-  p_browser_name TEXT DEFAULT 'Browser'
+  p_browser_name TEXT DEFAULT 'Browser',
+  p_client_device_id TEXT DEFAULT NULL,
+  p_revoke_reason TEXT DEFAULT 'replaced_by_new_login'
 )
-RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth AS $$
 DECLARE
   v_user_id UUID := auth.uid();
+  v_role public.user_role;
+  v_deleted_at TIMESTAMPTZ;
+  v_review_status TEXT;
+  v_jwt_sid_raw TEXT;
+  v_session_id UUID := NULL;
   v_existing_id UUID;
+  v_device_type TEXT := COALESCE(NULLIF(BTRIM(p_device_type), ''), 'Mobile');
+  v_device_name TEXT := COALESCE(NULLIF(BTRIM(p_device_name), ''), 'Unknown Device');
+  v_os_name TEXT := COALESCE(NULLIF(BTRIM(p_os_name), ''), 'Unknown OS');
+  v_browser_name TEXT := COALESCE(NULLIF(BTRIM(p_browser_name), ''), 'Browser');
+  v_client_device_id TEXT := NULLIF(LEFT(BTRIM(COALESCE(p_client_device_id, '')), 120), '');
+  v_clean_reason TEXT := CASE WHEN p_revoke_reason = 'password_change' THEN 'password_change' ELSE 'replaced_by_new_login' END;
 BEGIN
   IF v_user_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
-  IF NOT public.is_active_user(v_user_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED'; END IF;
 
-  SELECT id INTO v_existing_id
-  FROM public.login_sessions
-  WHERE user_id = v_user_id
-    AND device_name = COALESCE(NULLIF(BTRIM(p_device_name), ''), 'Unknown Device')
-    AND browser_name = COALESCE(NULLIF(BTRIM(p_browser_name), ''), 'Browser')
-    AND os_name = COALESCE(NULLIF(BTRIM(p_os_name), ''), 'Unknown OS')
-  ORDER BY last_active_at DESC
-  LIMIT 1;
+  SELECT p.role, p.deleted_at, p.review_status
+  INTO v_role, v_deleted_at, v_review_status
+  FROM public.profiles p
+  WHERE p.id = v_user_id
+  FOR UPDATE;
+
+  IF NOT FOUND OR v_deleted_at IS NOT NULL OR v_review_status = 'suspended' THEN
+    RAISE EXCEPTION 'ACCOUNT_SUSPENDED';
+  END IF;
+
+  v_jwt_sid_raw := NULLIF(BTRIM(COALESCE(auth.jwt()->>'session_id', '')), '');
+  IF v_jwt_sid_raw IS NOT NULL THEN
+    BEGIN
+      v_session_id := v_jwt_sid_raw::uuid;
+    EXCEPTION WHEN invalid_text_representation THEN
+      v_session_id := NULL;
+    END;
+  END IF;
+
+  IF v_role = 'student' AND v_session_id IS NULL THEN
+    RAISE EXCEPTION 'SESSION_ID_MISSING: تعذر التحقق من معرّف الجلسة';
+  END IF;
+
+  IF v_role = 'student' THEN
+    UPDATE public.profiles
+    SET active_session_id = v_session_id,
+        active_session_started_at = NOW()
+    WHERE id = v_user_id;
+
+    UPDATE public.login_sessions
+    SET is_active = false,
+        revoked_at = NOW(),
+        revoked_reason = v_clean_reason
+    WHERE user_id = v_user_id
+      AND is_active = true
+      AND auth_session_id IS DISTINCT FROM v_session_id;
+
+    BEGIN
+      DELETE FROM auth.refresh_tokens
+      WHERE user_id = v_user_id::text
+        AND (session_id IS NULL OR session_id <> v_session_id);
+    EXCEPTION WHEN undefined_table OR undefined_column THEN NULL;
+    END;
+
+    BEGIN
+      DELETE FROM auth.sessions
+      WHERE user_id = v_user_id
+        AND id <> v_session_id;
+    EXCEPTION WHEN undefined_table THEN NULL;
+    END;
+  END IF;
+
+  IF v_client_device_id IS NOT NULL THEN
+    SELECT id INTO v_existing_id
+    FROM public.login_sessions
+    WHERE user_id = v_user_id
+      AND client_device_id = v_client_device_id
+    ORDER BY last_active_at DESC
+    LIMIT 1;
+  ELSE
+    SELECT id INTO v_existing_id
+    FROM public.login_sessions
+    WHERE user_id = v_user_id
+      AND client_device_id IS NULL
+      AND device_name = v_device_name
+      AND browser_name = v_browser_name
+      AND os_name = v_os_name
+    ORDER BY last_active_at DESC
+    LIMIT 1;
+  END IF;
 
   IF v_existing_id IS NOT NULL THEN
     UPDATE public.login_sessions
     SET last_active_at = NOW(),
-        device_type = COALESCE(NULLIF(BTRIM(p_device_type), ''), 'Mobile')
+        device_type = v_device_type,
+        device_name = v_device_name,
+        os_name = v_os_name,
+        browser_name = v_browser_name,
+        auth_session_id = v_session_id,
+        is_active = true,
+        revoked_at = NULL,
+        revoked_reason = NULL
     WHERE id = v_existing_id;
   ELSE
-    INSERT INTO public.login_sessions (user_id, device_type, device_name, os_name, browser_name, last_active_at)
+    INSERT INTO public.login_sessions (
+      user_id, device_type, device_name, os_name, browser_name,
+      client_device_id, auth_session_id, is_active, last_active_at
+    )
     VALUES (
-      v_user_id,
-      COALESCE(NULLIF(BTRIM(p_device_type), ''), 'Mobile'),
-      COALESCE(NULLIF(BTRIM(p_device_name), ''), 'Unknown Device'),
-      COALESCE(NULLIF(BTRIM(p_os_name), ''), 'Unknown OS'),
-      COALESCE(NULLIF(BTRIM(p_browser_name), ''), 'Browser'),
-      NOW()
+      v_user_id, v_device_type, v_device_name, v_os_name, v_browser_name,
+      v_client_device_id, v_session_id, true, NOW()
     )
     RETURNING id INTO v_existing_id;
   END IF;
 
-  RETURN jsonb_build_object('success', true, 'session_id', v_existing_id);
+  RETURN jsonb_build_object(
+    'success', true,
+    'session_id', v_existing_id,
+    'auth_session_id', v_session_id
+  );
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.record_user_login_session(
+  p_device_type TEXT DEFAULT 'Mobile',
+  p_device_name TEXT DEFAULT 'Unknown Device',
+  p_os_name TEXT DEFAULT 'Unknown OS',
+  p_browser_name TEXT DEFAULT 'Browser',
+  p_client_device_id TEXT DEFAULT NULL
+)
+RETURNS JSONB LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  RETURN public.claim_student_active_session(
+    p_device_type, p_device_name, p_os_name, p_browser_name, p_client_device_id, 'replaced_by_new_login'
+  );
 END;
 $$;
 
@@ -4421,13 +4688,54 @@ CREATE OR REPLACE FUNCTION public.record_user_logout_event()
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   v_user_id UUID := auth.uid();
+  v_jwt_sid_raw TEXT;
+  v_jwt_sid UUID := NULL;
   v_latest RECORD;
+  v_found BOOLEAN := false;
   v_cairo_today DATE := (NOW() AT TIME ZONE 'Africa/Cairo')::date;
 BEGIN
   IF v_user_id IS NULL THEN RETURN; END IF;
-  SELECT id, last_logout_at, last_active_at, logout_count_today, logout_count_week
-  INTO v_latest FROM public.login_sessions WHERE user_id = v_user_id ORDER BY last_active_at DESC LIMIT 1;
-  IF NOT FOUND THEN RETURN; END IF;
+
+  v_jwt_sid_raw := NULLIF(BTRIM(COALESCE(auth.jwt()->>'session_id', '')), '');
+  IF v_jwt_sid_raw IS NOT NULL THEN
+    BEGIN
+      v_jwt_sid := v_jwt_sid_raw::uuid;
+    EXCEPTION WHEN invalid_text_representation THEN
+      v_jwt_sid := NULL;
+    END;
+  END IF;
+
+  IF v_jwt_sid IS NOT NULL THEN
+    SELECT id, last_logout_at, last_active_at, logout_count_today, logout_count_week, is_active
+    INTO v_latest
+    FROM public.login_sessions
+    WHERE user_id = v_user_id AND auth_session_id = v_jwt_sid
+    ORDER BY last_active_at DESC
+    LIMIT 1;
+    v_found := FOUND;
+  END IF;
+
+  IF NOT v_found THEN
+    SELECT id, last_logout_at, last_active_at, logout_count_today, logout_count_week, is_active
+    INTO v_latest
+    FROM public.login_sessions
+    WHERE user_id = v_user_id
+    ORDER BY last_active_at DESC
+    LIMIT 1;
+    v_found := FOUND;
+  END IF;
+
+  IF v_jwt_sid IS NOT NULL THEN
+    UPDATE public.profiles
+    SET active_session_id = NULL,
+        active_session_started_at = NULL
+    WHERE id = v_user_id
+      AND role = 'student'
+      AND active_session_id = v_jwt_sid;
+  END IF;
+
+  IF NOT v_found THEN RETURN; END IF;
+
   UPDATE public.login_sessions
   SET logout_count_today = CASE
         WHEN v_latest.last_logout_at IS NOT NULL
@@ -4441,6 +4749,9 @@ BEGIN
           THEN v_latest.logout_count_week + 1
         ELSE 1
       END,
+      is_active = false,
+      revoked_at = CASE WHEN v_latest.is_active THEN NOW() ELSE revoked_at END,
+      revoked_reason = CASE WHEN v_latest.is_active THEN 'logout' ELSE revoked_reason END,
       last_logout_at = NOW(),
       last_active_at = NOW()
   WHERE id = v_latest.id;
@@ -4455,7 +4766,7 @@ CREATE OR REPLACE FUNCTION public.upsert_login_session(
 )
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-  PERFORM public.record_user_login_session(p_device_type, p_device_name, p_os_name, p_browser_name);
+  PERFORM public.record_user_login_session(p_device_type, p_device_name, p_os_name, p_browser_name, NULL);
 END;
 $$;
 
@@ -4551,8 +4862,7 @@ DECLARE
   v_student_id UUID := auth.uid();
   v_course RECORD;
 BEGIN
-  IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
-  IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
+  PERFORM public.assert_active_student_session();
 
   SELECT id, title, is_free, price, validity_days
   INTO v_course
@@ -4601,8 +4911,7 @@ DECLARE
   v_locked_hw_count INT := 0;
   v_locked_comp_count INT := 0;
 BEGIN
-  IF v_student_id IS NULL THEN RAISE EXCEPTION 'UNAUTHORIZED'; END IF;
-  IF NOT public.is_active_user(v_student_id) THEN RAISE EXCEPTION 'ACCOUNT_SUSPENDED: تم إيقاف هذا الحساب مؤقتاً'; END IF;
+  PERFORM public.assert_active_student_session();
 
   v_dash := public.get_student_dashboard_data();
   v_mistakes := public.get_student_mistakes_bank();
@@ -4658,8 +4967,12 @@ BEGIN
         WHEN COALESCE(ls.last_logout_at, ls.last_active_at) >= (NOW() - INTERVAL '7 days') THEN ls.logout_count_week
         ELSE 0
       END,
+      'is_active', COALESCE(ls.is_active, false),
+      'revoked_at', ls.revoked_at,
+      'revoked_reason', ls.revoked_reason,
+      'client_device_id', ls.client_device_id,
       'last_active_at', ls.last_active_at, 'created_at', ls.created_at
-    ) ORDER BY ls.last_active_at DESC
+    ) ORDER BY ls.is_active DESC, ls.last_active_at DESC
   ), '[]'::jsonb)
   INTO v_sessions
   FROM public.login_sessions ls
@@ -5479,7 +5792,11 @@ BEGIN
       END AS logout_count_week,
       ls.last_logout_at,
       ls.last_active_at,
-      ls.created_at
+      ls.created_at,
+      COALESCE(ls.is_active, false) AS is_active,
+      ls.revoked_at,
+      ls.revoked_reason,
+      ls.client_device_id
     FROM public.login_sessions ls
     WHERE ls.user_id = p_student_id
   )
@@ -5499,8 +5816,12 @@ BEGIN
         'logout_count_week', logout_count_week,
         'last_logout_at', last_logout_at,
         'last_active_at', last_active_at,
-        'created_at', created_at
-      ) ORDER BY last_active_at DESC
+        'created_at', created_at,
+        'is_active', is_active,
+        'revoked_at', revoked_at,
+        'revoked_reason', revoked_reason,
+        'client_device_id', client_device_id
+      ) ORDER BY is_active DESC, last_active_at DESC
     ), '[]'::jsonb)
   INTO v_devices_count, v_last_active_at, v_logouts_today, v_logouts_week, v_sessions
   FROM normalized_sessions;
@@ -6669,8 +6990,28 @@ $$;
 
 CREATE OR REPLACE FUNCTION public.revoke_user_auth_sessions(p_user_id UUID)
 RETURNS VOID LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth AS $$
+DECLARE
+  v_is_suspended BOOLEAN := false;
 BEGIN
   IF p_user_id IS NULL THEN RETURN; END IF;
+
+  SELECT (deleted_at IS NOT NULL OR review_status = 'suspended')
+  INTO v_is_suspended
+  FROM public.profiles
+  WHERE id = p_user_id;
+
+  UPDATE public.profiles
+  SET active_session_id = NULL,
+      active_session_started_at = NULL
+  WHERE id = p_user_id;
+
+  UPDATE public.login_sessions
+  SET is_active = false,
+      revoked_at = NOW(),
+      revoked_reason = CASE WHEN COALESCE(v_is_suspended, false) THEN 'suspended' ELSE 'admin_kick' END
+  WHERE user_id = p_user_id
+    AND is_active = true;
+
   BEGIN
     DELETE FROM auth.refresh_tokens WHERE user_id = p_user_id::text;
   EXCEPTION WHEN undefined_table THEN NULL;
@@ -6693,6 +7034,9 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
 
 GRANT EXECUTE ON FUNCTION public.has_admin_permission(TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.is_super_admin() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_current_session_active(UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.assert_active_student_session() TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_my_session_active() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_active_user(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_student_enrolled_in_course_or_bundle(UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.can_student_view_exam_score(UUID, TEXT) TO authenticated;
@@ -6750,7 +7094,8 @@ GRANT EXECUTE ON FUNCTION public.submit_exam_attempt(UUID, JSONB) TO authenticat
 GRANT EXECUTE ON FUNCTION public.review_submitted_attempt(UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.redeem_activation_code(TEXT, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.mark_all_notifications_read() TO authenticated;
-GRANT EXECUTE ON FUNCTION public.record_user_login_session(TEXT, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.claim_student_active_session(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.record_user_login_session(TEXT, TEXT, TEXT, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_user_logout_event() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.upsert_login_session(TEXT, TEXT, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_user_logout() TO authenticated;

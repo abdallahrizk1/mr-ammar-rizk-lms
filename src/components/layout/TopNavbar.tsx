@@ -10,6 +10,7 @@ import { MobileNavDrawer } from './MobileNavDrawer';
 import { NotificationsMenu, ProfileMenu, type NotificationItem } from './NavDropdowns';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, resetClientSessionCache, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { checkAndEnforceActiveStudentSession, attachStudentSessionFocusWatcher } from '@/lib/supabase/session-focus-guard';
 import { clearStudentClientCaches } from '@/lib/utils/student-storage';
 import { recordClientLogoutSession } from '@/lib/utils/device-session';
 
@@ -49,11 +50,15 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
         const user = session?.user || null;
         let notifs: NotificationItem[] = [];
         let lastReadTimestamp: string | null = null;
+        const role = user?.app_metadata?.role || (user ? 'student' : null);
+        const isStaffRole = role === 'super_admin' || role === 'admin' || role === 'assistant';
         if (user) {
-          const [{ data: notifData, error: notifErr }, { data: pRead }] = await Promise.all([
+          const [{ data: notifData, error: notifErr }, { data: pRead }, sessionActive] = await Promise.all([
             supabase.from('notifications').select('id, title, body, target_type, target_student_id, created_at').order('created_at', { ascending: false }).limit(15),
             supabase.from('profiles').select('last_notifications_read_at, created_at').eq('id', user.id).maybeSingle(),
+            isStaffRole ? Promise.resolve(true) : checkAndEnforceActiveStudentSession(supabase),
           ]);
+          if (!sessionActive) return EMPTY_AUTH;
           if (notifErr) await handleProtectedRpcAuthFailure(notifErr, supabase);
           if (notifData && notifData.length > 0) {
             // Exclude private student notifications addressed to other students (e.g. when staff view navbar bell)
@@ -64,9 +69,7 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
           }
           if (pRead) lastReadTimestamp = pRead.last_notifications_read_at || pRead.created_at || null;
         }
-        const role = user?.app_metadata?.role || (user ? 'student' : null);
         let fullName = user?.user_metadata?.full_name || 'طالب منصة عمار';
-        const isStaffRole = role === 'super_admin' || role === 'admin' || role === 'assistant';
         if (typeof window !== 'undefined' && user && isStaffRole) {
           try {
             const p = JSON.parse(localStorage.getItem('lms_admin_auth_user') || 'null');
@@ -135,6 +138,8 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
 
   const isStaff = userRole === 'admin' || userRole === 'super_admin' || userRole === 'assistant';
   const logoHref = !userLoggedIn ? '/' : isStaff ? '/admin' : '/dashboard';
+
+  useEffect(() => attachStudentSessionFocusWatcher(Boolean(authData?.user) && !isStaff), [authData?.user, isStaff]);
 
   const handleLogoClick = (e: React.MouseEvent) => {
     if (userLoggedIn && pathname === logoHref) e.preventDefault();

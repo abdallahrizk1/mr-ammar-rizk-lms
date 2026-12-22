@@ -64,7 +64,7 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
       supabase.from('profiles').select('id, full_name, phone, parent_phone, grade_level, education_type, governorate, gender, created_at').eq('id', user.id).maybeSingle(),
       dashPromise,
       supabase.from('student_invoices').select('id, amount, payment_method, reference_number, status, created_at, courses:course_id(title)').eq('student_id', user.id).order('created_at', { ascending: false }),
-      supabase.from('login_sessions').select('id, device_type, device_name, os_name, browser_name, logout_count_today, logout_count_week, last_active_at, created_at').eq('user_id', user.id).order('last_active_at', { ascending: false }),
+      supabase.from('login_sessions').select('id, device_type, device_name, os_name, browser_name, is_active, revoked_reason, logout_count_today, logout_count_week, last_active_at, created_at').eq('user_id', user.id).order('last_active_at', { ascending: false }),
       supabase.from('exam_attempts').select('id, exam_id, score, score_percentage, total_questions, solved_questions, correct_answers_count, started_at, submitted_at, passed, exams:exam_id(id, title, exam_type)').eq('student_id', user.id).in('status', ['submitted', 'expired_submitted']).order('submitted_at', { ascending: false }),
       supabase.rpc('get_student_mistakes_bank'),
       supabase.from('lesson_completions').select('id, watched_duration_seconds, completed_at, lessons:lesson_id(title), courses:course_id(title)').eq('student_id', user.id).order('completed_at', { ascending: false }),
@@ -140,14 +140,16 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
     logoutsThisWeek += Number(s.logout_count_week || 0);
     return {
       id: s.id,
-      deviceType: (s.device_type || '').toLowerCase().includes('mobile') ? 'mobile' : 'desktop',
+      deviceType: ((s.device_type || '').toLowerCase().includes('mobile') ? 'mobile' : 'desktop') as 'mobile' | 'desktop',
       deviceName: s.device_name || 'جهاز معروف',
       os: s.os_name || 'نظام التشغيل',
       browser: s.browser_name || 'المتصفح',
       lastActive: new Date(s.last_active_at || s.created_at).toLocaleString('ar-EG'),
       loginDate: new Date(s.created_at).toLocaleDateString('ar-EG'),
+      isActive: Boolean(s.is_active),
+      revokedReason: s.revoked_reason ?? null,
     };
-  });
+  }).sort((a, b) => Number(Boolean(b.isActive)) - Number(Boolean(a.isActive)));
 
   const {
     comprehensiveResults, quizResults, homeworkResults, uniqueQuizzesTakenCount, quizzesPassedCount,

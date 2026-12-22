@@ -130,8 +130,8 @@ test('Zero Prefetch Violations & Navbar/Drawer/Player/Auth Regression Guards', (
   const forum = fs.readFileSync(path.join(srcDir, 'app', '(student)', 'forum', 'page.tsx'), 'utf8');
   assert.ok(forum.includes('if (!user)'), 'Forum must abort query when session user is absent');
 
-  const examPage = fs.readFileSync(path.join(srcDir, 'app', '(student)', 'courses', '[courseId]', 'exam', '[examId]', 'page.tsx'), 'utf8');
-  assert.ok(examPage.includes('if (!session?.user)'), 'Exam page must check session before calling start_or_resume_exam');
+  const examRunner = fs.readFileSync(path.join(srcDir, 'features', 'exams', 'ExamRunnerView.tsx'), 'utf8');
+  assert.ok(examRunner.includes('if (!session?.user)'), 'Exam runner must check session before calling start_or_resume_exam');
 
   const loader = fs.readFileSync(path.join(srcDir, 'features', 'courses', 'course-detail-loader.ts'), 'utf8');
   assert.ok(loader.includes('if (!session?.user)'), 'CourseDetailLoader must avoid calling authenticated RPCs when unauthenticated');

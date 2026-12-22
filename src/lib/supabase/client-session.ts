@@ -35,9 +35,32 @@ const AUTH_ERROR_CODES = new Set([
 
 const AUTH_MESSAGE_TOKENS = [
   '42501', 'permission denied', 'not authenticated', 'unauthenticated', 'unauthorized',
-  'session_not_found', 'session from session_id claim in jwt does not exist',
+  'session_revoked', 'session_not_found', 'session from session_id claim in jwt does not exist',
   'user from sub claim in jwt does not exist', 'invalid jwt', 'jwt expired', 'token is expired',
 ];
+
+export function isSessionRevokedError(error: any): boolean {
+  if (!error) return false;
+  const hay = `${error.code ?? ''} ${error.message ?? ''} ${error.error_description ?? ''}`.toLowerCase();
+  return hay.includes('session_revoked');
+}
+
+export function isAccountSuspendedError(error: any): boolean {
+  if (!error) return false;
+  const hay = `${error.code ?? ''} ${error.message ?? ''} ${error.error_description ?? ''}`.toLowerCase();
+  return hay.includes('account_suspended');
+}
+
+export function redirectOnSessionRevoked(reason: 'session_replaced' | 'suspended' = 'session_replaced'): void {
+  if (typeof window === 'undefined' || !window.location) return;
+  try {
+    const p = window.location.pathname || '';
+    if (p === '/login' || p === '/register' || p.startsWith('/admin')) return;
+    if (typeof window.location.replace === 'function') {
+      window.location.replace(`/login?reason=${reason}`);
+    }
+  } catch {}
+}
 
 export function isAuthOrPermissionError(error: any): boolean {
   if (!error) return false;
@@ -72,15 +95,19 @@ export function resetClientSessionCache(client?: any): void {
 
 export async function clearInvalidClientSession(
   client?: any,
-  options?: { clearCaches?: () => void }
+  options?: { clearCaches?: () => void; preserveExamDrafts?: boolean; redirectReason?: 'session_replaced' | 'suspended' }
 ): Promise<void> {
   resetClientSessionCache(client);
   try {
     if (client?.auth?.signOut) await client.auth.signOut({ scope: 'local' });
   } catch { /* ignore broken session cleanup failures */ }
   try {
-    (options?.clearCaches ?? clearStudentClientCaches)();
+    if (options?.clearCaches) options.clearCaches();
+    else clearStudentClientCaches(options?.preserveExamDrafts ? { preserveExamDrafts: true } : undefined);
   } catch { /* ignore outside browser */ }
+  if (options?.redirectReason) {
+    redirectOnSessionRevoked(options.redirectReason);
+  }
 }
 
 export async function handleProtectedRpcAuthFailure(
@@ -88,8 +115,28 @@ export async function handleProtectedRpcAuthFailure(
   client?: any,
   options?: { clearCaches?: () => void }
 ): Promise<boolean> {
-  if (!isAuthOrPermissionError(error)) return false;
+  const isRevoked = isSessionRevokedError(error);
+  const isSuspended = isAccountSuspendedError(error);
+  if (!isRevoked && !isSuspended && !isAuthOrPermissionError(error)) return false;
   const targetClient = client ?? createClient();
+
+  if (isRevoked) {
+    await clearInvalidClientSession(targetClient, {
+      ...options,
+      preserveExamDrafts: true,
+      redirectReason: 'session_replaced',
+    });
+    return true;
+  }
+
+  if (isSuspended) {
+    await clearInvalidClientSession(targetClient, {
+      ...options,
+      redirectReason: 'suspended',
+    });
+    return true;
+  }
+
   const status = typeof error?.status === 'number' ? error.status : Number(error?.statusCode);
   const code = String(error?.code ?? '').toLowerCase();
 

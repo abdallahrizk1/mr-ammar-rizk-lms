@@ -248,7 +248,8 @@ test('Database RPC record_lesson_watch_completion: Supports 4-hour (14400s) and 
     VALUES ('BIO-4HR-TEST', '${COURSE_ID}', '${SUPER_ADMIN_ID}', false);
   `);
 
-  await db.exec(`SET ROLE authenticated; SELECT set_config('request.uid', '${STUDENT_ID}', false);`);
+  await db.exec(`UPDATE public.profiles SET active_session_id = '${STUDENT_ID}' WHERE id = '${STUDENT_ID}';`);
+  await db.exec(`SET ROLE authenticated; SELECT set_config('request.uid', '${STUDENT_ID}', false); SELECT set_config('request.jwt', '${JSON.stringify({ sub: STUDENT_ID, session_id: STUDENT_ID })}', false);`);
   await db.exec(`SELECT public.redeem_activation_code('BIO-4HR-TEST');`);
   // Record 3h 45m (13500 seconds) on a lesson item where duration_seconds = 0
   const res1 = await db.exec(`SELECT public.record_lesson_watch_completion('${LESSON_ID}'::uuid, '${COURSE_ID}'::uuid, 13500) AS result;`);

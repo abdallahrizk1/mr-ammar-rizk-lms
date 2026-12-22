@@ -34,7 +34,8 @@ test('Admin courses renamed to إدارة الكورسات والمحاضرات,
 
 test('Admin exams & homework workspace supports tabs, filters, full path, edit mode, and cascading selector', () => {
   const builder = read('src/features/admin/ZeroTypingExamBuilder.tsx');
-  assert.match(builder, /الكويزات والامتحانات/);
+  assert.match(builder, /الامتحانات الشاملة/);
+  assert.match(builder, /الكويزات/);
   assert.match(builder, /الواجبات/);
   assert.match(builder, /gradeFilter/);
   assert.match(builder, /courseFilter/);

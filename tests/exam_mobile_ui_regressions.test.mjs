@@ -50,7 +50,7 @@ test('Review & MistakesBank views also avoid SVG w-auto 0x0 collapse', () => {
   for (const relPath of [
     'src/features/account/AnswerReviewModal.tsx',
     'src/features/account/MistakeQuizModal.tsx',
-    'src/features/account/MistakesBankTab.tsx',
+    'src/features/account/MistakeBrowseCard.tsx',
   ]) {
     const content = readSrc(relPath);
     assert.ok(!content.includes(' w-auto mx-auto'), `${relPath} must not use w-auto on question <img>`);
@@ -100,8 +100,9 @@ test('Review, MistakeQuiz & MistakesBank avoid image overlays, compact choices, 
   assert.ok(mistakeQuiz.includes('max-h-[92dvh]'), 'MistakeQuizModal must use dvh');
 
   const bank = readSrc('src/features/account/MistakesBankTab.tsx');
-  assert.ok(!bank.includes("item.diagramTitle || ''"), 'MistakesBankTab must not render placeholder caption above question image');
-  assert.ok(bank.includes('تكبير الرسم'), 'MistakesBankTab must expose clean zoom action below diagram');
+  const browseCard = readSrc('src/features/account/MistakeBrowseCard.tsx');
+  assert.ok(!bank.includes("item.diagramTitle || ''") && !browseCard.includes("item.diagramTitle || ''"), 'MistakesBank must not render placeholder caption above question image');
+  assert.ok(browseCard.includes('تكبير الرسم'), 'MistakeBrowseCard must expose clean zoom action below diagram');
 });
 
 test('computeFittedLightboxSize scales portrait & landscape images monotonically without clipping', () => {
@@ -140,9 +141,11 @@ test('Modified exam UI source files strictly obey <= 250 line cap', () => {
     'src/components/ui/lightbox-sizing.ts',
     'src/features/courses/QuizPreCardModal.tsx',
     'src/app/(student)/courses/[courseId]/exam/[examId]/page.tsx',
+    'src/features/exams/ExamRunnerView.tsx',
     'src/features/account/AnswerReviewModal.tsx',
     'src/features/account/MistakeQuizModal.tsx',
     'src/features/account/MistakesBankTab.tsx',
+    'src/features/account/MistakeBrowseCard.tsx',
   ];
   for (const relPath of files) {
     const lineCount = readSrc(relPath).split('\n').length;

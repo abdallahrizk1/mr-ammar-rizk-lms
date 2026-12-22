@@ -3,6 +3,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import Hls from 'hls.js';
 import { resolveAuthorizedMediaUrlAction } from '@/app/actions/upload-actions';
+import { createClient } from '@/lib/supabase/client';
+import { clearInvalidClientSession } from '@/lib/supabase/client-session';
 import { applyPitchAndSpeed } from './useWatchProgressSync';
 
 export const DEFAULT_QUALITY_OPTIONS = ['تلقائي', '1080p', '720p', '480p', '360p'];
@@ -99,6 +101,7 @@ export function useHlsEngine({
       const candidateItemId = itemIdRef.current || '';
       if (!nextUrl && /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(candidateItemId)) {
         const refreshed = await resolveAuthorizedMediaUrlAction(candidateItemId);
+        if (String(refreshed.error || '').toUpperCase().includes('SESSION_REVOKED')) { hlsRef.current?.destroy(); hlsRef.current = null; await clearInvalidClientSession(createClient(), { preserveExamDrafts: true, redirectReason: 'session_replaced' }); return; }
         if (refreshed.success && refreshed.url) nextUrl = refreshed.url;
       }
       if (nextUrl) {
@@ -156,6 +159,8 @@ export function useHlsEngine({
       hls.on(Hls.Events.ERROR, (_e, data) => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const status = data.response?.code ?? (data.networkDetails as any)?.status;
+        const respTxt = String(data.response?.text ?? (data.networkDetails as any)?.responseText ?? '').toUpperCase();
+        if (status === 401 && (respTxt.includes('SESSION_REVOKED') || String(data.response?.url || '').includes('/api/hls/'))) { hls?.destroy(); hlsRef.current = null; void clearInvalidClientSession(createClient(), { preserveExamDrafts: true, redirectReason: 'session_replaced' }); return; }
         const isAuthExpired = status === 403 || status === 401;
         if (isAuthExpired && refresh403CountRef.current < 3) { refreshManifestAndResume(); return; }
         if (!data.fatal) return;

@@ -126,7 +126,7 @@ test('WelcomeIntroSheet safety: try/catch around localStorage, zero getUser(), h
 test('Golden 4 Speed Prefetches enforced & rejected traps absent', () => {
   // 1. RegisterSuccessCard: dashboard + platform_settings only (no /courses)
   const regSuccess = read('src/features/auth/RegisterSuccessCard.tsx');
-  assert.ok(regSuccess.includes("router.prefetch('/dashboard')"), 'RegisterSuccessCard must prefetch /dashboard');
+  assert.ok(regSuccess.includes("router.prefetch(isExamRedirect ? redirectTo : '/dashboard')"), 'RegisterSuccessCard must prefetch target route or /dashboard');
   assert.ok(regSuccess.includes('STUDENT_DASHBOARD_QUERY_KEY') && regSuccess.includes('PLATFORM_SETTINGS_QUERY_KEY'));
   assert.equal(regSuccess.includes('/courses'), false, 'RegisterSuccessCard must not prefetch /courses');
 

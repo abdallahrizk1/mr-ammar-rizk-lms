@@ -85,8 +85,8 @@ test('BUG-ADM-07, BUG-ADM-12, BUG-ADM-14, BUG-ADM-05, BUG-ADM-08: UI & Middlewar
   const mw = read('src/middleware.ts');
   assert.match(mw, /if \(cleanPath === '\/admin\/login'\)[\s\S]*?getSafeAdminRedirect/);
 
-  const examPage = read('src/app/(student)/courses/[courseId]/exam/[examId]/page.tsx');
-  assert.match(examPage, /window\.scrollTo/);
+  const examRunner = read('src/features/exams/ExamRunnerView.tsx');
+  assert.match(examRunner, /window\.scrollTo/);
 
   const loginForm = read('src/features/admin/AdminLoginForm.tsx');
   assert.match(loginForm, /useTheme/);

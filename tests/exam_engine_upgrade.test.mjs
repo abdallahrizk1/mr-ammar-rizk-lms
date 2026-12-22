@@ -47,13 +47,17 @@ async function createTestDb() {
 }
 
 async function execAs(db, role, uid, sql) {
-  await db.exec(`SET ROLE ${role}; SELECT set_config('request.uid', '${uid || ''}', false);`);
+  if (role === 'authenticated' && uid) {
+    await db.exec(`UPDATE public.profiles SET active_session_id = '${uid}' WHERE id = '${uid}' AND role = 'student' AND active_session_id IS NULL;`);
+  }
+  const jwtJson = role === 'authenticated' && uid ? JSON.stringify({ sub: uid, session_id: uid }) : '{}';
+  await db.exec(`SET ROLE ${role}; SELECT set_config('request.uid', '${uid || ''}', false); SELECT set_config('request.jwt', '${jwtJson}', false);`);
   try {
     const res = await db.exec(sql);
-    await db.exec(`RESET ROLE; SELECT set_config('request.uid', '', false);`);
+    await db.exec(`RESET ROLE; SELECT set_config('request.uid', '', false); SELECT set_config('request.jwt', '{}', false);`);
     return { success: true, rows: res[res.length - 1]?.rows };
   } catch (err) {
-    await db.exec(`RESET ROLE; SELECT set_config('request.uid', '', false);`);
+    await db.exec(`RESET ROLE; SELECT set_config('request.uid', '', false); SELECT set_config('request.jwt', '{}', false);`);
     return { success: false, error: err.message };
   }
 }
@@ -233,12 +237,12 @@ test('UI Privacy: hides student score statistics from Pre-Exam Modal & Exam Head
   assert.ok(modalCode.includes('quiz.durationMinutes'), 'Modal must show duration minutes');
   assert.ok(modalCode.includes('الاختبار غير متاح حالياً'), 'Modal must show disabled state if quiz.id is empty');
 
-  const examPagePath = path.resolve(__dirname, '..', 'src', 'app', '(student)', 'courses', '[courseId]', 'exam', '[examId]', 'page.tsx');
-  const examCode = fs.readFileSync(examPagePath, 'utf8');
+  const examRunnerPath = path.resolve(__dirname, '..', 'src', 'features', 'exams', 'ExamRunnerView.tsx');
+  const examCode = fs.readFileSync(examRunnerPath, 'utf8');
   for (const forbidden of ['examStats', 'متوسط الدفعة', 'أعلى درجة', 'أدنى درجة', 'المكتملون']) {
-    assert.ok(!examCode.includes(forbidden), `Exam page must not expose ${forbidden}`);
+    assert.ok(!examCode.includes(forbidden), `Exam runner must not expose ${forbidden}`);
   }
-  assert.ok(examCode.includes('exam_title'), 'Exam page should read server exam_title');
+  assert.ok(examCode.includes('exam_title'), 'Exam runner should read server exam_title');
 });
 
 test('Course Mapper & Fallback Guards: never fabricates non-UUID quiz-/hw- or item_id exam links', async () => {
@@ -307,10 +311,10 @@ test('Course Mapper & Fallback Guards: never fabricates non-UUID quiz-/hw- or it
   assert.equal(validLec.homework.description, 'وصف الواجب من السيرفر');
   assert.equal(validLec.homework.questionsCount, 3);
 
-  const lectureItemCode = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'features', 'courses', 'LectureItem.tsx'), 'utf8');
-  assert.ok(lectureItemCode.includes('لم يتم إضافة كويز لهذه المحاضرة بعد'));
-  assert.ok(lectureItemCode.includes('لم يتم إضافة واجب لهذه المحاضرة بعد'));
-  assert.ok(lectureItemCode.includes('غير متاح حالياً'));
+  const accordionCode = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'features', 'courses', 'LectureSectionsAccordion.tsx'), 'utf8');
+  const assessActionsCode = fs.readFileSync(path.resolve(__dirname, '..', 'src', 'features', 'courses', 'LectureAssessmentActions.tsx'), 'utf8');
+  assert.ok(accordionCode.includes('لم يتم إضافة محتوى لهذه المحاضرة بعد.'));
+  assert.ok(assessActionsCode.includes('غير متاح حالياً'));
 });
 
 test('SQL Course Tree Auto-Recovery: handles unlinked exams, NULL lesson_items.exam_id & returns exam_title', async () => {

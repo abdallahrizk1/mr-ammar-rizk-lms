@@ -23,6 +23,15 @@ interface StudentDevicesAndForumTabProps {
   onRefresh: () => void;
 }
 
+function formatSessionRevokeReason(reason?: string | null): string {
+  if (reason === 'replaced_by_new_login') return 'طُردت بسبب دخول جهاز آخر';
+  if (reason === 'admin_kick') return 'طرد من الإدارة';
+  if (reason === 'password_change') return 'تغيير كلمة السر';
+  if (reason === 'logout') return 'تسجيل خروج';
+  if (reason === 'suspended') return 'إيقاف الحساب';
+  return 'منتهية';
+}
+
 export function StudentDevicesAndForumTab({
   studentId, sessions, manualUnlocks, unlockableCoursesTree, forumQuestions, onRefresh,
 }: StudentDevicesAndForumTabProps) {
@@ -33,7 +42,8 @@ export function StudentDevicesAndForumTab({
   const [imgErr, setImgErr] = useState('');
 
   const totalLogoutsToday = sessions.reduce((acc, s) => acc + (Number(s.logout_count_today) || 0), 0);
-  const hasSharingAlert = sessions.length > 2 || totalLogoutsToday >= 3;
+  const replacedSessionsCount = sessions.filter((s) => s.revoked_reason === 'replaced_by_new_login').length;
+  const hasSharingAlert = sessions.length > 2 || totalLogoutsToday >= 3 || replacedSessionsCount >= 2;
 
   const handleForceLogoutAll = async () => {
     setIsKicking(true);
@@ -95,9 +105,16 @@ export function StudentDevicesAndForumTab({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {sessions.map((s) => (
-              <div key={s.id} className="rounded-xl border border-slate-200/80 dark:border-teal-500/20 bg-slate-50/70 dark:bg-[#071719] p-3 text-xs space-y-1">
+              <div key={s.id} className="rounded-xl border border-slate-200/80 dark:border-teal-500/20 bg-slate-50/70 dark:bg-[#071719] p-3 text-xs space-y-1.5">
                 <div className="font-bold text-slate-900 dark:text-white flex items-center justify-between gap-2">
-                  <span className="truncate">{s.device_name} ({s.device_type})</span>
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="truncate">{s.device_name} ({s.device_type})</span>
+                    {s.is_active ? (
+                      <span className="shrink-0 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">نشطة الآن</span>
+                    ) : (
+                      <span className="shrink-0 rounded-full bg-slate-200/80 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-300">{formatSessionRevokeReason(s.revoked_reason)}</span>
+                    )}
+                  </div>
                   <span className="text-[10px] font-mono text-slate-500 shrink-0">{s.os_name} • {s.browser_name}</span>
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-3">

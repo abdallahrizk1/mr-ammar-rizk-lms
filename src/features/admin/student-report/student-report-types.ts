@@ -88,6 +88,7 @@ export interface StudentLoginSession {
   id: string; device_type: string; device_name: string; os_name: string; browser_name: string;
   logout_count_today: number; logout_count_week: number;
   last_logout_at: string | null; last_active_at: string; created_at: string;
+  is_active?: boolean; revoked_at?: string | null; revoked_reason?: string | null; client_device_id?: string | null;
 }
 
 export interface StudentForumQuestion {

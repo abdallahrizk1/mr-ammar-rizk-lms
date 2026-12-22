@@ -43,13 +43,17 @@ async function createTestDb(runTwice = false) {
 }
 
 async function execAs(db, role, uid, sql) {
-  await db.exec(`SET ROLE ${role}; SELECT set_config('request.uid', '${uid || ''}', false);`);
+  if (role === 'authenticated' && uid) {
+    await db.exec(`UPDATE public.profiles SET active_session_id = '${uid}' WHERE id = '${uid}' AND role = 'student' AND active_session_id IS NULL;`);
+  }
+  const jwtJson = role === 'authenticated' && uid ? JSON.stringify({ sub: uid, session_id: uid }) : '{}';
+  await db.exec(`SET ROLE ${role}; SELECT set_config('request.uid', '${uid || ''}', false); SELECT set_config('request.jwt', '${jwtJson}', false);`);
   try {
     const res = await db.exec(sql);
-    await db.exec(`RESET ROLE; SELECT set_config('request.uid', '', false);`);
+    await db.exec(`RESET ROLE; SELECT set_config('request.uid', '', false); SELECT set_config('request.jwt', '{}', false);`);
     return { success: true, rows: res[res.length - 1]?.rows };
   } catch (err) {
-    await db.exec(`RESET ROLE; SELECT set_config('request.uid', '', false);`);
+    await db.exec(`RESET ROLE; SELECT set_config('request.uid', '', false); SELECT set_config('request.jwt', '{}', false);`);
     return { success: false, error: err.message };
   }
 }

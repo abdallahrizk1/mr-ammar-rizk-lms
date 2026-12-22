@@ -3,9 +3,11 @@
 import React, { useState } from 'react';
 import { Shield, Smartphone, Laptop, Lock, CheckCircle2, AlertTriangle, History, KeyRound, Loader2, Eye, EyeOff } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
-import { verifyClientSession } from '@/lib/supabase/client-session';
+import { verifyClientSession, clearInvalidClientSession } from '@/lib/supabase/client-session';
 import { LoginSessionItem } from '@/lib/data/student-profile-data';
-import { normalizeDigits, phoneToVirtualEmail } from '@/lib/utils/input-normalizer';
+import { normalizeDigits } from '@/lib/utils/input-normalizer';
+import { getClientDevicePayload } from '@/lib/utils/device-session';
+import { changeStudentPasswordAction } from '@/app/actions/student-auth-actions';
 import { PaginationControls } from '@/components/ui/PaginationControls';
 
 interface SecurityAndSessionsTabProps {
@@ -45,16 +47,16 @@ export function SecurityAndSessionsTab({
     try {
       const supabase = createClient();
       const { user } = await verifyClientSession({ supabase });
-      const email = user?.email || (user?.phone ? phoneToVirtualEmail(user.phone) : (user?.user_metadata?.phone ? phoneToVirtualEmail(user.user_metadata.phone) : ''));
-      if (!email) { setStatusMsg({ type: 'error', text: 'تعذر التحقق من جلسة المستخدم' }); return; }
-      const { error: verifyErr } = await supabase.auth.signInWithPassword({ email, password: currentPassword });
-      if (verifyErr) { setStatusMsg({ type: 'error', text: 'كلمة السر الحالية غير صحيحة ❌' }); return; }
-      const { error: updateErr } = await supabase.auth.updateUser({ password: newPassword });
-      if (updateErr) {
-        setStatusMsg({ type: 'error', text: updateErr.message?.toLowerCase().includes('different') ? 'كلمة السر الجديدة يجب أن تكون مختلفة عن الحالية' : 'فشل تحديث كلمة السر، يرجى المحاولة مجدداً' });
+      if (!user?.id) { setStatusMsg({ type: 'error', text: 'تعذر التحقق من جلسة المستخدم' }); return; }
+      const res = await changeStudentPasswordAction(currentPassword, newPassword, getClientDevicePayload());
+      if (res.sessionRevoked) {
+        await clearInvalidClientSession(supabase, { preserveExamDrafts: true, redirectReason: 'session_replaced' });
         return;
       }
-      try { await supabase.auth.signOut({ scope: 'others' }); } catch {}
+      if (!res.success) {
+        setStatusMsg({ type: 'error', text: res.error || 'فشل تحديث كلمة السر، يرجى المحاولة مجدداً' });
+        return;
+      }
       setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
       setStatusMsg({ type: 'success', text: 'تم تحديث كلمة السر بنجاح وتأمين الجلسات الأخرى ✅' });
       setTimeout(() => setStatusMsg(null), 4000);
@@ -111,6 +113,9 @@ export function SecurityAndSessionsTab({
                     <Laptop className="h-4 w-4 text-slate-500" />
                   )}
                   <span>{sess.deviceName}</span>
+                  {sess.isActive && (
+                    <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 dark:text-emerald-300">الجلسة الحالية</span>
+                  )}
                 </div>
                 <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                   {sess.lastActive}
@@ -154,7 +159,10 @@ export function SecurityAndSessionsTab({
                     )}
                   </td>
                   <td className="py-2.5 px-2.5 font-semibold text-slate-900 dark:text-white">
-                    {sess.deviceName}
+                    <span>{sess.deviceName}</span>
+                    {sess.isActive && (
+                      <span className="mr-1.5 inline-block rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">الجلسة الحالية</span>
+                    )}
                   </td>
                   <td className="py-2.5 px-2.5 text-slate-600 dark:text-slate-300">{sess.os}</td>
                   <td className="py-2.5 px-2.5 text-slate-600 dark:text-slate-300">{sess.browser}</td>

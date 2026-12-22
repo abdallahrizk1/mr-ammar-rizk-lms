@@ -10,8 +10,13 @@ const WATCH_HISTORY_KEY = 'lms_student_watch_history_v4';
 const FORUM_POSTS_KEY = 'lms_student_forum_posts';
 const STUDENT_OWNER_KEY = 'lms_active_student_id';
 
-const LOCAL_STUDENT_PREFIXES = ['lms_lesson_pos_', 'lms_yt_pos_', 'lms_exam_draft_', 'lms_exam_answers_', 'lms_account_seen_'];
+const EXAM_DRAFT_PREFIXES = ['lms_exam_draft_', 'lms_exam_answers_'];
+const NON_EXAM_LOCAL_PREFIXES = ['lms_lesson_pos_', 'lms_yt_pos_', 'lms_account_seen_'];
 const SESSION_STUDENT_PREFIXES = ['active_lesson_'];
+
+export interface ClearStudentCachesOptions {
+  preserveExamDrafts?: boolean;
+}
 
 function removeMatchingStorageKeys(storage: Storage | undefined, prefixes: string[]): void {
   if (!storage) return;
@@ -28,15 +33,16 @@ function removeMatchingStorageKeys(storage: Storage | undefined, prefixes: strin
   });
 }
 
-export function clearStudentClientCaches(): void {
+export function clearStudentClientCaches(options?: ClearStudentCachesOptions): void {
   if (typeof window === 'undefined') return;
+  const preserveExamDrafts = Boolean(options?.preserveExamDrafts);
   try {
     if (typeof window.dispatchEvent === 'function' && typeof Event === 'function') {
       window.dispatchEvent(new Event('lms-clear-student-caches'));
     }
   } catch {}
   try {
-    [
+    const keysToRemove = [
       'lms_admin_auth_user',
       'last_notified_id',
       'lms_login_lockout_until',
@@ -46,9 +52,14 @@ export function clearStudentClientCaches(): void {
       EXAM_SUBMISSIONS_KEY,
       WATCH_HISTORY_KEY,
       FORUM_POSTS_KEY,
-      STUDENT_OWNER_KEY,
-    ].forEach((k) => localStorage.removeItem(k));
-    removeMatchingStorageKeys(localStorage, LOCAL_STUDENT_PREFIXES);
+    ];
+    // Preserve STUDENT_OWNER_KEY alongside exam drafts so a different student logging in later wipes them automatically
+    if (!preserveExamDrafts) keysToRemove.push(STUDENT_OWNER_KEY);
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+    removeMatchingStorageKeys(
+      localStorage,
+      preserveExamDrafts ? NON_EXAM_LOCAL_PREFIXES : [...NON_EXAM_LOCAL_PREFIXES, ...EXAM_DRAFT_PREFIXES]
+    );
   } catch {}
   try {
     if (typeof sessionStorage !== 'undefined') {

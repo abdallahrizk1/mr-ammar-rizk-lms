@@ -46,6 +46,8 @@ export interface LoginSessionItem {
   browser: string;
   lastActive: string;
   loginDate: string;
+  isActive?: boolean;
+  revokedReason?: string | null;
 }
 
 export const INITIAL_STUDENT_PROFILE: StudentProfile = {

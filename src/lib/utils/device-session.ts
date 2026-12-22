@@ -1,8 +1,37 @@
+export const CLIENT_DEVICE_ID_STORAGE_KEY = 'lms_client_device_id';
+
 export interface DetectedDeviceInfo {
   deviceType: 'Mobile' | 'Desktop';
   deviceName: string;
   osName: string;
   browserName: string;
+}
+
+export interface ClientDevicePayload extends DetectedDeviceInfo {
+  clientDeviceId: string | null;
+}
+
+export function getOrCreateClientDeviceId(): string | null {
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return null;
+  try {
+    const existing = (localStorage.getItem(CLIENT_DEVICE_ID_STORAGE_KEY) || '').trim();
+    if (existing.length >= 12) return existing.slice(0, 120);
+    const nextId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `dev-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    localStorage.setItem(CLIENT_DEVICE_ID_STORAGE_KEY, nextId);
+    return nextId;
+  } catch {
+    return null;
+  }
+}
+
+export function getClientDevicePayload(): ClientDevicePayload {
+  return {
+    ...detectBrowserDevice(),
+    clientDeviceId: getOrCreateClientDeviceId(),
+  };
 }
 
 export function detectBrowserDevice(): DetectedDeviceInfo {
@@ -49,12 +78,13 @@ export function detectBrowserDevice(): DetectedDeviceInfo {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function recordClientLoginSession(supabase: any): Promise<void> {
   try {
-    const info = detectBrowserDevice();
+    const info = getClientDevicePayload();
     await supabase.rpc('record_user_login_session', {
       p_device_type: info.deviceType,
       p_device_name: info.deviceName,
       p_os_name: info.osName,
       p_browser_name: info.browserName,
+      p_client_device_id: info.clientDeviceId,
     });
   } catch {
     // Non-blocking telemetry

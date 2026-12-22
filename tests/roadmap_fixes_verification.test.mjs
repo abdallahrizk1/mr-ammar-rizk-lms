@@ -377,7 +377,9 @@ test('Database Schema Fixes: zero missing FK indexes, locked mistakes ACL, domai
     [stId, bundleCourseId]
   );
 
+  await db.query(`UPDATE public.profiles SET active_session_id = $1 WHERE id = $1;`, [stId]);
   await db.query(`SELECT set_config('request.uid', $1, false);`, [stId]);
+  await db.query(`SELECT set_config('request.jwt', $1, false);`, [JSON.stringify({ sub: stId, session_id: stId })]);
   await db.exec(`SET LOCAL ROLE authenticated;`);
 
   const catalogRes = await db.query(`SELECT public.get_student_courses_catalog() AS cat;`);
@@ -396,6 +398,7 @@ test('Database Schema Fixes: zero missing FK indexes, locked mistakes ACL, domai
   assert.equal(sessRes.rows.length, 1);
   assert.equal(sessRes.rows[0].logout_count_today, 1);
 
+  await db.query(`SELECT public.upsert_login_session('Mobile', 'Android Mobile', 'Android', 'Chrome');`);
   const dashRes = await db.query(`SELECT public.get_student_dashboard_data() AS dash;`);
   assert.equal(typeof dashRes.rows[0].dash.student_stats.overall_progress_percentage, 'number');
   assert.equal(dashRes.rows[0].dash.student_stats.total_enrolled_lessons_count >= 1, true);
@@ -751,9 +754,11 @@ test('Curriculum Alignment: Prep 3 Sciences & Sec 1 Integrated Sciences grades, 
       ('bbbbbbbb-0000-4000-8000-000000000003', 'تأسيس عام', 'all', 'all', true);
   `);
   await db.exec(`
+    UPDATE public.profiles SET active_session_id = '${prepStudentId}' WHERE id = '${prepStudentId}';
     BEGIN;
     SET LOCAL ROLE authenticated;
     SELECT set_config('request.uid', '${prepStudentId}', true);
+    SELECT set_config('request.jwt', '${JSON.stringify({ sub: prepStudentId, session_id: prepStudentId })}', true);
     INSERT INTO public.forum_questions (student_id, grade_level, question_text)
     VALUES ('${prepStudentId}', 'prep_3', 'سؤال في الوحدة الأولى علوم تالتة إعدادي');
     COMMIT;

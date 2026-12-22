@@ -59,37 +59,38 @@ test('Account Tab Unread Logic: behaves like unread messages — clears immediat
   const storage = createMemoryStorage();
 
   const initialIds = {
+    comprehensive: [],
     quizzes: ['q-1'],
     homework: ['h-1'],
     watch_history: ['w-1'],
     mistakes: ['m-1', 'm-2', 'm-3'],
   };
 
-  // 1. First visit on default 'profile' tab -> all 4 sections show unread counts
+  // 1. First visit on default 'profile' tab -> all sections show unread counts
   const seen0 = mod.readSeenAccountTabs('student-a', storage);
   const counts0 = mod.computeAccountTabUnreadCounts(initialIds, seen0, 'profile');
-  assert.deepEqual(plain(counts0), { quizzes: 1, homework: 1, watch_history: 1, mistakes: 3 });
+  assert.deepEqual(plain(counts0), { comprehensive: 0, quizzes: 1, homework: 1, watch_history: 1, mistakes: 3 });
 
   // 2. Entering 'quizzes' marks q-1 as seen -> badge drops to 0 immediately
   const seenAfterQuizzes = mod.reconcileSeenAccountTabs(seen0, initialIds, 'quizzes');
   mod.writeSeenAccountTabs('student-a', seenAfterQuizzes, storage);
   assert.deepEqual(
     plain(mod.computeAccountTabUnreadCounts(initialIds, seenAfterQuizzes, 'quizzes')),
-    { quizzes: 0, homework: 1, watch_history: 1, mistakes: 3 }
+    { comprehensive: 0, quizzes: 0, homework: 1, watch_history: 1, mistakes: 3 }
   );
 
   // 3. Leaving 'quizzes' to 'security' or reloading preserves quizzes badge = 0
   const reloadedSeen = mod.readSeenAccountTabs('student-a', storage);
   assert.deepEqual(
     plain(mod.computeAccountTabUnreadCounts(initialIds, reloadedSeen, 'security')),
-    { quizzes: 0, homework: 1, watch_history: 1, mistakes: 3 }
+    { comprehensive: 0, quizzes: 0, homework: 1, watch_history: 1, mistakes: 3 }
   );
 
   // 4. A brand-new quiz attempt arrives -> only the 1 unseen item is counted (not total 2)
   const withNewQuiz = { ...initialIds, quizzes: ['q-2', 'q-1'] };
   assert.deepEqual(
     plain(mod.computeAccountTabUnreadCounts(withNewQuiz, reloadedSeen, 'security')),
-    { quizzes: 1, homework: 1, watch_history: 1, mistakes: 3 }
+    { comprehensive: 0, quizzes: 1, homework: 1, watch_history: 1, mistakes: 3 }
   );
 
   // 5. Entering 'mistakes', solving m-1 (pruned from seen), then getting m-1 wrong again -> alerts as 1 new unread
@@ -107,7 +108,7 @@ test('Account Tab Unread Logic: behaves like unread messages — clears immediat
   const studentBSeen = mod.readSeenAccountTabs('student-b', storage);
   assert.deepEqual(
     plain(mod.computeAccountTabUnreadCounts(initialIds, studentBSeen, 'profile')),
-    { quizzes: 1, homework: 1, watch_history: 1, mistakes: 3 }
+    { comprehensive: 0, quizzes: 1, homework: 1, watch_history: 1, mistakes: 3 }
   );
 
   // 7. Corrupted storage JSON never throws

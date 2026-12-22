@@ -9,7 +9,7 @@ import {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_SEGMENT_RE = /^[a-zA-Z0-9._/-]{1,220}$/;
 const ALLOWED_HLS_EXT_RE = /\.(?:m3u8|ts|m4s|mp4|aac|vtt|key)$/i;
-const FOUR_HOURS_SEC = 14400;
+const THIRTY_MINUTES_SEC = 1800;
 
 function extractObjectKeyFromMediaPath(raw: string): string | null {
   const trimmed = String(raw || '').trim();
@@ -63,7 +63,7 @@ async function rewriteHlsManifest(manifestText: string, itemId: string, baseDir:
         if (!resolved) return rawLine;
         const replacement = resolved.relFromBase.toLowerCase().endsWith('.m3u8')
           ? `/api/hls/${itemId}/${resolved.relFromBase}`
-          : await createR2DownloadPresignedUrl({ objectKey: resolved.key, expiresInSeconds: FOUR_HOURS_SEC });
+          : await createR2DownloadPresignedUrl({ objectKey: resolved.key, expiresInSeconds: THIRTY_MINUTES_SEC });
         return rawLine.replace(uriMatch[0], `URI="${replacement}"`);
       }
 
@@ -72,7 +72,7 @@ async function rewriteHlsManifest(manifestText: string, itemId: string, baseDir:
       if (resolved.relFromBase.toLowerCase().endsWith('.m3u8')) {
         return `/api/hls/${itemId}/${resolved.relFromBase}`;
       }
-      return createR2DownloadPresignedUrl({ objectKey: resolved.key, expiresInSeconds: FOUR_HOURS_SEC });
+      return createR2DownloadPresignedUrl({ objectKey: resolved.key, expiresInSeconds: THIRTY_MINUTES_SEC });
     })
   );
   return rewritten.join('\n');
@@ -103,6 +103,9 @@ export async function GET(
     const supabase = await createServerSupabase();
     const { data, error } = await supabase.rpc('get_authorized_lesson_item_content', { p_item_id: itemId });
     if (error || !data?.r2_path_or_url) {
+      if (String(error?.message || '').toUpperCase().includes('SESSION_REVOKED')) {
+        return NextResponse.json({ error: 'SESSION_REVOKED' }, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
+      }
       return NextResponse.json({ error: 'UNAUTHORIZED_OR_LOCKED' }, { status: 403 });
     }
     if (data.item_type && data.item_type !== 'video' && data.item_type !== 'solution_video') {
@@ -140,7 +143,7 @@ export async function GET(
       });
     }
 
-    const signedUrl = await createR2DownloadPresignedUrl({ objectKey: targetKey, expiresInSeconds: FOUR_HOURS_SEC });
+    const signedUrl = await createR2DownloadPresignedUrl({ objectKey: targetKey, expiresInSeconds: THIRTY_MINUTES_SEC });
     const redirectRes = NextResponse.redirect(signedUrl, 302);
     redirectRes.headers.set('Cache-Control', 'private, no-store');
     return redirectRes;

@@ -9,8 +9,9 @@ import { normalizeDigits, normalizePhoneNumber, sanitizePhoneInput } from '@/lib
 import { createClient } from '@/lib/supabase/client';
 import { clearStudentClientCaches, syncStudentStorageOwner } from '@/lib/utils/student-storage';
 import { resetClientSessionCache } from '@/lib/supabase/client-session';
-import { recordClientLoginSession, sanitizeSameOriginRedirect } from '@/lib/utils/device-session';
+import { getClientDevicePayload, sanitizeSameOriginRedirect } from '@/lib/utils/device-session';
 import { registerStudentAction } from '@/app/actions/auth-actions';
+import { claimCurrentStudentSessionAction } from '@/app/actions/student-auth-actions';
 import { DEFAULT_GRADE_LEVEL, getAllowedEducationTypesForGrade, isValidPlatformGrade } from '@/lib/utils/grades';
 import { GuideVideoButton } from '@/components/ui/GuideVideoButton';
 import { PLATFORM_GRADES, EDUCATION_TYPES, EGYPTIAN_GOVERNORATES, type FullRegisterInput } from './types';
@@ -125,12 +126,22 @@ export function MultiStepRegisterForm() {
     try {
       const supabase = createClient();
       const { data: signData, error: signErr } = await supabase.auth.signInWithPassword({ email: res.virtualEmail!, password: formData.password });
-      if (signErr || !signData?.user?.id) { setErrors({ submit: 'تم إنشاء الحساب، لكن تعذر الدخول تلقائياً. ادخل من صفحة الدخول.' }); setIsSubmitting(false); return; }
+      if (signErr || !signData?.user?.id || !signData?.session?.access_token) {
+        setErrors({ submit: 'تم إنشاء الحساب، لكن تعذر الدخول تلقائياً. ادخل من صفحة الدخول.' });
+        setIsSubmitting(false);
+        return;
+      }
+      const claimRes = await claimCurrentStudentSessionAction(getClientDevicePayload(), signData.session.access_token);
+      if (!claimRes.success) {
+        try { await supabase.auth.signOut({ scope: 'local' }); } catch {}
+        setErrors({ submit: 'تم إنشاء الحساب، لكن تعذر تفعيل الجلسة تلقائياً. ادخل من صفحة الدخول.' });
+        setIsSubmitting(false);
+        return;
+      }
       resetClientSessionCache();
       await queryClient.cancelQueries({ queryKey: ['navbar-auth-session'] });
       queryClient.clear();
       syncStudentStorageOwner(signData.user.id);
-      await recordClientLoginSession(supabase);
       await queryClient.invalidateQueries({ queryKey: ['navbar-auth-session'] });
     } catch { setErrors({ submit: 'تم إنشاء الحساب، ادخل يدوياً من صفحة الدخول.' }); setIsSubmitting(false); return; }
 

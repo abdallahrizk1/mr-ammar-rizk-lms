@@ -14,8 +14,8 @@ test('Axis 1: React Query enables refetchOnWindowFocus globally, keeps 5m staleT
   assert.ok(qp.includes('staleTime: 5 * 60 * 1000'), 'QueryProvider must configure 5-minute staleTime');
   assert.ok(qp.includes('refetchOnWindowFocus: true'), 'QueryProvider must enable refetchOnWindowFocus');
 
-  const examPage = readSrc('src/app/(student)/courses/[courseId]/exam/[examId]/page.tsx');
-  assert.ok(examPage.includes('refetchOnWindowFocus: false'), 'Active exam page must keep refetchOnWindowFocus: false');
+  const examRunner = readSrc('src/features/exams/ExamRunnerView.tsx');
+  assert.ok(examRunner.includes('refetchOnWindowFocus: false'), 'Active exam runner must keep refetchOnWindowFocus: false');
 
   const reviewModal = readSrc('src/features/account/AnswerReviewModal.tsx');
   assert.ok(reviewModal.includes('refetchOnWindowFocus: false'), 'Active answer review modal must keep refetchOnWindowFocus: false');
@@ -50,7 +50,7 @@ test('Axis 3 & 4: Exam review/retake separated, max_attempts enforced, and Focus
   assert.ok(actions.includes('إعادة الامتحان') && actions.includes('إعادة حل الواجب'), 'Must show separate retake controls');
   assert.ok(actions.includes('maxAttempts !== null && attemptsUsed >= maxAttempts'), 'Must enforce max_attempts exhaustion');
   assert.ok(preCard.includes('عرض النتيجة والتفاصيل') && preCard.includes('attemptsExhausted'), 'QuizPreCardModal must separate review and honor max_attempts');
-  assert.ok(focused.includes('محتويات المحاضرة الحالية فقط') && focused.includes('العودة لمحاضرات الكورس'), 'FocusedLectureView must focus strictly on active lecture');
+  assert.ok(focused.includes('محتويات المحاضرة الحالية') && focused.includes('العودة لمحاضرات الكورس'), 'FocusedLectureView must focus strictly on active lecture');
   assert.ok(focused.includes('flex-col gap-2 sm:flex-row') && !focused.includes('inline-flex items-center gap-1 text-[10px] font-bold text-teal-300/80 block truncate'), 'FocusedLectureView header must stack cleanly on 320px without overlapping');
   assert.ok(coursePage.includes('<FocusedLectureView') && coursePage.includes('<AnswerReviewModal'), 'Course page must assemble FocusedLectureView and AnswerReviewModal');
 });

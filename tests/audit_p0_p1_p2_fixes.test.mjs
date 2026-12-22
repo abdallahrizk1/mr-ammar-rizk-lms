@@ -55,13 +55,17 @@ async function createIsolatedDb() {
 }
 
 async function execAs(db, role, uid, sql) {
-  await db.exec(`SET ROLE ${role}; SELECT set_config('request.uid', '${uid || ''}', false);`);
+  if (role === 'authenticated' && uid) {
+    await db.exec(`UPDATE public.profiles SET active_session_id = '${uid}' WHERE id = '${uid}' AND role = 'student' AND active_session_id IS NULL;`);
+  }
+  const jwtJson = role === 'authenticated' && uid ? JSON.stringify({ sub: uid, session_id: uid }) : '{}';
+  await db.exec(`SET ROLE ${role}; SELECT set_config('request.uid', '${uid || ''}', false); SELECT set_config('request.jwt', '${jwtJson}', false);`);
   try {
     const res = await db.exec(sql);
-    await db.exec(`RESET ROLE; SELECT set_config('request.uid', '', false);`);
+    await db.exec(`RESET ROLE; SELECT set_config('request.uid', '', false); SELECT set_config('request.jwt', '{}', false);`);
     return { ok: true, rows: res[res.length - 1]?.rows };
   } catch (err) {
-    await db.exec(`RESET ROLE; SELECT set_config('request.uid', '', false);`);
+    await db.exec(`RESET ROLE; SELECT set_config('request.uid', '', false); SELECT set_config('request.jwt', '{}', false);`);
     return { ok: false, code: err.code, error: err.message };
   }
 }
@@ -1006,7 +1010,7 @@ test('Reviewer Regressions — HLS Proxy Hardening, Receipt Prefix, Admin Sessio
     assert.ok(rewritten.includes('https://signed.r2/videos/c1/l1/v1/audio/seg_001.ts'));
     assert.ok(rewritten.includes('URI="https://signed.r2/videos/c1/l1/v1/enc.key"'));
     assert.equal(rewritten.includes('https://signed.r2/videos/c1/escape.ts'), false, 'Out-of-prefix ../ URI must never be signed');
-    assert.ok(signedCalls.length >= 2 && signedCalls.every((c) => c.expiresInSeconds === 14400), 'Segments & keys must be signed with 4h (14400s) TTL');
+    assert.ok(signedCalls.length >= 2 && signedCalls.every((c) => c.expiresInSeconds === 1800), 'Segments & keys must be signed with 30m (1800s) TTL');
 
     const segRedirect = await hlsRoute.GET(new Request('http://localhost/api/hls/11111111-1111-4111-8111-111111111111/audio/seg_001.ts'), {
       params: Promise.resolve({ itemId: '11111111-1111-4111-8111-111111111111', segment: ['audio', 'seg_001.ts'] }),
@@ -1086,11 +1090,11 @@ test('Reviewer Regressions — HLS Proxy Hardening, Receipt Prefix, Admin Sessio
     assert.ok(staffActions.includes("ban_duration: '876000h'"));
 
     const lectureItem = read('src/features/courses/LectureItem.tsx');
-    assert.equal((lectureItem.match(/extraPdfs \|\| \[\]\)\.map/g) || []).length, 1, 'extraPdfs must render once inside expanded body only');
+    assert.equal((lectureItem.match(/<LectureSectionsAccordion/g) || []).length, 1, 'LectureItem must render LectureSectionsAccordion once inside expanded body only');
     assert.equal(lectureItem.includes('buildPrintableDocumentHtml'), false);
 
     const focusedView = read('src/features/courses/FocusedLectureView.tsx');
-    assert.ok(focusedView.includes('extraVideos') && focusedView.includes('extraPdfs'));
+    assert.ok(focusedView.includes('<LectureSectionsAccordion'));
     assert.equal(focusedView.includes('buildPrintableDocumentHtml'), false);
 
     const coursePage = read('src/app/(student)/courses/[courseId]/page.tsx');
@@ -1172,8 +1176,8 @@ test('Reviewer Regressions — HLS Proxy Hardening, Receipt Prefix, Admin Sessio
     const assessActionsSrc = read('src/features/courses/LectureAssessmentActions.tsx');
     assert.ok(assessActionsSrc.includes('isQuiz && exam.isPassed'), 'LectureAssessmentActions must restrict needsHigherForNext warning to quizzes only');
 
-    const examPage = read('src/app/(student)/courses/[courseId]/exam/[examId]/page.tsx');
-    assert.ok(examPage.includes('hydratedStorageKey !== storageKey'));
+    const examRunner = read('src/features/exams/ExamRunnerView.tsx');
+    assert.ok(examRunner.includes('hydratedStorageKey !== storageKey'));
 
     const forumCard = read('src/features/forum/ForumPostCard.tsx');
     assert.ok(forumCard.includes('TRUSTED_R2_HOST'));
