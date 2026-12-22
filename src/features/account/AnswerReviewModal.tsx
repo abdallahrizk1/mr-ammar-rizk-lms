@@ -9,13 +9,10 @@ import { exportAttemptReviewSheetHtml } from './review-sheet-exporter';
 import { EssayReviewPanel, type EssayReviewMediaUrls } from './EssayReviewPanel';
 import { getEssaySignedMediaUrlsAction } from '@/app/actions/essay-media-actions';
 import { ImageLightboxModal } from '@/components/ui/ImageLightboxModal';
+import { QueryErrorState } from '@/components/ui/QueryErrorState';
+import { attachErrorMeta, getFriendlyQueryErrorMessage, NonRetryableQueryError } from '@/lib/supabase/query-error';
 
-interface AnswerReviewModalProps {
-  attemptId?: string;
-  result?: ExamResultSummary;
-  examName?: string;
-  onClose: () => void;
-}
+interface AnswerReviewModalProps { attemptId?: string; result?: ExamResultSummary; examName?: string; onClose: () => void; }
 
 const OPTION_KEYS = ['a', 'b', 'c', 'd'] as const;
 const OPTION_LABELS = ['( أ )', '( ب )', '( ج )', '( د )'];
@@ -28,14 +25,11 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
   const isValidAttemptUuid = Boolean(effectiveAttemptId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(effectiveAttemptId));
   const title = examName || result?.examName || 'مراجعة نموذج الإجابة';
 
-  const { data: reviewQueryResult, isLoading } = useQuery<{
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    data: any; error: string | null;
-  }>({
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: reviewData, isLoading, isError, error, isFetching, refetch } = useQuery<any>({
     queryKey: ['attempt-review', effectiveAttemptId], enabled: isValidAttemptUuid,
     queryFn: () => fetchRawAttemptReview(effectiveAttemptId!), staleTime: 5 * 60 * 1000, gcTime: 10 * 60 * 1000, refetchOnWindowFocus: false,
   });
-  const reviewData = reviewQueryResult?.data ?? null; const errorMsg = reviewQueryResult?.error ?? null;
   const showBanner = (msg: string) => { setBannerMsg(msg); setTimeout(() => setBannerMsg(null), 3500); };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -50,11 +44,16 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
   });
 
   const hasEssay = rawQuestions.some((q) => q.question_type === 'essay');
-  const { data: signedMedia } = useQuery<EssayReviewMediaUrls>({
+  const { data: signedMedia, isError: isMediaError, isFetching: isRetryingMedia, refetch: refetchMedia } = useQuery<EssayReviewMediaUrls>({
     queryKey: ['attempt-essay-media', effectiveAttemptId, reviewData?.answers_revealed],
     enabled: Boolean(isValidAttemptUuid && hasEssay), staleTime: 10 * 60 * 1000, gcTime: 15 * 60 * 1000, refetchOnWindowFocus: false,
     queryFn: async () => {
       const res = await getEssaySignedMediaUrlsAction({ attemptId: effectiveAttemptId! });
+      if (!res.success) {
+        const msg = res.error || 'تعذر تحميل مرفقات الإجابة المقالية';
+        if (msg.includes('غير مصرح') || msg.includes('غير صالح')) throw new NonRetryableQueryError(msg, 'FORBIDDEN', false);
+        throw attachErrorMeta(new Error(msg), { status: 503 });
+      }
       return { imageUrls: res.imageUrls || {}, voiceUrls: res.voiceUrls || {}, modelUrls: res.modelUrls || {} };
     },
   });
@@ -82,7 +81,6 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
   return (
     <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm ${isFullWindow ? 'p-0' : 'p-0 sm:p-4'}`} dir="rtl">
       <div className={`flex flex-col bg-white dark:bg-[#091D20] shadow-2xl overflow-hidden transition-all ${isFullWindow ? 'h-[100dvh] w-screen rounded-none border-0' : 'h-[100dvh] sm:h-auto sm:max-h-[90dvh] w-full sm:max-w-3xl rounded-none sm:rounded-3xl border-0 sm:border border-slate-200 dark:border-teal-500/30'}`}>
-        {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-2 p-3 sm:p-4 border-b border-slate-100 dark:border-teal-500/20 bg-bio-teal/5">
           <div className="min-w-0">
             <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-emerald-300 truncate">نموذج إجابة: {title}</h2>
@@ -126,15 +124,12 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
           </div>
         )}
 
-        {/* Security Message if answers not revealed */}
         {!answersRevealed && (
           <div className="flex items-start gap-2.5 bg-amber-500/15 border-b border-amber-500/30 p-3 text-xs text-amber-900 dark:text-amber-200 font-bold leading-relaxed">
             <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
             <span>{reviewData?.message || 'تظهر الإجابات الصحيحة النموذجية فور اجتيازك لنسبة النجاح المطلوبة (50%) في الوقت المحدد لمنع الغش قبل الإعادة'}</span>
           </div>
         )}
-
-        {/* 3 Smart Filters (Visible only when answers revealed) */}
         {answersRevealed && (
           <div className="p-2 sm:p-3 bg-slate-50 dark:bg-[#071719] border-b border-slate-100 dark:border-teal-500/15">
             <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
@@ -157,15 +152,14 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
           </div>
         )}
 
-        {/* Question Body */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
           {isLoading ? (
             <div className="py-12 text-center text-xs font-bold text-slate-500">
               <div className="h-7 w-7 animate-spin rounded-full border-2 border-bio-teal border-t-transparent mx-auto mb-2" />
               جارٍ تحميل نموذج الإجابة...
             </div>
-          ) : errorMsg ? (
-            <div className="py-12 text-center text-xs font-bold text-rose-500">{errorMsg}</div>
+          ) : isError && !reviewData ? (
+            <QueryErrorState message={getFriendlyQueryErrorMessage(error, 'تعذر تحميل نموذج الإجابة حالياً.')} onRetry={() => void refetch()} isRetrying={isFetching} />
           ) : !activeQuestion ? (
             <div className="py-12 text-center text-xs font-bold text-slate-400">لا توجد أسئلة تطابق هذا الفلتر</div>
           ) : (
@@ -195,7 +189,10 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
               <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-relaxed">{activeQuestion.question_text}</p>
 
               {activeQuestion.question_type === 'essay' ? (
-                <EssayReviewPanel question={activeQuestion} answersRevealed={answersRevealed} mediaUrls={mediaUrls} onZoomImage={setLightboxUrl} />
+                <>
+                  {isMediaError && <QueryErrorState compact message="تعذر تحميل صور أو صوتيات التصحيح المقالي." onRetry={() => void refetchMedia()} isRetrying={isRetryingMedia} />}
+                  <EssayReviewPanel question={activeQuestion} answersRevealed={answersRevealed} mediaUrls={mediaUrls} onZoomImage={setLightboxUrl} />
+                </>
               ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                   {OPTION_KEYS.map((opt, oIdx) => {
@@ -224,7 +221,6 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
           )}
         </div>
 
-        {/* Footer Navigation */}
         {filteredQuestions.length > 0 && (
           <div className="flex items-center justify-between p-3 sm:p-4 bg-slate-50 dark:bg-[#071719] border-t border-slate-100 dark:border-teal-500/20 gap-2">
             <button type="button" disabled={currentIndex === 0} onClick={() => setCurrentIndex((p) => Math.max(0, p - 1))} className="inline-flex items-center gap-1 rounded-xl border border-slate-300 dark:border-teal-500/30 px-3 py-1.5 text-xs font-bold disabled:opacity-30 transition">
@@ -237,10 +233,7 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
           </div>
         )}
       </div>
-
-      {lightboxUrl && (
-        <ImageLightboxModal imageUrl={lightboxUrl} altText={activeQuestion?.question_text} onClose={() => setLightboxUrl(null)} />
-      )}
+      {lightboxUrl && <ImageLightboxModal imageUrl={lightboxUrl} altText={activeQuestion?.question_text} onClose={() => setLightboxUrl(null)} />}
     </div>
   );
 }

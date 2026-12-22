@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AlertCircle } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
+import { attachErrorMeta } from '@/lib/supabase/query-error';
 import { ExamRunnerView } from '@/features/exams/ExamRunnerView';
 import { ComprehensiveExamEntryCard, type ComprehensiveExamEntryPayload } from '@/features/exams/ComprehensiveExamEntryCard';
 import { AnswerReviewModal } from '@/features/account/AnswerReviewModal';
@@ -34,7 +35,8 @@ export default function ComprehensiveExamPage({ params }: PageProps) {
     queryFn: async () => {
       const supabase = createClient();
       const { data, error } = await supabase.rpc('get_comprehensive_exam_entry', { p_exam_id: examId });
-      if (error || !data) throw new Error(error?.message || 'LOAD_FAILED');
+      if (error) throw attachErrorMeta(new Error('تعذر تحميل بيانات الامتحان الشامل حالياً'), error);
+      if (!data) throw new Error('تعذر تحميل بيانات الامتحان الشامل حالياً');
       return data as ComprehensiveExamEntryPayload;
     },
   });

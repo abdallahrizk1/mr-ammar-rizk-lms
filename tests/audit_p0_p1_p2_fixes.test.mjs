@@ -1192,15 +1192,20 @@ test('Reviewer Regressions — HLS Proxy Hardening, Receipt Prefix, Admin Sessio
 
     // Behavioral check: loadStudentAccountData throws ACCOUNT_LOAD_FAILED on transient DB failure and clears session on ACCOUNT_SUSPENDED
     let clearedInvalidSession = 0;
+    const mockClientSession = {
+      verifyClientSession: async () => ({ user: { id: 'stu-err', user_metadata: {} }, transientError: false }),
+      handleProtectedRpcAuthFailure: async () => false,
+      clearInvalidClientSession: async () => { clearedInvalidSession += 1; },
+      isAuthOrPermissionError: () => false,
+      isSessionRevokedError: () => false,
+      isAccountSuspendedError: () => false,
+      isTransientAuthError: () => false,
+    };
+    const queryErrorMod = transpileTs('src/lib/supabase/query-error.ts', (s) => (s === './client-session' ? mockClientSession : require(s)));
     const acctLoaderMod = transpileTs('src/features/account/account-data-loader.ts', (s) => {
       if (s === '@/lib/supabase/client') return { createClient: () => ({}) };
-      if (s === '@/lib/supabase/client-session') {
-        return {
-          verifyClientSession: async () => ({ user: { id: 'stu-err', user_metadata: {} }, transientError: false }),
-          handleProtectedRpcAuthFailure: async () => false,
-          clearInvalidClientSession: async () => { clearedInvalidSession += 1; },
-        };
-      }
+      if (s === '@/lib/supabase/client-session') return mockClientSession;
+      if (s === '@/lib/supabase/query-error') return queryErrorMod;
       if (s === './account-mappers') return { formatGrade: (g) => g, formatStudyType: (t) => t, optToIndex: () => 0, summarizeExamAttempts: () => ({ quizResults: [], homeworkResults: [], uniqueQuizzesTakenCount: 0, quizzesPassedCount: 0, hasUnrevealedQuizMistakes: false, hasUnrevealedHomeworkMistakes: false }) };
       return require(s);
     });

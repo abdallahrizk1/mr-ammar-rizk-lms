@@ -7,48 +7,45 @@ import { CoursesFilterType } from '@/features/courses/courses-types';
 import { CourseCard } from '@/features/courses/CourseCard';
 import { CourseItem } from '@/lib/data/courses-types';
 import { createClient } from '@/lib/supabase/client';
-import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { verifyClientSession } from '@/lib/supabase/client-session';
+import { throwHandledQueryError, getFriendlyQueryErrorMessage } from '@/lib/supabase/query-error';
 import { formatGradeLevel } from '@/lib/utils/grades';
+import { QueryErrorState } from '@/components/ui/QueryErrorState';
 
 export default function StudentCoursesPage() {
   const [selectedFilter, setSelectedFilter] = useState<CoursesFilterType | null>(null);
 
-  const { data: coursesList = [], isLoading } = useQuery<CourseItem[]>({
+  const { data: coursesList = [], isLoading, isError, error, isFetching, refetch } = useQuery<CourseItem[]>({
     queryKey: ['student-courses-list'],
     queryFn: async () => {
-      try {
-        const supabase = createClient();
-        await verifyClientSession({ supabase });
-        const { data, error } = await supabase.rpc('get_student_courses_catalog');
-        if (error) {
-          await handleProtectedRpcAuthFailure(error, supabase);
-          return [];
-        }
-        if (!Array.isArray(data)) return [];
-
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        return data.map((c: any) => ({
-          id: c.id,
-          title: c.title,
-          tagline: c.description || 'العلوم (تالتة إعدادي) والعلوم المتكاملة (أولى ثانوي)',
-          description: c.description || '',
-          grade: formatGradeLevel(c.grade_level),
-          price: Number(c.price || 0),
-          priceFormatted: Number(c.price || 0) === 0 ? 'مجاني' : `${c.price} ج.م`,
-          isComprehensive: !!c.is_bundle,
-          isEnrolled: !!c.is_enrolled,
-          isFree: !!c.is_free,
-          hiddenInMyCourses: !!c.hidden_in_my_courses,
-          isTemporary: !!c.is_temporary,
-          isSuggested: !!c.is_suggested,
-          progress: Number(c.progress || 0),
-          bannerImage: c.thumbnail_url || '/images/teacher-circle.png',
-          lecturesCount: Number(c.lectures_count || 0),
-          modules: [],
-        }));
-      } catch {
-        return [];
+      const supabase = createClient();
+      await verifyClientSession({ supabase, skipGetUser: true });
+      const { data, error: rpcErr } = await supabase.rpc('get_student_courses_catalog');
+      if (rpcErr) {
+        await throwHandledQueryError(rpcErr, supabase, 'تعذر تحميل قائمة الكورسات حالياً');
       }
+      if (!Array.isArray(data)) return [];
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return data.map((c: any) => ({
+        id: c.id,
+        title: c.title,
+        tagline: c.description || 'العلوم (تالتة إعدادي) والعلوم المتكاملة (أولى ثانوي)',
+        description: c.description || '',
+        grade: formatGradeLevel(c.grade_level),
+        price: Number(c.price || 0),
+        priceFormatted: Number(c.price || 0) === 0 ? 'مجاني' : `${c.price} ج.م`,
+        isComprehensive: !!c.is_bundle,
+        isEnrolled: !!c.is_enrolled,
+        isFree: !!c.is_free,
+        hiddenInMyCourses: !!c.hidden_in_my_courses,
+        isTemporary: !!c.is_temporary,
+        isSuggested: !!c.is_suggested,
+        progress: Number(c.progress || 0),
+        bannerImage: c.thumbnail_url || '/images/teacher-circle.png',
+        lecturesCount: Number(c.lectures_count || 0),
+        modules: [],
+      }));
     },
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
@@ -112,8 +109,23 @@ export default function StudentCoursesPage() {
         </div>
       </div>
 
+      {isError && coursesList.length > 0 && (
+        <QueryErrorState
+          compact
+          message="تعذر تحديث قائمة الكورسات، يتم عرض آخر نسخة محفوظة."
+          onRetry={() => void refetch()}
+          isRetrying={isFetching}
+        />
+      )}
+
       {isLoading ? (
         <div className="py-12 text-center text-xs font-bold text-slate-400">جارٍ تحميل الكورسات من قاعدة البيانات...</div>
+      ) : isError && coursesList.length === 0 ? (
+        <QueryErrorState
+          message={getFriendlyQueryErrorMessage(error, 'تعذر تحميل قائمة الكورسات حالياً، تأكد من اتصالك بالإنترنت.')}
+          onRetry={() => void refetch()}
+          isRetrying={isFetching}
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
           {filteredCourses.length === 0 ? (

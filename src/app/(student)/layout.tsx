@@ -9,7 +9,7 @@ import { CollapsibleSidebar } from '@/components/layout/CollapsibleSidebar';
 import { GranularErrorBoundary } from '@/components/ui/GranularErrorBoundary';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession } from '@/lib/supabase/client-session';
-import { PLATFORM_SETTINGS_QUERY_KEY, fetchPlatformSettings } from '@/lib/utils/platform-settings';
+import { PLATFORM_SETTINGS_QUERY_KEY, PLATFORM_SETTINGS_STALE_TIME_MS, fetchPlatformSettings } from '@/lib/utils/platform-settings';
 
 export default function StudentLayout({
   children,
@@ -25,7 +25,7 @@ export default function StudentLayout({
   const { data: settings } = useQuery({
     queryKey: PLATFORM_SETTINGS_QUERY_KEY,
     queryFn: fetchPlatformSettings,
-    staleTime: 5 * 60 * 1000,
+    staleTime: PLATFORM_SETTINGS_STALE_TIME_MS,
   });
 
   useEffect(() => {
@@ -85,7 +85,7 @@ export default function StudentLayout({
       <TopNavbar isLoggedIn={!isPublicCourseRoute} />
 
       <div className="flex flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 mt-2.5 sm:mt-3 mb-6 gap-3 sm:gap-4">
-        <CollapsibleSidebar className="hidden md:flex rounded-2xl shadow-sm h-[calc(100vh-80px)] sticky top-16 shrink-0" />
+        <CollapsibleSidebar isLoggedIn={!isPublicCourseRoute} className="hidden md:flex rounded-2xl shadow-sm h-[calc(100vh-80px)] sticky top-16 shrink-0" />
 
         <main className="flex-1 min-w-0 overflow-y-auto">
           {isMaintenance ? (

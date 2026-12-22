@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/client';
 import { extractYouTubeVideoId } from '@/lib/utils/youtube-url';
 
 export const PLATFORM_SETTINGS_QUERY_KEY = ['platform_settings'] as const;
+export const PLATFORM_SETTINGS_STALE_TIME_MS = 5 * 60 * 1000;
 
 export type GuideVideoSlot =
   | 'welcome_intro'
@@ -110,16 +111,26 @@ export interface PlatformSettingsRow {
 export const DEFAULT_REFUND_POLICY =
   'يحق للطالب استرداد قيمة الاشتراك خلال 48 ساعة من التفعيل في حال عدم مشاهدة أكثر من محاضرة واحدة.';
 
+export function getConfiguredWalletNumbers(settings?: PlatformSettingsRow | null): string[] {
+  if (!Array.isArray(settings?.vodafone_cash_numbers)) return [];
+  return settings.vodafone_cash_numbers
+    .map((n) => String(n || '').trim())
+    .filter((n) => Boolean(n) && !/^010{8,9}$/.test(n));
+}
+
+export function getConfiguredInstapayAddress(settings?: PlatformSettingsRow | null): string | null {
+  const val = String(settings?.instapay_address || '').trim();
+  if (!val || val.toLowerCase() === 'ammar-rizk@instapay') return null;
+  return val;
+}
+
 export async function fetchPlatformSettings(): Promise<PlatformSettingsRow | null> {
-  try {
-    const supabase = createClient();
-    const { data } = await supabase
-      .from('platform_settings')
-      .select('maintenance_mode, support_whatsapp, vodafone_cash_numbers, instapay_address, refund_policy_text, guide_videos, social_links')
-      .limit(1)
-      .maybeSingle();
-    return (data as PlatformSettingsRow | null) ?? null;
-  } catch {
-    return null;
-  }
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from('platform_settings')
+    .select('maintenance_mode, support_whatsapp, vodafone_cash_numbers, instapay_address, refund_policy_text, guide_videos, social_links')
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return (data as PlatformSettingsRow | null) ?? null;
 }

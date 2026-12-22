@@ -10,7 +10,9 @@ import { NewQuestionModal } from '@/features/forum/NewQuestionModal';
 import { loadStudentForumQuestions } from '@/features/forum/forum-loader';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { getFriendlyQueryErrorMessage } from '@/lib/supabase/query-error';
 import { PaginationControls } from '@/components/ui/PaginationControls';
+import { QueryErrorState } from '@/components/ui/QueryErrorState';
 
 const PAGE_SIZE = 10;
 
@@ -23,13 +25,10 @@ export default function StudentForumPage() {
   const [errorToast, setErrorToast] = useState('');
   const queryClient = useQueryClient();
 
-  const { data: forumData, isLoading, refetch } = useQuery({
+  const { data: forumData, isLoading, isError, error, isFetching, refetch } = useQuery({
     queryKey: ['student-forum-questions'],
     queryFn: () => loadStudentForumQuestions(),
-    staleTime: (query) => {
-      const d = query.state.data;
-      return !d || d.unauthenticated || d.error ? 0 : 5 * 60 * 1000;
-    },
+    staleTime: (query) => (!query.state.data || query.state.data.unauthenticated ? 0 : 5 * 60 * 1000),
     gcTime: 10 * 60 * 1000,
   });
 
@@ -86,21 +85,20 @@ export default function StudentForumPage() {
     }
   };
 
+  if (isError && !forumData) {
+    return (
+      <QueryErrorState
+        message={getFriendlyQueryErrorMessage(error, 'تعذر تحميل أسئلة المنتدى حالياً، تأكد من اتصالك بالإنترنت.')}
+        onRetry={() => void refetch()}
+        isRetrying={isFetching}
+      />
+    );
+  }
+
   if (isLoading || !forumData || forumData.unauthenticated) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-xs sm:text-sm font-bold text-slate-500 dark:border-teal-500/20 dark:bg-[#091D20] dark:text-slate-300" dir="rtl">
         جارٍ التحقق وتحميل المنتدى العلمي...
-      </div>
-    );
-  }
-
-  if (forumData.error) {
-    return (
-      <div className="rounded-2xl border border-rose-200 bg-white p-8 text-center space-y-3 dark:border-rose-500/30 dark:bg-[#091D20]" dir="rtl">
-        <p className="text-sm font-bold text-rose-600 dark:text-rose-400">{forumData.error}</p>
-        <button type="button" onClick={() => refetch()} className="rounded-xl bg-bio-teal px-4 py-2 text-xs font-bold text-white hover:bg-bio-deep transition">
-          إعادة المحاولة
-        </button>
       </div>
     );
   }
@@ -123,6 +121,14 @@ export default function StudentForumPage() {
 
   return (
     <div className="space-y-3 sm:space-y-4" dir="rtl">
+      {isError && (
+        <QueryErrorState
+          compact
+          message="تعذر تحديث أسئلة المنتدى، يتم عرض آخر نسخة محفوظة."
+          onRetry={() => void refetch()}
+          isRetrying={isFetching}
+        />
+      )}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20]">
         <div>
           <h1 className="text-sm sm:text-base font-black text-slate-900 dark:text-emerald-300 flex items-center gap-2">

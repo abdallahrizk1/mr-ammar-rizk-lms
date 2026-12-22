@@ -8,16 +8,18 @@ import { useQuery } from '@tanstack/react-query';
 import { STUDENT_DASHBOARD_QUERY_KEY, fetchStudentDashboardData } from '@/lib/utils/student-dashboard-query';
 import { WeeklyActivityChart } from '@/features/dashboard/WeeklyActivityChart';
 import { ComprehensiveExamSpotlight, type DashboardComprehensiveExamItem } from '@/features/dashboard/ComprehensiveExamSpotlight';
+import { QueryErrorState } from '@/components/ui/QueryErrorState';
+import { getFriendlyQueryErrorMessage } from '@/lib/supabase/query-error';
 
 export default function StudentDashboardPage() {
   const router = useRouter();
 
-  const { data: dashboardData, isLoading, refetch } = useQuery({
+  const { data: dashboardData, isLoading, isError, error, isFetching, refetch } = useQuery({
     queryKey: STUDENT_DASHBOARD_QUERY_KEY,
     queryFn: fetchStudentDashboardData,
     staleTime: (query) => {
-      const d = query.state.data as { __unauthenticated?: boolean; __error?: string } | undefined;
-      return !d || d.__unauthenticated || d.__error ? 0 : 5 * 60 * 1000;
+      const d = query.state.data as { __unauthenticated?: boolean } | undefined;
+      return !d || d.__unauthenticated ? 0 : 5 * 60 * 1000;
     },
     gcTime: 10 * 60 * 1000,
   });
@@ -28,25 +30,20 @@ export default function StudentDashboardPage() {
     }
   }, [dashboardData, router]);
 
+  if (isError && !dashboardData) {
+    return (
+      <QueryErrorState
+        message={getFriendlyQueryErrorMessage(error, 'تعذر تحميل بيانات لوحة التحكم حالياً، تأكد من اتصالك بالإنترنت.')}
+        onRetry={() => void refetch()}
+        isRetrying={isFetching}
+      />
+    );
+  }
+
   if (isLoading || !dashboardData || dashboardData.__unauthenticated) {
     return (
       <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-xs sm:text-sm font-bold text-slate-500 dark:border-teal-500/20 dark:bg-[#091D20] dark:text-slate-300" dir="rtl">
         جارٍ التحقق وتحميل لوحة التحكم...
-      </div>
-    );
-  }
-
-  if (dashboardData.__error) {
-    return (
-      <div className="rounded-2xl border border-rose-200 bg-white p-8 text-center space-y-3 dark:border-rose-500/30 dark:bg-[#091D20]" dir="rtl">
-        <p className="text-sm font-bold text-rose-600 dark:text-rose-400">{dashboardData.__error}</p>
-        <button
-          type="button"
-          onClick={() => refetch()}
-          className="rounded-xl bg-bio-teal px-4 py-2 text-xs font-bold text-white hover:bg-bio-deep transition"
-        >
-          إعادة المحاولة
-        </button>
       </div>
     );
   }
@@ -67,12 +64,20 @@ export default function StudentDashboardPage() {
 
   return (
     <div className="space-y-3 sm:space-y-4" dir="rtl">
+      {isError && (
+        <QueryErrorState
+          compact
+          message="تعذر تحديث بيانات لوحة التحكم، يتم عرض آخر نسخة محفوظة."
+          onRetry={() => void refetch()}
+          isRetrying={isFetching}
+        />
+      )}
       <ComprehensiveExamSpotlight exams={comprehensiveExams} />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-2.5">
         <div className="flex items-center justify-between rounded-xl bg-[#134647] dark:bg-[#0D2628] dark:border dark:border-teal-500/20 p-2.5 sm:p-3 text-white shadow-sm transition">
           <div>
-            <div className="text-lg sm:text-xl font-black">{isLoading ? '...' : stats.completed_lessons_count}</div>
+            <div className="text-lg sm:text-xl font-black">{stats.completed_lessons_count}</div>
             <div className="text-xs font-semibold mt-0.5 text-teal-100">محاضرات مكتملة</div>
           </div>
           <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-white/10">
@@ -82,7 +87,7 @@ export default function StudentDashboardPage() {
 
         <div className="flex items-center justify-between rounded-xl bg-[#134647] dark:bg-[#0D2628] dark:border dark:border-teal-500/20 p-2.5 sm:p-3 text-white shadow-sm transition">
           <div>
-            <div className="text-lg sm:text-xl font-black">{isLoading ? '...' : enrolledCourses.length}</div>
+            <div className="text-lg sm:text-xl font-black">{enrolledCourses.length}</div>
             <div className="text-xs font-semibold mt-0.5 text-teal-100">كورساتك المشترك بها</div>
           </div>
           <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-white/10">
@@ -92,7 +97,7 @@ export default function StudentDashboardPage() {
 
         <div className="flex items-center justify-between rounded-xl bg-[#134647] dark:bg-[#0D2628] dark:border dark:border-teal-500/20 p-2.5 sm:p-3 text-white shadow-sm transition">
           <div>
-            <div className="text-lg sm:text-xl font-black">{isLoading ? '...' : stats.mistakes_count}</div>
+            <div className="text-lg sm:text-xl font-black">{stats.mistakes_count}</div>
             <div className="text-xs font-semibold mt-0.5 text-teal-100">أسئلة بنك الأخطاء</div>
           </div>
           <div className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-white/10">

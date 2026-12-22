@@ -3,7 +3,8 @@
 import React from 'react';
 import { HelpCircle, X, MessageSquare } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { PLATFORM_SETTINGS_QUERY_KEY, fetchPlatformSettings } from '@/lib/utils/platform-settings';
+import { PLATFORM_SETTINGS_QUERY_KEY, PLATFORM_SETTINGS_STALE_TIME_MS, fetchPlatformSettings } from '@/lib/utils/platform-settings';
+import { QueryErrorState } from '@/components/ui/QueryErrorState';
 
 function formatSupportWhatsapp(raw?: string | null): string | null {
   const digits = String(raw || '').replace(/\D/g, '');
@@ -20,11 +21,11 @@ export function ForgotPasswordModal({
   isOpen: boolean;
   onClose: () => void;
 }) {
-  const { data: settings, isFetched: loaded } = useQuery({
+  const { data: settings, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: PLATFORM_SETTINGS_QUERY_KEY,
     queryFn: fetchPlatformSettings,
     enabled: isOpen,
-    staleTime: 60 * 60 * 1000,
+    staleTime: PLATFORM_SETTINGS_STALE_TIME_MS,
   });
   const whatsappNumber = formatSupportWhatsapp(settings?.support_whatsapp);
 
@@ -74,9 +75,16 @@ export function ForgotPasswordModal({
               <MessageSquare className="h-4 w-4" />
               <span>تواصل مع الدعم الفني عبر واتساب</span>
             </a>
+          ) : isError && !settings ? (
+            <QueryErrorState
+              compact
+              message="تعذر تحميل رقم واتساب الدعم الفني حالياً."
+              onRetry={() => void refetch()}
+              isRetrying={isFetching}
+            />
           ) : (
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-2.5 text-center text-xs font-semibold text-amber-700 dark:text-amber-300">
-              {loaded
+              {!isLoading
                 ? 'رقم واتساب الدعم الفني غير مضبوط حالياً — يرجى التواصل مع إدارة المنصة أو المدرس.'
                 : 'جارٍ تحميل بيانات التواصل مع الدعم الفني...'}
             </div>

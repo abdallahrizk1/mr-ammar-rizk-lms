@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure, clearInvalidClientSession } from '@/lib/supabase/client-session';
+import { attachErrorMeta, isMissingRpcError } from '@/lib/supabase/query-error';
 import type { EnrolledCourseItem, InvoiceItem, LoginSessionItem, StudentStats } from '@/lib/data/student-profile-data';
 import type { StudentMistakeItem, WatchHistoryItem } from '@/lib/data/exam-types';
 import { AccountDataBundle, formatGrade, formatStudyType, optToIndex, summarizeExamAttempts } from './account-mappers';
@@ -17,12 +18,17 @@ function mapInvoiceStatus(s?: string | null): InvoiceItem['status'] {
   return 'تفعيل مؤقت قيد المراجعة';
 }
 
+function raiseAccountLoadFailed(source?: unknown): never {
+  if (!source) throw new Error('ACCOUNT_LOAD_FAILED');
+  throw attachErrorMeta(new Error('ACCOUNT_LOAD_FAILED'), source);
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function loadStudentAccountData(cachedDashboardData?: any, queryClient?: any, supabaseOverride?: any): Promise<AccountDataBundle | null> {
   const supabase = supabaseOverride ?? createClient();
   const { user, transientError } = await verifyClientSession({ supabase });
   if (!user) {
-    if (transientError) throw new Error('ACCOUNT_SESSION_TRANSIENT_ERROR');
+    if (transientError) throw attachErrorMeta(new Error('ACCOUNT_SESSION_TRANSIENT_ERROR'), { status: 503 });
     return null;
   }
 
@@ -41,6 +47,7 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
       return null;
     }
     if (await handleProtectedRpcAuthFailure(bundleRes.error, supabase)) return null;
+    if (!isMissingRpcError(bundleRes.error)) raiseAccountLoadFailed(bundleRes.error);
   }
 
   if (bundleRes?.data && typeof bundleRes.data === 'object' && 'dashboard' in bundleRes.data) {
@@ -80,8 +87,8 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
       }
       if (await handleProtectedRpcAuthFailure(err, supabase)) return null;
     }
-    if (profileRes?.error || dashRes?.error || (bundleRes?.error && fallbackErrors.length > 0)) {
-      throw new Error('ACCOUNT_LOAD_FAILED');
+    if (fallbackErrors.length > 0) {
+      raiseAccountLoadFailed(fallbackErrors[0]);
     }
     pData = profileRes.data;
     dashData = dashRes.data;

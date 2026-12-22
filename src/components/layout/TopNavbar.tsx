@@ -10,6 +10,7 @@ import { MobileNavDrawer } from './MobileNavDrawer';
 import { NotificationsMenu, ProfileMenu, type NotificationItem } from './NavDropdowns';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, resetClientSessionCache, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { attachErrorMeta } from '@/lib/supabase/query-error';
 import { checkAndEnforceActiveStudentSession, attachStudentSessionFocusWatcher } from '@/lib/supabase/session-focus-guard';
 import { clearStudentClientCaches } from '@/lib/utils/student-storage';
 import { recordClientLogoutSession } from '@/lib/utils/device-session';
@@ -44,42 +45,42 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
   const { data: authData } = useQuery({
     queryKey: ['navbar-auth-session'],
     queryFn: async () => {
-      try {
-        const supabase = createClient();
-        const { session } = await verifyClientSession({ supabase });
-        const user = session?.user || null;
-        let notifs: NotificationItem[] = [];
-        let lastReadTimestamp: string | null = null;
-        const role = user?.app_metadata?.role || (user ? 'student' : null);
-        const isStaffRole = role === 'super_admin' || role === 'admin' || role === 'assistant';
-        if (user) {
-          const [{ data: notifData, error: notifErr }, { data: pRead }, sessionActive] = await Promise.all([
-            supabase.from('notifications').select('id, title, body, target_type, target_student_id, created_at').order('created_at', { ascending: false }).limit(15),
-            supabase.from('profiles').select('last_notifications_read_at, created_at').eq('id', user.id).maybeSingle(),
-            isStaffRole ? Promise.resolve(true) : checkAndEnforceActiveStudentSession(supabase),
-          ]);
-          if (!sessionActive) return EMPTY_AUTH;
-          if (notifErr) await handleProtectedRpcAuthFailure(notifErr, supabase);
-          if (notifData && notifData.length > 0) {
-            // Exclude private student notifications addressed to other students (e.g. when staff view navbar bell)
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            notifs = (notifData as any[])
-              .filter((n) => n.target_type !== 'student' || n.target_student_id === user.id)
-              .slice(0, 8) as NotificationItem[];
-          }
-          if (pRead) lastReadTimestamp = pRead.last_notifications_read_at || pRead.created_at || null;
+      const supabase = createClient();
+      const { session } = await verifyClientSession({ supabase, skipGetUser: true });
+      const user = session?.user || null;
+      let notifs: NotificationItem[] = [];
+      let lastReadTimestamp: string | null = null;
+      const role = user?.app_metadata?.role || (user ? 'student' : null);
+      const isStaffRole = role === 'super_admin' || role === 'admin' || role === 'assistant';
+      if (user) {
+        const [{ data: notifData, error: notifErr }, { data: pRead, error: pReadErr }, sessionActive] = await Promise.all([
+          supabase.from('notifications').select('id, title, body, target_type, target_student_id, created_at').order('created_at', { ascending: false }).limit(15),
+          supabase.from('profiles').select('last_notifications_read_at, created_at').eq('id', user.id).maybeSingle(),
+          isStaffRole ? Promise.resolve(true) : checkAndEnforceActiveStudentSession(supabase),
+        ]);
+        if (!sessionActive) return EMPTY_AUTH;
+        if (notifErr) {
+          if (await handleProtectedRpcAuthFailure(notifErr, supabase)) return EMPTY_AUTH;
+          throw attachErrorMeta(new Error('تعذر تحميل الإشعارات'), notifErr);
         }
-        let fullName = user?.user_metadata?.full_name || 'طالب منصة عمار';
-        if (typeof window !== 'undefined' && user && isStaffRole) {
-          try {
-            const p = JSON.parse(localStorage.getItem('lms_admin_auth_user') || 'null');
-            if (p?.id === user.id && (p.fullName || p.name)) fullName = p.fullName || p.name;
-          } catch {}
+        if (pReadErr) {
+          if (await handleProtectedRpcAuthFailure(pReadErr, supabase)) return EMPTY_AUTH;
+          throw attachErrorMeta(new Error('تعذر تحميل حالة الإشعارات'), pReadErr);
         }
-        return { user, role, fullName, notifications: notifs, lastReadTimestamp };
-      } catch {
-        return EMPTY_AUTH;
+        if (notifData && notifData.length > 0) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          notifs = (notifData as any[]).filter((n) => n.target_type !== 'student' || n.target_student_id === user.id).slice(0, 8) as NotificationItem[];
+        }
+        if (pRead) lastReadTimestamp = pRead.last_notifications_read_at || pRead.created_at || null;
       }
+      let fullName = user?.user_metadata?.full_name || 'طالب منصة عمار';
+      if (typeof window !== 'undefined' && user && isStaffRole) {
+        try {
+          const p = JSON.parse(localStorage.getItem('lms_admin_auth_user') || 'null');
+          if (p?.id === user.id && (p.fullName || p.name)) fullName = p.fullName || p.name;
+        } catch {}
+      }
+      return { user, role, fullName, notifications: notifs, lastReadTimestamp };
     },
     staleTime: 2 * 60 * 1000,
     gcTime: 10 * 60 * 1000,

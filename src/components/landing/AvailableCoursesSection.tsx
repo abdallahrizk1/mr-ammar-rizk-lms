@@ -7,29 +7,26 @@ import { createClient } from '@/lib/supabase/client';
 import { GRADE_TRACK_CARDS } from '@/lib/utils/grades';
 import { LandingGradeTracks } from './LandingGradeTracks';
 import { LandingCourseCard, type LandingCourseItem } from './LandingCourseCard';
+import { QueryErrorState } from '@/components/ui/QueryErrorState';
 
 export function AvailableCoursesSection() {
   const [activeFilter, setActiveFilter] = useState('all');
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const trackSectionRef = useRef<HTMLDivElement>(null);
 
-  const { data: courses = [], isLoading } = useQuery<LandingCourseItem[]>({
+  const { data: courses = [], isLoading, isError, isFetching, refetch } = useQuery<LandingCourseItem[]>({
     queryKey: ['available-courses-landing'],
     queryFn: async () => {
-      try {
-        const supabase = createClient();
-        const { data, error } = await supabase
-          .from('courses')
-          .select('id, title, grade_level, price, is_free, thumbnail_url, created_at, description')
-          .eq('is_published', true)
-          .is('deleted_at', null)
-          .order('created_at', { ascending: false });
+      const supabase = createClient();
+      const { data, error } = await supabase
+        .from('courses')
+        .select('id, title, grade_level, price, is_free, thumbnail_url, created_at, description')
+        .eq('is_published', true)
+        .is('deleted_at', null)
+        .order('created_at', { ascending: false });
 
-        if (!error && Array.isArray(data)) return data;
-        return [];
-      } catch {
-        return [];
-      }
+      if (error) throw error;
+      return Array.isArray(data) ? data : [];
     },
     staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
@@ -145,6 +142,15 @@ export function AvailableCoursesSection() {
             </div>
           )}
 
+          {isError && courses.length > 0 && (
+            <QueryErrorState
+              compact
+              message="تعذر تحديث قائمة الكورسات، يتم عرض آخر نسخة محفوظة."
+              onRetry={() => void refetch()}
+              isRetrying={isFetching}
+            />
+          )}
+
           <div
             ref={scrollContainerRef}
             className="flex gap-3.5 sm:gap-4 overflow-x-auto scroll-smooth snap-x snap-mandatory pb-3 pt-1 no-scrollbar"
@@ -163,6 +169,13 @@ export function AvailableCoursesSection() {
                   </div>
                 </div>
               ))
+            ) : isError && courses.length === 0 ? (
+              <QueryErrorState
+                className="w-full"
+                message="تعذر تحميل الكورسات المتاحة حالياً، تأكد من اتصالك بالإنترنت وحاول مرة أخرى."
+                onRetry={() => void refetch()}
+                isRetrying={isFetching}
+              />
             ) : filteredCourses.length > 0 ? (
               filteredCourses.map((course) => <LandingCourseCard key={course.id} course={course} />)
             ) : (

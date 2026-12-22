@@ -156,8 +156,11 @@ export async function getEssaySignedMediaUrlsAction(params: { attemptId: string 
       adminClient.from('exam_attempt_answers').select('question_id, essay_image_r2_paths, teacher_voice_r2_path, is_graded').eq('attempt_id', attemptId),
       canRevealModel
         ? adminClient.from('exam_questions').select('id, model_answer_image_r2_path').eq('exam_id', attempt.exam_id).eq('question_type', 'essay').is('deleted_at', null)
-        : Promise.resolve({ data: [] as { id: string; model_answer_image_r2_path: string | null }[] }),
+        : Promise.resolve({ data: [] as { id: string; model_answer_image_r2_path: string | null }[], error: null }),
     ]);
+    if (answersRes.error || questionsRes.error) {
+      return { success: false, error: 'تعذر تحميل مرفقات المحاولة حالياً' };
+    }
 
     const imgPrefix = `exam-essays/${attempt.student_id}/${attemptId}/`;
     const voicePrefix = `exam-essays/voices/${attemptId}/`;

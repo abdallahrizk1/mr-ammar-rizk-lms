@@ -144,11 +144,9 @@ export async function handleProtectedRpcAuthFailure(
   if (code === '42501' && status !== 401 && typeof targetClient?.auth?.getUser === 'function') {
     try {
       const { data, error: userErr } = await targetClient.auth.getUser();
-      if (!userErr && data?.user?.id) {
-        return false;
-      }
-    } catch {
-      // Proceed to clear broken session
+      if ((!userErr && data?.user?.id) || (userErr && isTransientAuthError(userErr))) return false;
+    } catch (err) {
+      if (isTransientAuthError(err)) return false;
     }
   }
 

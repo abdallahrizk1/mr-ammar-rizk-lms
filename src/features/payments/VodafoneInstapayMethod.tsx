@@ -8,7 +8,14 @@ import { compressImageToWebp } from '@/lib/utils/image-compression';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession } from '@/lib/supabase/client-session';
 import { submitPaymentReceiptAction } from '@/app/actions/payment-receipt-actions';
-import { PLATFORM_SETTINGS_QUERY_KEY, fetchPlatformSettings } from '@/lib/utils/platform-settings';
+import {
+  PLATFORM_SETTINGS_QUERY_KEY,
+  PLATFORM_SETTINGS_STALE_TIME_MS,
+  fetchPlatformSettings,
+  getConfiguredWalletNumbers,
+  getConfiguredInstapayAddress,
+} from '@/lib/utils/platform-settings';
+import { QueryErrorState } from '@/components/ui/QueryErrorState';
 
 interface VodafoneInstapayMethodProps {
   courseId?: string;
@@ -26,41 +33,29 @@ export function VodafoneInstapayMethod({ courseId, coursePrice, onSuccess }: Vod
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const { data: settings } = useQuery({
+  const { data: settings, isLoading: isLoadingSettings, isError: isSettingsError, isFetching: isRetryingSettings, refetch: refetchSettings } = useQuery({
     queryKey: PLATFORM_SETTINGS_QUERY_KEY,
     queryFn: fetchPlatformSettings,
-    staleTime: 60 * 60 * 1000,
+    staleTime: PLATFORM_SETTINGS_STALE_TIME_MS,
   });
 
-  const walletNumbers: string[] = Array.isArray(settings?.vodafone_cash_numbers) && settings.vodafone_cash_numbers.length > 0
-    ? settings.vodafone_cash_numbers
-    : ['01000000000'];
-  const instaHandle = settings?.instapay_address || 'ammar-rizk@instapay';
+  const walletNumbers = getConfiguredWalletNumbers(settings);
+  const instaHandle = getConfiguredInstapayAddress(settings);
+  const hasAnyPaymentTarget = walletNumbers.length > 0 || Boolean(instaHandle);
+  const hasChannelTarget = transferChannel === 'vodafone_cash' ? walletNumbers.length > 0 : Boolean(instaHandle);
 
   const copyToClipboard = async (text: string, key: string) => {
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        throw new Error('no-clipboard');
-      }
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+      else throw new Error('no-clipboard');
     } catch {
       try {
         const ta = document.createElement('textarea');
-        ta.value = text;
-        ta.style.position = 'fixed';
-        ta.style.opacity = '0';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-      } catch {
-        setErrorMsg('تعذر النسخ تلقائياً، يرجى نسخ الرقم يدوياً');
-        return;
-      }
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
+      } catch { setErrorMsg('تعذر النسخ تلقائياً، يرجى نسخ الرقم يدوياً'); return; }
     }
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 2000);
+    setCopiedKey(key); setTimeout(() => setCopiedKey(null), 2000);
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -81,6 +76,9 @@ export function VodafoneInstapayMethod({ courseId, coursePrice, onSuccess }: Vod
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
+    if (!hasChannelTarget) {
+      return setErrorMsg('بيانات التحويل غير متاحة حالياً، يرجى إعادة المحاولة أو التواصل مع الدعم الفني');
+    }
 
     const cleanPhone = normalizePhoneNumber(senderPhone);
     if (!isValidEgyptianPhone(cleanPhone)) {
@@ -151,29 +149,55 @@ export function VodafoneInstapayMethod({ courseId, coursePrice, onSuccess }: Vod
       </div>
 
       <div className="rounded-xl border border-bio-teal/20 bg-bio-teal/5 p-3.5 space-y-2.5 dark:border-teal-500/20 dark:bg-[#071719]">
-        {walletNumbers.map((num, idx) => (
-          <div key={num + idx} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <span className="text-[10px] text-slate-400 block">رقم فودافون كاش المعتمد {walletNumbers.length > 1 ? `#${idx + 1}` : ''}</span>
-              <span className="font-mono text-sm sm:text-base font-black text-slate-900 dark:text-emerald-400" dir="ltr">{num}</span>
-            </div>
-            <button type="button" onClick={() => copyToClipboard(num, `w-${idx}`)} className="inline-flex items-center gap-1 rounded-xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 transition self-start sm:self-auto">
-              {copiedKey === `w-${idx}` ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-              <span>{copiedKey === `w-${idx}` ? 'تم النسخ' : 'نسخ الرقم'}</span>
-            </button>
+        {isLoadingSettings ? (
+          <div className="flex items-center justify-center gap-2 py-3 text-xs font-bold text-slate-500 dark:text-slate-300">
+            <Loader2 className="h-4 w-4 animate-spin text-bio-teal dark:text-emerald-400" />
+            <span>جارٍ تحميل أرقام التحويل المعتمدة...</span>
           </div>
-        ))}
+        ) : isSettingsError && !settings ? (
+          <QueryErrorState
+            compact
+            message="تعذر تحميل أرقام الدفع المعتمدة حالياً، تأكد من اتصالك بالإنترنت."
+            onRetry={() => void refetchSettings()}
+            isRetrying={isRetryingSettings}
+          />
+        ) : !hasAnyPaymentTarget ? (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-center text-xs font-bold text-amber-800 dark:text-amber-300">
+            أرقام الدفع غير مضبوطة حالياً — يرجى التواصل مع الدعم الفني قبل إجراء أي تحويل.
+          </div>
+        ) : (
+          <>
+            {walletNumbers.length > 0 ? walletNumbers.map((num, idx) => (
+              <div key={num + idx} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="text-[10px] text-slate-400 block">رقم فودافون كاش المعتمد {walletNumbers.length > 1 ? `#${idx + 1}` : ''}</span>
+                  <span className="font-mono text-sm sm:text-base font-black text-slate-900 dark:text-emerald-400" dir="ltr">{num}</span>
+                </div>
+                <button type="button" onClick={() => copyToClipboard(num, `w-${idx}`)} className="inline-flex items-center gap-1 rounded-xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 transition self-start sm:self-auto">
+                  {copiedKey === `w-${idx}` ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedKey === `w-${idx}` ? 'تم النسخ' : 'نسخ الرقم'}</span>
+                </button>
+              </div>
+            )) : (
+              <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">لم يتم تفعيل أرقام فودافون كاش حالياً.</p>
+            )}
 
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-bio-teal/15">
-          <div>
-            <span className="text-[10px] text-slate-400 block">عنوان الدفع عبر إنستا باي</span>
-            <span className="font-mono text-xs sm:text-sm font-black text-slate-900 dark:text-emerald-400" dir="ltr">{instaHandle}</span>
-          </div>
-          <button type="button" onClick={() => copyToClipboard(instaHandle, 'insta')} className="inline-flex items-center gap-1 rounded-xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 transition self-start sm:self-auto">
-            {copiedKey === 'insta' ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-            <span>{copiedKey === 'insta' ? 'تم النسخ' : 'نسخ العنوان'}</span>
-          </button>
-        </div>
+            {instaHandle ? (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-bio-teal/15">
+                <div>
+                  <span className="text-[10px] text-slate-400 block">عنوان الدفع عبر إنستا باي</span>
+                  <span className="font-mono text-xs sm:text-sm font-black text-slate-900 dark:text-emerald-400" dir="ltr">{instaHandle}</span>
+                </div>
+                <button type="button" onClick={() => copyToClipboard(instaHandle, 'insta')} className="inline-flex items-center gap-1 rounded-xl bg-white dark:bg-[#091D20] border border-slate-200 dark:border-teal-500/30 px-3 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 transition self-start sm:self-auto">
+                  {copiedKey === 'insta' ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedKey === 'insta' ? 'تم النسخ' : 'نسخ العنوان'}</span>
+                </button>
+              </div>
+            ) : (
+              <p className="pt-2 border-t border-bio-teal/15 text-xs font-semibold text-amber-700 dark:text-amber-300">عنوان إنستا باي غير مفعل حالياً.</p>
+            )}
+          </>
+        )}
       </div>
 
       <div>
@@ -212,7 +236,7 @@ export function VodafoneInstapayMethod({ courseId, coursePrice, onSuccess }: Vod
         </div>
       )}
 
-      <button type="submit" disabled={isCompressing || isSubmitting} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm disabled:opacity-40 transition active:scale-95">
+      <button type="submit" disabled={isCompressing || isSubmitting || isLoadingSettings || !hasChannelTarget} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-bio-teal hover:bg-bio-deep dark:bg-emerald-600 dark:hover:bg-emerald-500 py-2.5 text-xs sm:text-sm font-bold text-white shadow-sm disabled:opacity-40 transition active:scale-95">
         {isSubmitting ? <><Loader2 className="h-4 w-4 animate-spin" /><span>جارٍ رفع الإيصال وتأكيد الاشتراك...</span></> : <><Send className="h-4 w-4" /><span>إرسال بيانات التحويل والتفعيل المؤقت الفوري</span></>}
       </button>
     </form>

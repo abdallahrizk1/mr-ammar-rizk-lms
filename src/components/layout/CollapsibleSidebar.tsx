@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -15,12 +15,13 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { STUDENT_DASHBOARD_QUERY_KEY } from '@/lib/utils/student-dashboard-query';
 import { createClient } from '@/lib/supabase/client';
-import { verifyClientSession, resetClientSessionCache } from '@/lib/supabase/client-session';
+import { resetClientSessionCache } from '@/lib/supabase/client-session';
 import { clearStudentClientCaches } from '@/lib/utils/student-storage';
 import { recordClientLogoutSession } from '@/lib/utils/device-session';
 
 interface CollapsibleSidebarProps {
   className?: string;
+  isLoggedIn?: boolean;
   onLogout?: () => void;
 }
 
@@ -31,37 +32,22 @@ const NAV_ITEMS = [
   { href: '/account', label: 'حسابي', icon: User },
 ];
 
-export function CollapsibleSidebar({ className = '', onLogout }: CollapsibleSidebarProps) {
+export function CollapsibleSidebar({ className = '', isLoggedIn, onLogout }: CollapsibleSidebarProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const pathname = usePathname();
   const isPublicCourseRoute = pathname === '/courses' || /^\/courses\/[^/]+$/.test(pathname || '') || (pathname || '').startsWith('/exams/');
-  const [hasSession, setHasSession] = useState(!isPublicCourseRoute);
   const router = useRouter();
   const queryClient = useQueryClient();
-  // Reads already-cached dashboard data with zero extra network calls
+  // Reads already-cached navbar session & dashboard data with zero extra network calls
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data: navbarAuth } = useQuery<any>({ queryKey: ['navbar-auth-session'], enabled: false });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { data: cachedDash } = useQuery<any>({ queryKey: STUDENT_DASHBOARD_QUERY_KEY, enabled: false });
+  const hasSession = navbarAuth !== undefined ? Boolean(navbarAuth?.user) : Boolean(isLoggedIn ?? !isPublicCourseRoute);
   const activeCompExam = Array.isArray(cachedDash?.comprehensive_exams)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ? cachedDash.comprehensive_exams.find((e: any) => e.window_status === 'active' || e.window_status === 'upcoming')
     : null;
-
-  useEffect(() => {
-    const supabase = createClient();
-    let mounted = true;
-    verifyClientSession({ supabase }).then(({ user }) => {
-      if (mounted) setHasSession(!!user);
-    }).catch(() => {
-      if (mounted) setHasSession(false);
-    });
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event: unknown, session: { user?: unknown } | null) => {
-      if (mounted) setHasSession(!!session?.user);
-    });
-    return () => {
-      mounted = false;
-      subscription.unsubscribe();
-    };
-  }, []);
 
   const handleLogout = async () => {
     if (onLogout) {

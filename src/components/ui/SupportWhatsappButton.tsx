@@ -3,7 +3,8 @@
 import React from 'react';
 import { MessageSquare } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { PLATFORM_SETTINGS_QUERY_KEY, fetchPlatformSettings } from '@/lib/utils/platform-settings';
+import { PLATFORM_SETTINGS_QUERY_KEY, PLATFORM_SETTINGS_STALE_TIME_MS, fetchPlatformSettings } from '@/lib/utils/platform-settings';
+import { QueryErrorState } from '@/components/ui/QueryErrorState';
 
 function formatSupportWhatsapp(raw?: string | null): string | null {
   const digits = String(raw || '').replace(/\D/g, '');
@@ -20,14 +21,26 @@ export function SupportWhatsappButton({
   label?: string;
   hideWhenUnconfigured?: boolean;
 }) {
-  const { data: settings, isLoading } = useQuery({
+  const { data: settings, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: PLATFORM_SETTINGS_QUERY_KEY,
     queryFn: fetchPlatformSettings,
-    staleTime: 5 * 60 * 1000,
+    staleTime: PLATFORM_SETTINGS_STALE_TIME_MS,
     gcTime: 10 * 60 * 1000,
   });
 
   const waNumber = formatSupportWhatsapp(settings?.support_whatsapp);
+
+  if (isError && !settings) {
+    if (hideWhenUnconfigured) return null;
+    return (
+      <QueryErrorState
+        compact
+        message="تعذر تحميل رقم واتساب الدعم الفني حالياً."
+        onRetry={() => void refetch()}
+        isRetrying={isFetching}
+      />
+    );
+  }
 
   if (!waNumber) {
     if (hideWhenUnconfigured) return null;

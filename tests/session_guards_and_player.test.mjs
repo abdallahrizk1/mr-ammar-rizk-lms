@@ -275,9 +275,11 @@ test('Account Loader & Mappers runtime: unauthenticated, revoked, or mid-flight 
   const { clientSessionMod, studentStorageMod } = loadClientSessionModule(() => activeMockClient);
   let mappersMod = null;
   const gradesMod = transpileTsModule('src/lib/utils/grades.ts', (s) => require(s));
+  const queryErrorMod = transpileTsModule('src/lib/supabase/query-error.ts', (s) => (s === './client-session' ? clientSessionMod : require(s)));
   const sharedResolver = (spec, dir) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => activeMockClient };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
+    if (spec === '@/lib/supabase/query-error') return queryErrorMod;
     if (spec === '@/lib/utils/student-storage') return studentStorageMod;
     if (spec === '@/lib/utils/grades') return gradesMod;
     if (spec === './account-mappers') return mappersMod;
@@ -379,6 +381,7 @@ test('Account Loader & Mappers runtime: unauthenticated, revoked, or mid-flight 
   const courseLoaderMod = transpileTsModule('src/features/courses/course-detail-loader.ts', (spec, dir) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => activeMockClient };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
+    if (spec === '@/lib/supabase/query-error') return queryErrorMod;
     if (spec === '@/lib/utils/student-storage') return studentStorageMod;
     if (spec === '@/lib/utils/grades') return gradesMod;
     if (spec === '@/features/courses/course-tree-mapper') return { mapTreeDataToModules: (rows) => rows || [] };
@@ -523,10 +526,12 @@ test('Runtime Guards: exam submitter, forum loader, secondary account errors, ad
   const read = (...segs) => fs.readFileSync(path.join(srcDir, ...segs), 'utf8');
   let activeClient = null;
   const { clientSessionMod, studentStorageMod } = loadClientSessionModule(() => activeClient);
+  const queryErrorMod2 = transpileTsModule('src/lib/supabase/query-error.ts', (s) => (s === './client-session' ? clientSessionMod : require(s)));
 
   const examSessionMod = transpileTsModule('src/features/exams/exam-session-loader.ts', (spec) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => activeClient };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
+    if (spec === '@/lib/supabase/query-error') return queryErrorMod2;
     if (spec.startsWith('@/lib/data/')) return {};
     return require(spec);
   });
@@ -575,6 +580,7 @@ test('Runtime Guards: exam submitter, forum loader, secondary account errors, ad
   const forumLoaderMod = transpileTsModule('src/features/forum/forum-loader.ts', (spec) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => activeClient };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
+    if (spec === '@/lib/supabase/query-error') return queryErrorMod2;
     return require(spec);
   });
   let forumSignOuts = 0;
@@ -601,8 +607,9 @@ test('Runtime Guards: exam submitter, forum loader, secondary account errors, ad
   const accLoaderMod = transpileTsModule('src/features/account/account-data-loader.ts', (spec) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => activeClient };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
+    if (spec === '@/lib/supabase/query-error') return queryErrorMod2;
     if (spec === '@/lib/utils/grades') return accGradesMod;
-    if (spec.startsWith('./')) return transpileTsModule('src/features/account/' + spec.slice(2) + '.ts', (s) => (s === '@/lib/supabase/client' ? { createClient: () => activeClient } : s === '@/lib/supabase/client-session' ? clientSessionMod : s === '@/lib/utils/grades' ? accGradesMod : require(s)));
+    if (spec.startsWith('./')) return transpileTsModule('src/features/account/' + spec.slice(2) + '.ts', (s) => (s === '@/lib/supabase/client' ? { createClient: () => activeClient } : s === '@/lib/supabase/client-session' ? clientSessionMod : s === '@/lib/supabase/query-error' ? queryErrorMod2 : s === '@/lib/utils/grades' ? accGradesMod : require(s)));
     return require(spec);
   });
   const makeChain = (res) => {

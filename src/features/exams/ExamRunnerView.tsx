@@ -16,9 +16,9 @@ import { submitServerExamAttempt } from './exam-submitter';
 import { fetchStudentExamSession, type StudentExamSessionPayload } from './exam-session-loader';
 import { loadMergedExamDraft, saveExamDraft, countSolvedExamQuestions, countUnansweredEssayQuestions } from './exam-draft-helpers';
 import { getEssaySignedMediaUrlsAction } from '@/app/actions/essay-media-actions';
+import { QueryErrorState } from '@/components/ui/QueryErrorState';
 import { ExamQuestion } from '@/lib/data/exam-types';
-import { createClient } from '@/lib/supabase/client';
-import { verifyClientSession } from '@/lib/supabase/client-session';
+import { attachErrorMeta, getFriendlyQueryErrorMessage, isRetryableQueryError } from '@/lib/supabase/query-error';
 import { recordExamSubmission, removeMistakeByQuestionId } from '@/lib/utils/student-storage';
 
 interface ExamRunnerViewProps {
@@ -55,15 +55,8 @@ export function ExamRunnerView({ examId, courseId, backHref, backLabel, loginRed
 
   const examSessionQuery = useQuery<StudentExamSessionPayload>({
     queryKey: ['student-exam-session', examId, retakeNonce],
-    enabled: isValidExamUuid, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false, retry: false,
-    queryFn: async () => {
-      const supabase = createClient();
-      const { session } = await verifyClientSession({ supabase });
-      if (!session?.user) {
-        return { attemptId: null, remainingSeconds: 20 * 60, exam_title: null, passingScorePercent: 50, maxAttempts: null, previousAttemptsCount: 0, questions: [], errorMessage: 'يجب تسجيل الدخول أولاً لأداء الامتحان', unauthenticated: true };
-      }
-      return fetchStudentExamSession(examId, supabase);
-    },
+    enabled: isValidExamUuid, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false,
+    queryFn: () => fetchStudentExamSession(examId),
   });
 
   const resolvedType = examSessionQuery.data?.examType || fallbackType;
@@ -74,6 +67,7 @@ export function ExamRunnerView({ examId, courseId, backHref, backLabel, loginRed
   useEffect(() => {
     if (!isValidExamUuid) { setErrorMessage('معرّف الامتحان غير صحيح'); setIsLoading(false); return; }
     if (examSessionQuery.isPending) { setIsLoading(true); return; }
+    if (examSessionQuery.isError) { setErrorMessage(getFriendlyQueryErrorMessage(examSessionQuery.error, 'تعذر تحميل الامتحان حالياً، حاول مرة أخرى.')); setIsLoading(false); return; }
     const res = examSessionQuery.data;
     if (res) {
       if (res.unauthenticated) router.replace(loginRedirectUrl);
@@ -82,7 +76,7 @@ export function ExamRunnerView({ examId, courseId, backHref, backLabel, loginRed
       setPreviousAttemptsCount(res.previousAttemptsCount ?? 0); setQuestions(res.questions); setErrorMessage(res.errorMessage);
     }
     setIsLoading(false);
-  }, [isValidExamUuid, examSessionQuery.isPending, examSessionQuery.data, loginRedirectUrl, router]);
+  }, [isValidExamUuid, examSessionQuery.isPending, examSessionQuery.isError, examSessionQuery.error, examSessionQuery.data, loginRedirectUrl, router]);
 
   useEffect(() => {
     answersRef.current = {}; essayAnswersRef.current = {};
@@ -91,12 +85,19 @@ export function ExamRunnerView({ examId, courseId, backHref, backLabel, loginRed
     const merged = loadMergedExamDraft(storageKey, examSessionQuery.data?.draftAnswers);
     answersRef.current = merged.answers; essayAnswersRef.current = merged.essayAnswers;
     setAnswers(merged.answers); setEssayAnswers(merged.essayAnswers); setFlagged(merged.flagged); setHydratedStorageKey(storageKey);
-    if (Object.values(merged.essayAnswers).some((d) => d.imageKeys.length > 0)) {
-      let active = true;
-      getEssaySignedMediaUrlsAction({ attemptId }).then((res) => { if (active && res.success && res.imageUrls) setEssayPreviewUrls((prev) => ({ ...prev, ...res.imageUrls })); }).catch(() => {});
-      return () => { active = false; };
-    }
   }, [attemptId, storageKey, examSessionQuery.data?.draftAnswers]);
+
+  const hasDraftEssayImages = Boolean(attemptId && Object.values(essayAnswers).some((d) => d.imageKeys.length > 0));
+  const draftEssayMediaQuery = useQuery<Record<string, string>>({
+    queryKey: ['exam-draft-essay-media', attemptId],
+    enabled: hasDraftEssayImages, staleTime: 10 * 60 * 1000, gcTime: 15 * 60 * 1000, refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const res = await getEssaySignedMediaUrlsAction({ attemptId: attemptId! });
+      if (!res.success) throw attachErrorMeta(new Error(res.error || 'تعذر تحميل صور المسودة'), { status: 503 });
+      return res.imageUrls || {};
+    },
+  });
+  const mergedEssayPreviewUrls = { ...(draftEssayMediaQuery.data || {}), ...essayPreviewUrls };
 
   useEffect(() => { const nextUrl = questions[currentIndex + 1]?.imageUrl; if (nextUrl && typeof window !== 'undefined') { const img = new window.Image(); img.src = nextUrl; } }, [questions, currentIndex]);
   useEffect(() => {
@@ -146,7 +147,7 @@ export function ExamRunnerView({ examId, courseId, backHref, backLabel, loginRed
       const scoreHidden = Boolean(res.scoreHidden);
       const score = scoreHidden ? null : (res.score ?? 0), pct = scoreHidden ? null : (res.percentage ?? 0), passed = !scoreHidden && !!res.passed, correct = scoreHidden ? 0 : (res.correctCount ?? 0);
       const totalPoints = res.totalPoints ?? examSessionQuery.data?.totalPoints;
-      if (res.reviewData) try { queryClient.setQueryData(['attempt-review', attemptId], { data: res.reviewData, error: null }); } catch {}
+      if (res.reviewData) try { queryClient.setQueryData(['attempt-review', attemptId], res.reviewData); } catch {}
       if (!scoreHidden && res.reviewQuestions) {
         const letterMap: Record<string, number> = { a: 0, b: 1, c: 2, d: 3 };
         const rqList = res.reviewQuestions;
@@ -194,8 +195,9 @@ export function ExamRunnerView({ examId, courseId, backHref, backLabel, loginRed
 
   const activeQuestion = questions[currentIndex];
   const displayTitle = serverTitle || defaultTitle;
+  const canRetryExam = examSessionQuery.isError && isRetryableQueryError(examSessionQuery.error);
   if (isLoading) return (<div className="p-8 text-center" dir="rtl"><div className="h-8 w-8 animate-spin rounded-full border-4 border-bio-teal border-t-transparent mx-auto mb-3" /><span className="text-xs font-bold text-slate-500">جارٍ إعداد وتحميل أسئلة الامتحان...</span></div>);
-  if (errorMessage && questions.length === 0) return (<div className="p-8 text-center text-slate-500 rounded-2xl bg-white dark:bg-[#091D20]" dir="rtl"><AlertCircle className="h-10 w-10 mx-auto mb-2 text-rose-500" /><h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">{errorMessage}</h3><Link href={backHref} prefetch={false} className="mt-3 inline-block text-xs font-bold text-bio-teal">{backLabel}</Link></div>);
+  if (errorMessage && questions.length === 0) return (<QueryErrorState message={errorMessage} onRetry={canRetryExam ? () => void examSessionQuery.refetch() : undefined} isRetrying={examSessionQuery.isFetching} backHref={backHref} backLabel={backLabel} />);
 
   return (
     <div className="space-y-2 sm:space-y-4" dir="rtl">
@@ -219,7 +221,7 @@ export function ExamRunnerView({ examId, courseId, backHref, backLabel, loginRed
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
         <div className="lg:col-span-8 space-y-2.5 sm:space-y-3">
           {activeQuestion && (activeQuestion.questionType === 'essay' && attemptId ? (
-            <EssayAnswerCard attemptId={attemptId} question={activeQuestion} draft={essayAnswers[activeQuestion.id] || EMPTY_ESSAY} previewUrls={essayPreviewUrls} onChangeText={(t) => handleEssayTextChange(activeQuestion.id, t)} onImagesChanged={(keys, added) => handleEssayImagesChanged(activeQuestion.id, keys, added)} />
+            <EssayAnswerCard attemptId={attemptId} question={activeQuestion} draft={essayAnswers[activeQuestion.id] || EMPTY_ESSAY} previewUrls={mergedEssayPreviewUrls} onChangeText={(t) => handleEssayTextChange(activeQuestion.id, t)} onImagesChanged={(keys, added) => handleEssayImagesChanged(activeQuestion.id, keys, added)} />
           ) : (
             <QuestionCard question={activeQuestion} selectedChoiceIndex={answers[activeQuestion.id]} onSelectChoice={handleSelectChoice} />
           ))}

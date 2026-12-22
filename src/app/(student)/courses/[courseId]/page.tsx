@@ -12,6 +12,8 @@ import { QuizPreCardModal } from '@/features/courses/QuizPreCardModal';
 import { PdfViewerModal } from '@/features/courses/PdfViewerModal';
 import { AnswerReviewModal } from '@/features/account/AnswerReviewModal';
 import { InAppNotificationBanner, InAppNotification } from '@/components/ui/InAppNotificationBanner';
+import { QueryErrorState } from '@/components/ui/QueryErrorState';
+import { getFriendlyQueryErrorMessage } from '@/lib/supabase/query-error';
 import { LectureMaterials } from '@/lib/data/courses-types';
 import { CourseDetailPayload } from '@/features/courses/course-detail-loader';
 import { useCourseTreeData } from '@/features/courses/useCourseTreeData';
@@ -58,7 +60,7 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
   useEffect(() => () => { if (toastTimerRef.current) clearTimeout(toastTimerRef.current); }, []);
   useEffect(() => { completedRpcSentRef.current.clear(); }, [courseId]);
 
-  const { data, isLoading } = useCourseTreeData(courseId);
+  const { data, isLoading, isError, error, refetch } = useCourseTreeData(courseId);
   const course = data?.course || null;
   courseRef.current = course;
   const hasCourseAccess = !!(data?.isAuthenticated && course && (course.hasContentAccess || course.isEnrolled || course.isFree));
@@ -170,10 +172,12 @@ export default function CourseDetailPage({ params }: { params: Promise<{ courseI
   );
 
   if (isLoading) return (<div className="p-8 text-center" dir="rtl"><div className="h-8 w-8 animate-spin rounded-full border-4 border-bio-teal border-t-transparent mx-auto mb-3" /><span className="text-xs font-bold text-slate-500">جارٍ تحميل شجرة المحاضرات...</span></div>);
+  if (isError && !course) return (<QueryErrorState message={getFriendlyQueryErrorMessage(error, 'تعذر تحميل شجرة المحاضرات حالياً، تأكد من اتصالك بالإنترنت.')} onRetry={() => void refetch()} backHref="/courses" backLabel="العودة لدليل الكورسات" />);
   if (!course) return (<div className="p-8 text-center text-slate-500 rounded-2xl bg-white dark:bg-[#091D20]" dir="rtl"><BookOpen className="h-10 w-10 mx-auto mb-2 text-slate-300" /><h3 className="text-sm font-bold text-slate-700 dark:text-slate-200">الكورس غير موجود أو تم إخفاؤه</h3><Link href="/courses" prefetch={false} className="mt-3 inline-block text-xs font-bold text-bio-teal">العودة لدليل الكورسات</Link></div>);
 
   return (
     <div className="space-y-4" dir="rtl">
+      {isError && course && <QueryErrorState compact message="تعذر تحديث بيانات الكورس، يتم عرض آخر نسخة محفوظة." onRetry={() => void refetch()} />}
       <nav className="flex items-center gap-2 text-xs text-slate-500 dark:text-teal-300/70">
         <Link href="/courses" prefetch={false} className="hover:text-bio-teal dark:hover:text-emerald-400">الكورسات</Link>
         <ChevronRight className="h-3.5 w-3.5 rotate-180" />

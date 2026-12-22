@@ -100,13 +100,14 @@ export async function uploadValidatedWebpAction(formData: FormData): Promise<Pre
 
 export async function getForumQuestionImageUrlAction(
   questionId: string
-): Promise<{ success: boolean; url?: string; error?: string }> {
+): Promise<{ success: boolean; url?: string; notFound?: boolean; error?: string }> {
   try {
     await requireAuthenticatedCaller();
-    if (!questionId || !UUID_RE.test(questionId)) return { success: false, error: 'معرف السؤال غير صالح' };
+    if (!questionId || !UUID_RE.test(questionId)) return { success: false, notFound: true, error: 'معرف السؤال غير صالح' };
     const supabase = await createServerSupabase();
     const { data: q, error } = await supabase.from('forum_questions').select('question_image_url').eq('id', questionId).maybeSingle();
-    if (error || !q?.question_image_url) return { success: false, error: 'لم يتم العثور على صورة السؤال' };
+    if (error) return { success: false, error: 'تعذر تحميل بيانات الصورة حالياً' };
+    if (!q?.question_image_url) return { success: false, notFound: true, error: 'لم يتم العثور على صورة السؤال' };
 
     const rawPath = String(q.question_image_url).trim();
     if (rawPath.startsWith('/images/')) return { success: true, url: rawPath };

@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { shouldRetryQuery } from '@/lib/supabase/query-error';
 
 function makeQueryClient() {
   return new QueryClient({
@@ -11,7 +12,7 @@ function makeQueryClient() {
         gcTime: 10 * 60 * 1000,
         refetchOnWindowFocus: true,
         refetchOnReconnect: false,
-        retry: 1,
+        retry: shouldRetryQuery,
       },
     },
   });

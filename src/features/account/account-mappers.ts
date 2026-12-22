@@ -1,5 +1,6 @@
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { attachErrorMeta, NonRetryableQueryError } from '@/lib/supabase/query-error';
 import { formatGradeLevel } from '@/lib/utils/grades';
 import type {
   StudentProfile,
@@ -127,25 +128,24 @@ export function formatMistakeChoice(idx?: number | null, choices?: string[]): st
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function fetchRawAttemptReview(attemptId: string): Promise<{ data: any; error: string | null }> {
-  try {
-    const supabase = createClient();
-    const { session } = await verifyClientSession({ supabase });
-    if (!session?.user) {
-      return { data: null, error: 'يرجى تسجيل الدخول لمراجعة نموذج الإجابة' };
-    }
-    const { data, error } = await supabase.rpc('review_submitted_attempt', { p_attempt_id: attemptId });
-    if (error || !data) {
-      const isAuthFail = error ? await handleProtectedRpcAuthFailure(error, supabase) : false;
-      return {
-        data: null,
-        error: isAuthFail ? 'انتهت جلستك، يرجى إعادة تسجيل الدخول' : (error?.message || 'تعذر جلب نموذج الإجابة'),
-      };
-    }
-    return { data, error: null };
-  } catch {
-    return { data: null, error: 'حدث خطأ أثناء تحميل نموذج الإجابة' };
+export async function fetchRawAttemptReview(attemptId: string): Promise<any> {
+  const supabase = createClient();
+  const { session } = await verifyClientSession({ supabase, skipGetUser: true });
+  if (!session?.user) {
+    throw new NonRetryableQueryError('يرجى تسجيل الدخول لمراجعة نموذج الإجابة', 'UNAUTHENTICATED', true);
   }
+  const { data, error } = await supabase.rpc('review_submitted_attempt', { p_attempt_id: attemptId });
+  if (error) {
+    const isAuthFail = await handleProtectedRpcAuthFailure(error, supabase);
+    if (isAuthFail) {
+      throw new NonRetryableQueryError('انتهت جلستك، يرجى إعادة تسجيل الدخول', 'AUTH_REQUIRED', true);
+    }
+    throw attachErrorMeta(new Error('تعذر جلب نموذج الإجابة حالياً، حاول مرة أخرى.'), error);
+  }
+  if (!data) {
+    throw new NonRetryableQueryError('لم يتم العثور على نموذج الإجابة لهذه المحاولة.', 'NOT_FOUND', false);
+  }
+  return data;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

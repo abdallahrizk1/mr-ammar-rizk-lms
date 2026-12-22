@@ -12,41 +12,40 @@ import { VodafoneInstapayMethod } from '@/features/payments/VodafoneInstapayMeth
 import { InstantActivationCelebration } from '@/features/payments/InstantActivationCelebration';
 import { loadCourseSubscribeSummary, loadCourseDetailTree } from '@/features/courses/course-detail-loader';
 import { GuideVideoButton } from '@/components/ui/GuideVideoButton';
+import { QueryErrorState } from '@/components/ui/QueryErrorState';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { getFriendlyQueryErrorMessage } from '@/lib/supabase/query-error';
 
 type PaymentStep = 1 | 2 | 3;
 type PaymentMethodType = 'center_code' | 'vodafone_instapay';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-interface PageProps {
-  params: Promise<{ courseId: string }>;
-}
-
-export default function CourseSubscribePage({ params }: PageProps) {
+export default function CourseSubscribePage({ params }: { params: Promise<{ courseId: string }> }) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const resolvedParams = params && typeof (params as any)?.then === 'function' ? use(params) : ((params as any) || {});
   const { courseId } = resolvedParams;
+  const isValidCourseUuid = Boolean(courseId && UUID_RE.test(courseId));
   const router = useRouter();
   const queryClient = useQueryClient();
 
   const { data: authCheck, isLoading: isCheckingAuth } = useQuery({
     queryKey: ['subscribe-auth-session'],
-    queryFn: () => verifyClientSession(),
+    enabled: isValidCourseUuid,
+    queryFn: () => verifyClientSession({ skipGetUser: true }),
     staleTime: 2 * 60 * 1000,
   });
 
   useEffect(() => {
-    if (!isCheckingAuth && !authCheck?.user) {
-      const redirectPath = courseId ? `/courses/${courseId}/subscribe` : '/courses';
+    if (isValidCourseUuid && !isCheckingAuth && !authCheck?.user) {
+      const redirectPath = `/courses/${courseId}/subscribe`;
       router.replace(`/login?redirect=${encodeURIComponent(redirectPath)}`);
     }
-  }, [isCheckingAuth, authCheck, courseId, router]);
+  }, [isValidCourseUuid, isCheckingAuth, authCheck, courseId, router]);
 
-  const { data: course, isLoading: isLoadingCourse, isFetching: isFetchingCourse } = useQuery<CourseItem | null>({
+  const { data: course, isLoading: isLoadingCourse, isError: isCourseError, error: courseError, isFetching: isFetchingCourse, refetch: refetchCourse } = useQuery<CourseItem | null>({
     queryKey: ['subscribe-course-detail', courseId],
-    placeholderData: () => {
-      const cached = queryClient.getQueryData<CourseItem[]>(['student-courses-list']);
-      return cached?.find((c) => c.id === courseId) ?? null;
-    },
+    placeholderData: () => queryClient.getQueryData<CourseItem[]>(['student-courses-list'])?.find((c) => c.id === courseId),
     queryFn: async () => {
       const payload = await loadCourseSubscribeSummary(courseId || '');
       if (!payload.isAuthenticated) {
@@ -55,8 +54,8 @@ export default function CourseSubscribePage({ params }: PageProps) {
       }
       return payload.course;
     },
-    enabled: !!authCheck?.user,
-    staleTime: (query) => (query.state.data ? 5 * 60 * 1000 : 0),
+    enabled: !!authCheck?.user && isValidCourseUuid,
+    staleTime: 5 * 60 * 1000,
     gcTime: 10 * 60 * 1000,
   });
 
@@ -119,29 +118,28 @@ export default function CourseSubscribePage({ params }: PageProps) {
     setCurrentStep(3);
   };
 
+  if (!isValidCourseUuid) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-3 rounded-2xl border border-slate-200 bg-white dark:border-teal-500/20 dark:bg-[#091D20]" dir="rtl">
+        <p className="text-sm font-bold text-slate-800 dark:text-slate-100">رابط الكورس غير صحيح.</p>
+        <Link href="/courses" prefetch={false} className="inline-block rounded-xl bg-bio-teal px-4 py-2 text-xs font-bold text-white hover:bg-bio-deep transition">العودة لجميع الكورسات</Link>
+      </div>
+    );
+  }
   if (isCheckingAuth || !authCheck?.user) {
-    return (
-      <div className="max-w-3xl mx-auto px-4 py-16 text-center text-sm font-bold text-slate-500 dark:text-slate-400" dir="rtl">
-        جاري التحقق من تسجيل الدخول...
-      </div>
-    );
+    return <div className="max-w-3xl mx-auto px-4 py-16 text-center text-sm font-bold text-slate-500 dark:text-slate-400" dir="rtl">جاري التحقق من تسجيل الدخول...</div>;
   }
-
+  if (isCourseError && !course) {
+    return <div className="max-w-3xl mx-auto"><QueryErrorState message={getFriendlyQueryErrorMessage(courseError, 'تعذر تحميل بيانات الاشتراك للكورس حالياً.')} onRetry={() => void refetchCourse()} isRetrying={isFetchingCourse} backHref="/courses" backLabel="العودة لجميع الكورسات" /></div>;
+  }
   if (isLoadingCourse || (!course && isFetchingCourse)) {
-    return (
-      <div className="max-w-3xl mx-auto px-4 py-16 text-center text-sm font-bold text-slate-500 dark:text-slate-400" dir="rtl">
-        جاري تحميل بيانات الكورس...
-      </div>
-    );
+    return <div className="max-w-3xl mx-auto px-4 py-16 text-center text-sm font-bold text-slate-500 dark:text-slate-400" dir="rtl">جاري تحميل بيانات الكورس...</div>;
   }
-
   if (!course) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-3 rounded-2xl border border-slate-200 bg-white dark:border-teal-500/20 dark:bg-[#091D20]" dir="rtl">
         <p className="text-sm font-bold text-slate-800 dark:text-slate-100">تعذر العثور على الكورس المطلوب أو لم يعد متاحاً.</p>
-        <Link href="/courses" prefetch={false} className="inline-block rounded-xl bg-bio-teal px-4 py-2 text-xs font-bold text-white hover:bg-bio-deep transition">
-          العودة لجميع الكورسات
-        </Link>
+        <Link href="/courses" prefetch={false} className="inline-block rounded-xl bg-bio-teal px-4 py-2 text-xs font-bold text-white hover:bg-bio-deep transition">العودة لجميع الكورسات</Link>
       </div>
     );
   }

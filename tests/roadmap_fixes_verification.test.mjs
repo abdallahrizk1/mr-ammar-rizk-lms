@@ -415,9 +415,11 @@ test('Account Data Loader & Source Invariants: real percentages, no mock charts,
     return require(spec);
   });
   const gradesMod = transpileTs('src/lib/utils/grades.ts', (s) => require(s));
+  const queryErrorMod = transpileTs('src/lib/supabase/query-error.ts', (s) => (s === './client-session' ? clientSessionMod : require(s)));
   const mappersMod = transpileTs('src/features/account/account-mappers.ts', (spec) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => activeMockClient };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
+    if (spec === '@/lib/supabase/query-error') return queryErrorMod;
     if (spec === '@/lib/utils/grades') return gradesMod;
     return require(spec);
   });
@@ -452,6 +454,7 @@ test('Account Data Loader & Source Invariants: real percentages, no mock charts,
   const accMod = transpileTs('src/features/account/account-data-loader.ts', (spec) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => mockSupabase };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
+    if (spec === '@/lib/supabase/query-error') return queryErrorMod;
     if (spec === './account-mappers') return mappersMod;
     return require(spec);
   });
@@ -678,9 +681,11 @@ test('Review Fixes: solution mapper isolation, R2 URL normalization + valid WebP
     return require(spec);
   });
   const gradesMod2 = transpileTs('src/lib/utils/grades.ts', (s) => require(s));
+  const queryErrorMod2 = transpileTs('src/lib/supabase/query-error.ts', (s) => (s === './client-session' ? clientSessionMod2 : require(s)));
   const mappersMod2 = transpileTs('src/features/account/account-mappers.ts', (spec) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => reviewSupabase };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod2;
+    if (spec === '@/lib/supabase/query-error') return queryErrorMod2;
     if (spec === '@/lib/utils/grades') return gradesMod2;
     return require(spec);
   });

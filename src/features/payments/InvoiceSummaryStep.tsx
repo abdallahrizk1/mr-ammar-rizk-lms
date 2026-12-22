@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { Receipt, ShieldCheck, ArrowLeft } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { CourseItem } from '@/lib/data/courses-types';
-import { PLATFORM_SETTINGS_QUERY_KEY, fetchPlatformSettings, DEFAULT_REFUND_POLICY } from '@/lib/utils/platform-settings';
+import { PLATFORM_SETTINGS_QUERY_KEY, PLATFORM_SETTINGS_STALE_TIME_MS, fetchPlatformSettings, DEFAULT_REFUND_POLICY } from '@/lib/utils/platform-settings';
 
 interface InvoiceSummaryStepProps {
   course: CourseItem;
@@ -19,7 +19,7 @@ export function InvoiceSummaryStep({ course, isSubmitting = false, onProceed }: 
   const { data: settings } = useQuery({
     queryKey: PLATFORM_SETTINGS_QUERY_KEY,
     queryFn: fetchPlatformSettings,
-    staleTime: 60 * 60 * 1000,
+    staleTime: PLATFORM_SETTINGS_STALE_TIME_MS,
   });
 
   return (

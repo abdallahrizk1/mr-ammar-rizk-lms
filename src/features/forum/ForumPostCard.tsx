@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
-import { MessageCircle, Clock, CheckCircle2, User, ZoomIn } from 'lucide-react';
+import React, { useState } from 'react';
+import { MessageCircle, Clock, CheckCircle2, User, ZoomIn, RefreshCw } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { ForumPostItem } from '@/lib/data/forum-data';
 import { ImageLightboxModal } from '@/components/ui/ImageLightboxModal';
 import { getForumQuestionImageUrlAction } from '@/app/actions/upload-actions';
+import { attachErrorMeta, NonRetryableQueryError } from '@/lib/supabase/query-error';
 import { ForumVoiceNotePlayer } from './ForumVoiceNotePlayer';
 
 interface ForumPostCardProps {
@@ -26,36 +28,27 @@ const isDirectImageUrl = (u?: string | null) => {
 export function ForumPostCard({ post }: ForumPostCardProps) {
   const isAnswered = post.status === 'answered';
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
-  const [resolvedQuestionImg, setResolvedQuestionImg] = useState<string | null>(
-    isDirectImageUrl(post.questionImageUrl) ? post.questionImageUrl! : null
-  );
-  const [imgFailed, setImgFailed] = useState(false);
+  const [imgLoadFailed, setImgLoadFailed] = useState(false);
 
-  useEffect(() => {
-    const raw = post.questionImageUrl;
-    setImgFailed(false);
-    if (!raw) {
-      setResolvedQuestionImg(null);
-      return;
-    }
-    if (isDirectImageUrl(raw)) {
-      setResolvedQuestionImg(raw);
-      return;
-    }
-    let active = true;
-    getForumQuestionImageUrlAction(post.id)
-      .then((res) => {
-        if (!active) return;
-        if (res.success && res.url) setResolvedQuestionImg(res.url);
-        else setImgFailed(true);
-      })
-      .catch(() => {
-        if (active) setImgFailed(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [post.id, post.questionImageUrl]);
+  const directQuestionImg = isDirectImageUrl(post.questionImageUrl) ? post.questionImageUrl! : null;
+  const needsSignedUrl = Boolean(post.questionImageUrl && !directQuestionImg);
+
+  const { data: signedImgUrl, isError: isSignError, isFetching: isSigningImg, refetch: refetchImg } = useQuery<string>({
+    queryKey: ['forum-q-img', post.id, post.questionImageUrl],
+    enabled: needsSignedUrl,
+    staleTime: 20 * 60 * 1000,
+    gcTime: 25 * 60 * 1000,
+    refetchOnWindowFocus: false,
+    queryFn: async () => {
+      const res = await getForumQuestionImageUrlAction(post.id);
+      if (res.success && res.url) return res.url;
+      if (res.notFound) throw new NonRetryableQueryError(res.error || 'لم يتم العثور على صورة السؤال', 'NOT_FOUND', false);
+      throw attachErrorMeta(new Error(res.error || 'تعذر تحميل الصورة المرفقة حالياً'), { status: 503 });
+    },
+  });
+
+  const resolvedQuestionImg = directQuestionImg || signedImgUrl || null;
+  const imgFailed = isSignError || imgLoadFailed;
 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-5 shadow-sm dark:border-teal-500/20 dark:bg-[#091D20] space-y-3" dir="rtl">
@@ -109,7 +102,18 @@ export function ForumPostCard({ post }: ForumPostCardProps) {
               )}
             </div>
             {imgFailed ? (
-              <p className="text-[11px] text-rose-500 font-semibold py-2 text-center">تعذر تحميل الصورة المرفقة حالياً</p>
+              <div className="py-2 text-center space-y-1.5">
+                <p className="text-[11px] text-rose-500 font-semibold">تعذر تحميل الصورة المرفقة حالياً</p>
+                <button
+                  type="button"
+                  disabled={isSigningImg}
+                  onClick={() => { setImgLoadFailed(false); if (needsSignedUrl) void refetchImg(); }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-300 dark:border-rose-500/40 bg-white dark:bg-[#091D20] px-2.5 py-1 text-[10px] font-bold text-rose-600 dark:text-rose-300 hover:bg-rose-50 transition disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${isSigningImg ? 'animate-spin' : ''}`} />
+                  <span>إعادة تحميل الصورة</span>
+                </button>
+              </div>
             ) : resolvedQuestionImg ? (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
@@ -117,7 +121,7 @@ export function ForumPostCard({ post }: ForumPostCardProps) {
                 alt="صورة السؤال"
                 loading="lazy"
                 decoding="async"
-                onError={() => setImgFailed(true)}
+                onError={() => setImgLoadFailed(true)}
                 onClick={() => setLightboxUrl(resolvedQuestionImg)}
                 className="rounded-lg object-contain max-h-48 w-full cursor-zoom-in"
               />

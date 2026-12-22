@@ -353,9 +353,11 @@ test('Course Detail Loader, Tree Mapper, PDF Resolution & Sibling Storage Isolat
     if (s.startsWith('@/lib/data/')) return {};
     return require(s);
   });
+  const queryErrorMod = transpileTsModule('src/lib/supabase/query-error.ts', (s) => (s === './client-session' ? clientSessionMod : require(s)));
   const loaderMod = transpileTsModule('src/features/courses/course-detail-loader.ts', (spec) => {
     if (spec === '@/lib/supabase/client') return { createClient: () => fakeSb };
     if (spec === '@/lib/supabase/client-session') return clientSessionMod;
+    if (spec === '@/lib/supabase/query-error') return queryErrorMod;
     if (spec === '@/lib/utils/student-storage') return { syncStudentStorageOwner: () => {} };
     if (spec === '@/lib/utils/grades') return gradesMod;
     if (spec === '@/lib/utils/course-enrollment') return enrollmentMod;

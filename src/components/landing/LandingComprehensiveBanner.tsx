@@ -24,18 +24,14 @@ interface PublicComprehensiveExam {
 export function LandingComprehensiveBanner() {
   const { data: exams = [] } = useQuery<PublicComprehensiveExam[]>({
     queryKey: ['public-comprehensive-exams'],
-    staleTime: 60_000,
+    staleTime: 2 * 60 * 1000,
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,
     queryFn: async () => {
-      try {
-        const supabase = createClient();
-        const { data, error } = await supabase.rpc('get_public_comprehensive_exams');
-        if (!error && Array.isArray(data)) return data as PublicComprehensiveExam[];
-        return [];
-      } catch {
-        return [];
-      }
+      const supabase = createClient();
+      const { data, error } = await supabase.rpc('get_public_comprehensive_exams');
+      if (error) throw error;
+      return Array.isArray(data) ? (data as PublicComprehensiveExam[]) : [];
     },
   });
 
