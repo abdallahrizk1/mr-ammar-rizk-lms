@@ -26,7 +26,6 @@ export function HeroSection() {
                 dir="ltr"
                 className="inline-flex items-center gap-2 text-xs font-black tracking-[0.2em] uppercase"
               >
-                <span aria-hidden="true" className="h-px w-6 bg-[#6EE7B7]/60" />
                 <span className="text-white">BIOMMAR</span>
                 <span className="text-[#6EE7B7] font-bold tracking-[0.24em]">PLATFORM</span>
               </div>
