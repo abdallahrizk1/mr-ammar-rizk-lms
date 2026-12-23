@@ -24,6 +24,16 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: 'مستر عمار رزق | أحياء وعلوم متكاملة وعلوم',
+  description:
+    'BIOMMAR PLATFORM — Biology + Ammar Rizk = Fullmark | منصة مستر عمار رزق للأحياء والعلوم المتكاملة والعلوم.',
+  openGraph: {
+    title: 'مستر عمار رزق | أحياء وعلوم متكاملة وعلوم',
+    description:
+      'BIOMMAR PLATFORM — Biology + Ammar Rizk = Fullmark | منصة مستر عمار رزق للأحياء والعلوم المتكاملة والعلوم.',
+    siteName: 'BIOMMAR PLATFORM',
+    locale: 'ar_EG',
+    type: 'website',
+  },
   icons: {
     icon: '/images/logo-ammar.png',
     apple: '/images/logo-ammar.png',

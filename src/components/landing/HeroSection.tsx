@@ -20,18 +20,44 @@ export function HeroSection() {
 
       <div className="relative z-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 items-center gap-7 lg:grid-cols-12 lg:gap-10">
-          <div className="lg:col-span-7 text-center lg:text-right space-y-4">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[#6EE7B7]/30 bg-[#6EE7B7]/10 px-3.5 py-1 text-xs font-bold text-[#6EE7B7]">
-              <span className="h-2 w-2 rounded-full bg-[#6EE7B7]" />
-              <span>أحياء • علوم متكاملة • علوم</span>
-            </span>
+          <div className="lg:col-span-7 text-center lg:text-right space-y-3 sm:space-y-4">
+            <div className="flex flex-col items-center lg:items-start gap-2">
+              <div
+                dir="ltr"
+                className="inline-flex items-center gap-2 text-xs font-black tracking-[0.2em] uppercase"
+              >
+                <span aria-hidden="true" className="h-px w-6 bg-[#6EE7B7]/60" />
+                <span className="text-white">BIOMMAR</span>
+                <span className="text-[#6EE7B7] font-bold tracking-[0.24em]">PLATFORM</span>
+              </div>
+
+              <span className="inline-flex items-center gap-2 rounded-full border border-[#6EE7B7]/30 bg-[#6EE7B7]/10 px-3.5 py-1 text-xs font-bold text-[#6EE7B7]">
+                <span className="h-2 w-2 rounded-full bg-[#6EE7B7]" />
+                <span>أحياء • علوم متكاملة • علوم</span>
+              </span>
+            </div>
 
             <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black leading-snug tracking-tight">
               افهم العلوم والأحياء ببساطة
               <span className="block mt-1 text-[#6EE7B7]">مع مستر عمار رزق</span>
             </h1>
 
-            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5 pt-2">
+            <div className="flex justify-center lg:justify-start pt-0.5">
+              <div
+                dir="ltr"
+                className="inline-flex flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-2xl border border-[#6EE7B7]/30 bg-[#041416]/60 backdrop-blur-sm px-4 py-2 text-xs sm:text-sm shadow-inner"
+              >
+                <span className="font-semibold text-teal-50/90">Biology</span>
+                <span className="font-black text-[#6EE7B7]">+</span>
+                <span className="font-bold text-white">Ammar Rizk</span>
+                <span className="font-black text-[#6EE7B7]">=</span>
+                <span className="rounded-full border border-[#6EE7B7]/40 bg-[#6EE7B7]/20 px-2.5 py-0.5 font-black text-[#6EE7B7] tracking-wide">
+                  Fullmark
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5 pt-1">
               <Link
                 href="/register"
                 prefetch={false}
