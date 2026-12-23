@@ -9,6 +9,13 @@ import type { AdminCourse, AdminModule, AdminLesson } from './admin-types';
 import { ModuleModals } from './ModuleModals';
 import { ModuleAccordionItem } from './ModuleAccordionItem';
 import { AdminConfirmDeleteModal } from './AdminConfirmDeleteModal';
+import {
+  fetchCourseModulesTree,
+  createAndLinkModule,
+  linkExistingModuleToCourse,
+  safeDeleteOrUnlinkModule,
+  softDeleteLessonById,
+} from './module-lecture-api';
 
 interface ModuleAndLectureManagerProps { course: AdminCourse; onSelectLesson: (lesson: AdminLesson) => void; selectedLessonId?: string; }
 
@@ -43,33 +50,7 @@ export function ModuleAndLectureManager({ course, onSelectLesson, selectedLesson
       try {
         const supabase = await getAuthedClient();
         if (!supabase) return { modules: [], lessonsMap: {}, error: null };
-        const { data: mapData, error: mapErr } = await supabase
-          .from('course_modules_map')
-          .select('sort_order, modules(id, title, created_at, deleted_at, lessons(id, module_id, title, sort_order, required_pass_percentage, publish_at, deleted_at))')
-          .eq('course_id', course.id)
-          .order('sort_order', { ascending: true });
-
-        if (mapErr) {
-          await handleProtectedRpcAuthFailure(mapErr, supabase);
-          return { modules: [], lessonsMap: {}, error: mapErr.message };
-        }
-        if (!mapData) return { modules: [], lessonsMap: {}, error: null };
-
-        const mods: AdminModule[] = [];
-        const mapped: Record<string, AdminLesson[]> = {};
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        mapData.forEach((m: any, idx: number) => {
-          if (!m.modules?.id || m.modules?.deleted_at) return;
-          const modId = m.modules.id;
-          mods.push({ id: modId, title: m.modules.title, sort_order: m.sort_order ?? idx + 1 });
-          const rawLessons: AdminLesson[] = Array.isArray(m.modules.lessons) ? m.modules.lessons : [];
-          mapped[modId] = rawLessons
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            .filter((l: any) => !l.deleted_at)
-            .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-        });
-
-        return { modules: mods, lessonsMap: mapped, error: null };
+        return await fetchCourseModulesTree(supabase, course.id);
       } catch {
         return { modules: [], lessonsMap: {}, error: 'حدث خطأ أثناء تحميل الأبواب والمحاضرات' };
       }
@@ -86,26 +67,27 @@ export function ModuleAndLectureManager({ course, onSelectLesson, selectedLesson
   const handleCreateModule = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newModuleTitle.trim()) return;
+    setActionError(null);
     try {
       const supabase = await getAuthedClient();
-      if (!supabase) return;
-      const { data: mod, error } = await supabase.from('modules').insert({ title: newModuleTitle.trim() }).select().single();
-      if (error) { await handleProtectedRpcAuthFailure(error, supabase); setActionError(error.message); return; }
-      if (mod) {
-        await supabase.from('course_modules_map').insert({ course_id: course.id, module_id: mod.id, sort_order: modules.length + 1 });
-        setNewModuleTitle('');
-        setIsNewModuleModalOpen(false);
-        await refreshTree();
-      }
-    } catch {}
+      if (!supabase) { setActionError('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
+      const err = await createAndLinkModule(supabase, course.id, newModuleTitle.trim(), modules.length + 1);
+      if (err) { setActionError(err); return; }
+      setNewModuleTitle('');
+      setIsNewModuleModalOpen(false);
+      await refreshTree();
+    } catch {
+      setActionError('حدث خطأ في الاتصال أثناء إنشاء الباب');
+    }
   };
 
   const handleCreateLesson = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newLessonTitle.trim() || !activeModuleIdForLesson) return;
+    setActionError(null);
     try {
       const supabase = await getAuthedClient();
-      if (!supabase) return;
+      if (!supabase) { setActionError('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
       const currentLessons = lessonsMap[activeModuleIdForLesson] || [];
       const parsedPass = passPercent.trim() === '' ? 50 : Math.min(100, Math.max(0, Number(passPercent)));
       const safePass = Number.isFinite(parsedPass) ? parsedPass : 50;
@@ -121,41 +103,64 @@ export function ModuleAndLectureManager({ course, onSelectLesson, selectedLesson
         await refreshTree();
         onSelectLesson(lesson);
       }
-    } catch {}
+    } catch {
+      setActionError('حدث خطأ في الاتصال أثناء إضافة المحاضرة');
+    }
   };
 
   const handleLinkExistingModule = async () => {
     if (!selectedModuleToLink) return;
+    setActionError(null);
     try {
       const supabase = await getAuthedClient();
-      if (!supabase) return;
-      await supabase.from('course_modules_map').insert({ course_id: course.id, module_id: selectedModuleToLink, sort_order: modules.length + 1 });
+      if (!supabase) { setActionError('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
+      const err = await linkExistingModuleToCourse(supabase, course.id, selectedModuleToLink, modules.length + 1);
+      if (err) { setActionError(err); return; }
       setIsLinkModuleModalOpen(false);
       await refreshTree();
-    } catch {}
+    } catch {
+      setActionError('حدث خطأ في الاتصال أثناء ربط الباب');
+    }
   };
 
   const executeDeleteModule = async (moduleId: string) => {
+    setActionError(null);
     try {
       const supabase = await getAuthedClient();
-      if (!supabase) return;
-      const { count } = await supabase.from('course_modules_map').select('course_id', { count: 'exact', head: true }).eq('module_id', moduleId);
-      if (course.is_bundle || (count ?? 0) > 1) {
-        await supabase.from('course_modules_map').delete().eq('course_id', course.id).eq('module_id', moduleId);
-      } else {
-        await supabase.from('modules').update({ deleted_at: new Date().toISOString() }).eq('id', moduleId);
-      }
+      if (!supabase) { setActionError('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
+      const err = await safeDeleteOrUnlinkModule(supabase, course.id, Boolean(course.is_bundle), moduleId);
+      if (err) { setActionError(err); return; }
       await refreshTree();
-    } catch {}
+    } catch {
+      setActionError('حدث خطأ في الاتصال أثناء حذف أو فك ارتباط الباب');
+    }
   };
 
   const executeDeleteLesson = async (lessonId: string) => {
+    setActionError(null);
     try {
       const supabase = await getAuthedClient();
-      if (!supabase) return;
-      await supabase.from('lessons').update({ deleted_at: new Date().toISOString() }).eq('id', lessonId);
+      if (!supabase) { setActionError('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
+      const err = await softDeleteLessonById(supabase, lessonId);
+      if (err) { setActionError(err); return; }
       await refreshTree();
-    } catch {}
+    } catch {
+      setActionError('حدث خطأ في الاتصال أثناء حذف المحاضرة');
+    }
+  };
+
+  const handleOpenLinkModal = async () => {
+    setActionError(null);
+    try {
+      const sb = await getAuthedClient();
+      if (!sb) { setActionError('انتهت الجلسة، يرجى إعادة تسجيل الدخول'); return; }
+      const { data, error } = await sb.from('modules').select('id, title').is('deleted_at', null);
+      if (error) { await handleProtectedRpcAuthFailure(error, sb); setActionError(error.message || 'تعذر تحميل الأبواب المتاحة'); return; }
+      setAvailableModules(data || []);
+      setIsLinkModuleModalOpen(true);
+    } catch {
+      setActionError('حدث خطأ في الاتصال أثناء تحميل الأبواب المتاحة');
+    }
   };
 
   const handleConfirmPendingDelete = async () => {
@@ -178,17 +183,7 @@ export function ModuleAndLectureManager({ course, onSelectLesson, selectedLesson
         </div>
         <div className="flex items-center gap-2">
           {course.is_bundle && (
-            <button
-              type="button"
-              onClick={async () => {
-                const sb = await getAuthedClient();
-                if (!sb) return;
-                const { data } = await sb.from('modules').select('id, title').is('deleted_at', null);
-                if (data) setAvailableModules(data);
-                setIsLinkModuleModalOpen(true);
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-500/20 transition"
-            >
+            <button type="button" onClick={handleOpenLinkModal} className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-500/20 transition">
               <LinkIcon className="h-3.5 w-3.5" />
               <span>ربط باب موجود للكورس الشامل</span>
             </button>

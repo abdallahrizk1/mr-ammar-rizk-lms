@@ -129,7 +129,7 @@ test('fetchPlatformSettings throws DB errors and payment settings strip fake pla
   await assert.rejects(() => psMod.fetchPlatformSettings(), (err) => err?.status === 503);
 
   assert.deepEqual(
-    psMod.getConfiguredWalletNumbers({ vodafone_cash_numbers: ['01000000000', ' 01099887766 '] }),
+    psMod.getConfiguredWalletNumbers({ vodafone_cash_numbers: ['01000000000', '01011112222', '01033334444', ' 01099887766 '] }),
     ['01099887766']
   );
   assert.equal(psMod.getConfiguredInstapayAddress({ instapay_address: 'ammar-rizk@instapay' }), null);
@@ -173,4 +173,166 @@ test('Phase 1 Student & Server Action Error Guards stay intact across pages and 
 
   const supportBtn = read('src/components/ui/SupportWhatsappButton.tsx');
   assert.ok(supportBtn.includes('if (isError && !settings)') && supportBtn.includes('if (hideWhenUnconfigured) return null;'), 'SupportWhatsappButton must hide quietly on landing error and render retry UI on /help');
+});
+
+test('GO Gate 1A: Admin settings cards use shared useQuery, block Save on failed fetch, and upsert row 1', () => {
+  const settingsMgr = read('src/features/admin/PlatformSettingsManager.tsx');
+  const guideCard = read('src/features/admin/GuideVideosSettingsCard.tsx');
+  const socialCard = read('src/features/admin/SocialLinksSettingsCard.tsx');
+
+  for (const [name, src] of [
+    ['PlatformSettingsManager.tsx', settingsMgr],
+    ['GuideVideosSettingsCard.tsx', guideCard],
+    ['SocialLinksSettingsCard.tsx', socialCard],
+  ]) {
+    assert.ok(src.includes('useQuery(') && src.includes('fetchPlatformSettings'), `${name} must use shared fetchPlatformSettings useQuery`);
+    assert.ok(src.includes('QueryErrorState'), `${name} must render QueryErrorState on initial load error`);
+    assert.ok(src.includes('!hasInitialized || !isSuccess'), `${name} must guard Save until initial settings load succeeds`);
+    assert.ok(src.includes('.upsert({ id: 1,'), `${name} must upsert row id=1 so missing row never silently updates 0 rows`);
+    assert.equal(src.includes('.update({'), false, `${name} must not use silent 0-row .update()`);
+  }
+
+  assert.equal(settingsMgr.includes("useState('01011112222"), false, 'PlatformSettingsManager must not pre-fill fake wallet defaults');
+  assert.equal(settingsMgr.includes("useState('ammar-rizk@instapay')"), false, 'PlatformSettingsManager must not pre-fill fake instapay default');
+  assert.equal(settingsMgr.includes("useState('01000000000')"), false, 'PlatformSettingsManager must not pre-fill fake whatsapp default');
+  assert.equal(settingsMgr.includes('.single()'), false, 'PlatformSettingsManager must not use .single() on platform_settings');
+});
+
+test('GO Gate 1B: safeDeleteOrUnlinkModule never soft-deletes shared module when count query fails', async () => {
+  const modApi = transpile('src/features/admin/module-lecture-api.ts', (s) => {
+    if (s === '@/lib/supabase/client-session') return { handleProtectedRpcAuthFailure: async () => false };
+    return nodeRequire(s);
+  });
+
+  const makeMockSb = ({ count, countErr }) => {
+    const calls = { unlinked: 0, softDeleted: 0 };
+    return {
+      calls,
+      sb: {
+        from: (table) => ({
+          select: () => ({ eq: async () => ({ count, error: countErr }) }),
+          delete: () => ({ eq: () => ({ eq: async () => { calls.unlinked += 1; return { error: null }; } }) }),
+          update: () => ({ eq: async () => { if (table === 'modules') calls.softDeleted += 1; return { error: null }; } }),
+        }),
+      },
+    };
+  };
+
+  // Failed count query MUST abort without deleting or unlinking
+  const failed = makeMockSb({ count: null, countErr: { message: 'network timeout' } });
+  const err1 = await modApi.safeDeleteOrUnlinkModule(failed.sb, 'c1', false, 'm1');
+  assert.ok(err1, 'Failed count query must return an error message');
+  assert.equal(failed.calls.softDeleted, 0, 'Must NEVER soft-delete module when count query fails');
+  assert.equal(failed.calls.unlinked, 0, 'Must NEVER unlink module when count query fails');
+
+  // Shared module (count = 2) unlinks only
+  const shared = makeMockSb({ count: 2, countErr: null });
+  const err2 = await modApi.safeDeleteOrUnlinkModule(shared.sb, 'c1', false, 'm1');
+  assert.equal(err2, null);
+  assert.equal(shared.calls.unlinked, 1);
+  assert.equal(shared.calls.softDeleted, 0);
+
+  // Exclusive module (count = 1, non-bundle) soft-deletes
+  const exclusive = makeMockSb({ count: 1, countErr: null });
+  const err3 = await modApi.safeDeleteOrUnlinkModule(exclusive.sb, 'c1', false, 'm1');
+  assert.equal(err3, null);
+  assert.equal(exclusive.calls.softDeleted, 1);
+  assert.equal(exclusive.calls.unlinked, 0);
+});
+
+test('GO Gate 1C: Private r2:// PDF & media paths fail closed, never cache raw r2://, and avoid placeholder HTML fallback', async () => {
+  // 1. upload-actions.ts fails closed when R2 is unconfigured (forum/, receipts/, r2://pdfs/)
+  const ytMod = transpile('src/lib/utils/youtube-url.ts', (s) => nodeRequire(s));
+  const uploadMod = transpile('src/app/actions/upload-actions.ts', (s) => {
+    if (s === '@/lib/server/admin-auth-guard') {
+      return {
+        requireAuthenticatedCaller: async () => ({ user: { id: 'u1' } }),
+        requireAdminCaller: async () => ({
+          user: { id: 'a1' },
+          adminClient: { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { receipt_image_r2_path: 'r2://receipts/u1/r.webp' }, error: null }) }) }) }) },
+        }),
+        checkPersistentRateLimit: async () => true,
+      };
+    }
+    if (s === '@/lib/server/image-security') return {};
+    if (s === '@/lib/server/r2-presign') {
+      return { hasR2ServerConfig: () => false, createR2DownloadPresignedUrl: async () => '', createR2UploadPresignedUrl: async () => '', uploadBufferToR2: async () => ({}), deleteObjectFromR2: async () => false };
+    }
+    if (s === '@/lib/supabase/server') {
+      return {
+        createClient: async () => ({
+          from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { question_image_url: 'r2://forum/u1/q.webp' }, error: null }) }) }) }),
+          rpc: async () => ({ data: { r2_path_or_url: 'r2://pdfs/ch1.pdf', title: 'ملزمة 1', item_type: 'pdf', video_provider: 'cloudflare_r2' }, error: null }),
+        }),
+      };
+    }
+    if (s === '@/lib/utils/youtube-url') return ytMod;
+    return nodeRequire(s);
+  });
+
+  const ITEM_ID = '11111111-1111-4111-8111-111111111111';
+  const forumNoR2 = await uploadMod.getForumQuestionImageUrlAction(ITEM_ID);
+  assert.equal(forumNoR2.success, false, 'Forum private key must fail closed when R2 is unconfigured');
+  const receiptNoR2 = await uploadMod.getReceiptPreviewUrlAction(ITEM_ID);
+  assert.equal(receiptNoR2.success, false, 'Receipt private key must fail closed when R2 is unconfigured');
+  const pdfNoR2 = await uploadMod.resolveAuthorizedMediaUrlAction(ITEM_ID);
+  assert.equal(pdfNoR2.success, false, 'Private r2:// PDF must fail closed when R2 is unconfigured');
+
+  // 2. pdf-actions.ts never caches failed/raw r2:// and collapses to 1 call on success
+  let actionCalls = 0;
+  let actionResult = { success: false, error: 'تعذر التوقيع مؤقتاً' };
+  const pdfMod = transpile('src/lib/utils/pdf-actions.ts', (s) => {
+    if (s === '@/lib/supabase/client') return { createClient: () => ({}) };
+    if (s === '@/lib/supabase/client-session') {
+      return { verifyClientSession: async () => ({ session: { user: { id: 'u1' } } }), handleProtectedRpcAuthFailure: async () => false };
+    }
+    if (s === '@/app/actions/upload-actions') {
+      return { resolveAuthorizedMediaUrlAction: async () => { actionCalls += 1; return actionResult; } };
+    }
+    return nodeRequire(s);
+  });
+
+  const failRes = await pdfMod.resolveAuthorizedPdfUrl(ITEM_ID);
+  assert.equal(failRes.url, null);
+  assert.ok(failRes.error, 'Sign failure must return error');
+  assert.equal(actionCalls, 1);
+
+  // Raw r2:// returned with success:true must ALSO fail closed and NOT cache
+  actionResult = { success: true, url: 'r2://pdfs/ch1.pdf' };
+  const rawR2Res = await pdfMod.resolveAuthorizedPdfUrl(ITEM_ID);
+  assert.equal(rawR2Res.url, null);
+  assert.ok(rawR2Res.error);
+  assert.equal(actionCalls, 2);
+
+  // Next attempt after recovery succeeds and caches signed URL
+  actionResult = { success: true, url: 'https://r2.signed.example/pdfs/ch1.pdf?sig=1' };
+  const okRes = await pdfMod.resolveAuthorizedPdfUrl(ITEM_ID);
+  const okCached = await pdfMod.resolveAuthorizedPdfUrl(ITEM_ID);
+  assert.equal(okRes.url, 'https://r2.signed.example/pdfs/ch1.pdf?sig=1');
+  assert.equal(okCached.url, 'https://r2.signed.example/pdfs/ch1.pdf?sig=1');
+  assert.equal(actionCalls, 3, 'Signed URL must be cached on 4th call');
+
+  // 3. course-media-resolver.ts rejects raw r2:// with ok:false instead of silent undefined modal
+  let toastCount = 0;
+  let resolverActionOut = { success: true, url: 'r2://pdfs/ch1.pdf' };
+  const resolverMod = transpile('src/features/courses/course-media-resolver.ts', (s) => {
+    if (s === '@/app/actions/upload-actions') return { resolveAuthorizedMediaUrlAction: async () => resolverActionOut };
+    if (s === '@/lib/supabase/client') return { createClient: () => ({}) };
+    if (s === '@/lib/supabase/client-session') return { verifyClientSession: async () => ({ session: null }), handleProtectedRpcAuthFailure: async () => false };
+    if (s === '@/lib/utils/youtube-url') return ytMod;
+    return nodeRequire(s);
+  });
+
+  const badPdf = await resolverMod.resolveCoursePdfUrl(ITEM_ID, () => { toastCount += 1; });
+  assert.equal(badPdf.ok, false);
+  assert.equal(badPdf.fileUrl, undefined);
+  assert.equal(toastCount, 1);
+
+  resolverActionOut = { success: true, url: '' };
+  const unattachedPdf = await resolverMod.resolveCoursePdfUrl(ITEM_ID, () => { toastCount += 1; });
+  assert.equal(unattachedPdf.ok, true);
+  assert.equal(unattachedPdf.fileUrl, undefined);
+
+  const modalSrc = read('src/features/courses/PdfViewerModal.tsx');
+  assert.ok(modalSrc.includes('useQuery') && modalSrc.includes('QueryErrorState'), 'PdfViewerModal must use useQuery with in-modal QueryErrorState retry');
 });

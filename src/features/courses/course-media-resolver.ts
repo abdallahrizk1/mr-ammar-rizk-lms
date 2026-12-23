@@ -80,15 +80,6 @@ export async function resolveAuthorizedCourseMedia(
   return { sourceUrlOrId: ytId || rawUrl, videoProvider: ytId ? 'youtube_unlisted' : 'cloudflare_r2', expiresAt: Date.now() + AUTH_ITEM_CACHE_TTL_MS };
 }
 
-export async function finalizeAuthorizedMediaUrl(itemId: string, rawPathOrUrl: string): Promise<string> {
-  const trimmed = String(rawPathOrUrl).trim();
-  if (trimmed.startsWith('r2://') || (!/^https?:\/\//i.test(trimmed) && !trimmed.startsWith('/'))) {
-    const signedRes = await resolveAuthorizedMediaUrlAction(itemId);
-    if (signedRes.success && signedRes.url) return signedRes.url;
-  }
-  return trimmed;
-}
-
 function isSafeDirectOrRelativeUrl(url?: string | null): url is string {
   if (!url) return false;
   const trimmed = url.trim();
@@ -102,17 +93,26 @@ export async function resolveCoursePdfUrl(
   if (itemOrUrl && UUID_REGEX.test(itemOrUrl)) {
     const res = await resolveAuthorizedMediaUrlAction(itemOrUrl);
     if (!res.success) {
+      await handleProtectedRpcAuthFailure({ message: res.error || '' }, createClient());
       const msg = res.error || '';
       if (msg.includes('SOLUTION_LOCKED')) {
         showToast('ملف الحل مقفول 🔒', 'يفتح بعد تسليم واجتياز الكويز أو الواجب المرتبط به', 'warning');
       } else if (msg.includes('LESSON_LOCKED')) {
         showToast('هذه المحاضرة مقفولة 🔒', 'يجب الاشتراك واجتياز المحاضرة السابقة أولاً', 'warning');
+      } else if (msg.includes('SESSION_REVOKED')) {
+        showToast('انتهت الجلسة على هذا الجهاز', 'يرجى تسجيل الدخول مرة أخرى', 'warning');
       } else {
-        showToast('تعذر فتح الملف حالياً', undefined, 'warning');
+        showToast(/[\u0600-\u06FF]/.test(msg) ? msg : 'تعذر فتح الملف حالياً', undefined, 'warning');
       }
       return { ok: false };
     }
-    return { ok: true, fileUrl: isSafeDirectOrRelativeUrl(res.url) ? res.url.trim() : undefined };
+    const raw = String(res.url || '').trim();
+    if (!raw) return { ok: true, fileUrl: undefined };
+    if (!isSafeDirectOrRelativeUrl(raw)) {
+      showToast('تعذر توليد رابط آمن لفتح الملف حالياً', undefined, 'warning');
+      return { ok: false };
+    }
+    return { ok: true, fileUrl: raw };
   }
 
   if (isSafeDirectOrRelativeUrl(itemOrUrl)) {

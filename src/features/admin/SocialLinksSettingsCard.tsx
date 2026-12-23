@@ -1,16 +1,20 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Share2, Save, CheckCircle2, ShieldAlert } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { getFriendlyQueryErrorMessage } from '@/lib/supabase/query-error';
 import {
   PLATFORM_SETTINGS_QUERY_KEY,
+  PLATFORM_SETTINGS_STALE_TIME_MS,
   sanitizeSocialUrl,
+  fetchPlatformSettings,
   type SocialPlatform,
   type SocialLinksMap,
 } from '@/lib/utils/platform-settings';
+import { QueryErrorState } from '@/components/ui/QueryErrorState';
 
 const SOCIAL_FIELDS: ReadonlyArray<{ key: SocialPlatform; label: string; placeholder: string }> = [
   { key: 'facebook', label: 'رابط صفحة فيسبوك', placeholder: 'https://www.facebook.com/...' },
@@ -20,44 +24,42 @@ const SOCIAL_FIELDS: ReadonlyArray<{ key: SocialPlatform; label: string; placeho
 
 export function SocialLinksSettingsCard() {
   const queryClient = useQueryClient();
+  const initializedRef = useRef(false);
+  const [hasInitialized, setHasInitialized] = useState(false);
   const [values, setValues] = useState<Record<SocialPlatform, string>>({
     facebook: '',
     instagram: '',
     youtube: '',
   });
-  const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState('');
 
+  const { data: settings, isLoading, isSuccess, isError, error, isFetching, refetch } = useQuery({
+    queryKey: PLATFORM_SETTINGS_QUERY_KEY,
+    queryFn: fetchPlatformSettings,
+    staleTime: PLATFORM_SETTINGS_STALE_TIME_MS,
+    gcTime: 10 * 60 * 1000,
+  });
+
   useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const supabase = createClient();
-        const { data, error } = await supabase
-          .from('platform_settings')
-          .select('social_links')
-          .limit(1)
-          .maybeSingle();
-        if (error) {
-          await handleProtectedRpcAuthFailure(error, supabase);
-        } else if (active && data?.social_links && typeof data.social_links === 'object') {
-          const map = data.social_links as SocialLinksMap;
-          setValues({
-            facebook: map.facebook || '',
-            instagram: map.instagram || '',
-            youtube: map.youtube || '',
-          });
-        }
-      } catch {}
-      if (active) setIsLoading(false);
-    })();
-    return () => { active = false; };
-  }, []);
+    if (!isSuccess || initializedRef.current) return;
+    const map = (settings?.social_links && typeof settings.social_links === 'object' ? settings.social_links : {}) as SocialLinksMap;
+    setValues({
+      facebook: map.facebook || '',
+      instagram: map.instagram || '',
+      youtube: map.youtube || '',
+    });
+    initializedRef.current = true;
+    setHasInitialized(true);
+  }, [isSuccess, settings]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!hasInitialized || !isSuccess) {
+      setSaveError('تعذر التحقق من روابط السوشيال الحالية، أعد التحميل قبل الحفظ.');
+      return;
+    }
     setIsSaving(true);
     setSaveSuccess(false);
     setSaveError('');
@@ -83,14 +85,13 @@ export function SocialLinksSettingsCard() {
         setIsSaving(false);
         return;
       }
-      const { error } = await supabase
+      const { error: upsertError } = await supabase
         .from('platform_settings')
-        .update({ social_links: cleaned, updated_at: new Date().toISOString() })
-        .eq('id', 1);
+        .upsert({ id: 1, social_links: cleaned, updated_at: new Date().toISOString() });
 
-      if (error) {
-        await handleProtectedRpcAuthFailure(error, supabase);
-        setSaveError(error.message || 'تعذر حفظ روابط السوشيال ميديا');
+      if (upsertError) {
+        await handleProtectedRpcAuthFailure(upsertError, supabase);
+        setSaveError(upsertError.message || 'تعذر حفظ روابط السوشيال ميديا');
       } else {
         await queryClient.invalidateQueries({ queryKey: PLATFORM_SETTINGS_QUERY_KEY });
         setSaveSuccess(true);
@@ -114,10 +115,24 @@ export function SocialLinksSettingsCard() {
         </p>
       </div>
 
-      {isLoading ? (
+      {isLoading && !hasInitialized ? (
         <div className="p-4 text-center text-xs text-slate-400">جارٍ التحميل...</div>
+      ) : isError && !hasInitialized ? (
+        <QueryErrorState
+          message={getFriendlyQueryErrorMessage(error, 'تعذر تحميل روابط السوشيال ميديا حالياً، تم تعطيل الحفظ مؤقتاً لحماية الروابط المحفوظة.')}
+          onRetry={() => void refetch()}
+          isRetrying={isFetching}
+        />
       ) : (
         <form onSubmit={handleSave} className="space-y-3.5 max-w-2xl">
+          {isError && hasInitialized && (
+            <QueryErrorState
+              compact
+              message="تعذر تحديث روابط السوشيال ميديا من الخادم، أعد المحاولة قبل الحفظ."
+              onRetry={() => void refetch()}
+              isRetrying={isFetching}
+            />
+          )}
           {saveSuccess && (
             <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -150,7 +165,7 @@ export function SocialLinksSettingsCard() {
 
           <button
             type="submit"
-            disabled={isSaving}
+            disabled={isSaving || !hasInitialized || !isSuccess}
             className="inline-flex min-h-[42px] items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs font-bold shadow hover:bg-bio-deep disabled:opacity-50"
           >
             <Save className="h-4 w-4" />

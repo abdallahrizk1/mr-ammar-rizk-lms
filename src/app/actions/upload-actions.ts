@@ -123,7 +123,7 @@ export async function getForumQuestionImageUrlAction(
     if (hasR2ServerConfig()) {
       return { success: true, url: await createR2DownloadPresignedUrl({ objectKey: cleanKey, expiresInSeconds: 1800 }) };
     }
-    return { success: true, url: buildPublicUrl(cleanKey) };
+    return { success: false, error: 'خدمة التخزين السحابي (Cloudflare R2) غير مهيأة بالسيرفر.' };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : 'تعذر جلب رابط صورة السؤال' };
   }
@@ -189,7 +189,7 @@ export async function getReceiptPreviewUrlAction(
     if (hasR2ServerConfig()) {
       return { success: true, url: await createR2DownloadPresignedUrl({ objectKey: cleanKey, expiresInSeconds: 900 }) };
     }
-    return { success: true, url: buildPublicUrl(cleanKey) };
+    return { success: false, error: 'خدمة التخزين السحابي (Cloudflare R2) غير مهيأة بالسيرفر.' };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : 'تعذر توليد رابط معاينة الإيصال' };
   }
@@ -239,7 +239,7 @@ export async function resolveAuthorizedMediaUrlAction(itemId: string): Promise<{
         const signed = await createR2DownloadPresignedUrl({ objectKey: clean, expiresInSeconds: ttl });
         return { success: true, url: signed, title: data.title, itemType: data.item_type, videoProvider: data.video_provider };
       }
-      return { success: true, url: buildPublicUrl(clean), title: data.title, itemType: data.item_type, videoProvider: data.video_provider };
+      return { success: false, error: 'خدمة التخزين السحابي (Cloudflare R2) غير مهيأة بالسيرفر.' };
     }
     return { success: true, url: rawUrl, title: data.title, itemType: data.item_type, videoProvider: data.video_provider };
   } catch (err: unknown) {

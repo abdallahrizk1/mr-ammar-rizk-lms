@@ -111,11 +111,13 @@ export interface PlatformSettingsRow {
 export const DEFAULT_REFUND_POLICY =
   'يحق للطالب استرداد قيمة الاشتراك خلال 48 ساعة من التفعيل في حال عدم مشاهدة أكثر من محاضرة واحدة.';
 
+const PLACEHOLDER_WALLET_NUMBERS = new Set(['01011112222', '01033334444']);
+
 export function getConfiguredWalletNumbers(settings?: PlatformSettingsRow | null): string[] {
   if (!Array.isArray(settings?.vodafone_cash_numbers)) return [];
   return settings.vodafone_cash_numbers
     .map((n) => String(n || '').trim())
-    .filter((n) => Boolean(n) && !/^010{8,9}$/.test(n));
+    .filter((n) => Boolean(n) && !/^010{8,9}$/.test(n) && !PLACEHOLDER_WALLET_NUMBERS.has(n));
 }
 
 export function getConfiguredInstapayAddress(settings?: PlatformSettingsRow | null): string | null {

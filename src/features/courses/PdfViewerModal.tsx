@@ -1,8 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { X, Download, FileText, ExternalLink, Maximize2, Minimize2, CheckCircle2, Loader2 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
 import { openPdfExternally, downloadPdfFile, resolveAuthorizedPdfUrl, isDirectMediaUrl } from '@/lib/utils/pdf-actions';
+import { NonRetryableQueryError, getFriendlyQueryErrorMessage } from '@/lib/supabase/query-error';
+import { QueryErrorState } from '@/components/ui/QueryErrorState';
 
 interface PdfViewerModalProps {
   title: string;
@@ -15,35 +18,33 @@ interface PdfViewerModalProps {
 export function PdfViewerModal({ title, pagesCount, fileUrl, onClose, onNotify }: PdfViewerModalProps) {
   const [isFullWindow, setIsFullWindow] = useState(false);
   const [localBanner, setLocalBanner] = useState<string | null>(null);
-  const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
 
   const hasDirectInput = Boolean(fileUrl && !fileUrl.startsWith('//') && isDirectMediaUrl(fileUrl));
   const needsAsyncResolve = Boolean(fileUrl && !hasDirectInput && !fileUrl.trim().startsWith('#') && !fileUrl.trim().startsWith('/#'));
-  const [isResolving, setIsResolving] = useState<boolean>(needsAsyncResolve);
-  const activeDirectUrl = hasDirectInput ? fileUrl!.trim() : resolvedUrl;
 
-  useEffect(() => {
-    let cancelled = false;
-    if (!needsAsyncResolve || !fileUrl) {
-      setResolvedUrl(null);
-      setIsResolving(false);
-      return;
-    }
-    setIsResolving(true);
-    resolveAuthorizedPdfUrl(fileUrl)
-      .then((res) => {
-        if (cancelled) return;
-        if (res.url) setResolvedUrl(res.url);
-        else if (res.error) {
-          if (onNotify) onNotify(res.error);
-          onClose();
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setIsResolving(false);
-      });
-    return () => { cancelled = true; };
-  }, [fileUrl, needsAsyncResolve, onClose, onNotify]);
+  const { data: resolvedUrl = null, isLoading, isError, error, isFetching, refetch } = useQuery<string | null>({
+    queryKey: ['authorized-pdf-url', fileUrl || ''],
+    enabled: needsAsyncResolve,
+    queryFn: async () => {
+      const res = await resolveAuthorizedPdfUrl(fileUrl);
+      if (res.error) {
+        const isLockedOrAuth = res.error.includes('مقفول') || res.error.includes('انتهت') || res.error.includes('تسجيل الدخول');
+        if (isLockedOrAuth) throw new NonRetryableQueryError(res.error, 'PDF_ACCESS_DENIED', false);
+        throw new Error(res.error);
+      }
+      if (res.url && !isDirectMediaUrl(res.url)) {
+        throw new Error('تعذر توليد رابط تحميل آمن للملف');
+      }
+      return res.url ?? null;
+    },
+    staleTime: 20 * 60 * 1000,
+    gcTime: 25 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  const isResolving = needsAsyncResolve && isLoading;
+  const candidateUrl = hasDirectInput ? fileUrl!.trim() : resolvedUrl;
+  const activeDirectUrl = candidateUrl && isDirectMediaUrl(candidateUrl) ? candidateUrl : null;
 
   const triggerNotice = (msg: string) => {
     setLocalBanner(msg);
@@ -72,7 +73,7 @@ export function PdfViewerModal({ title, pagesCount, fileUrl, onClose, onNotify }
             <div className="min-w-0">
               <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-emerald-300 truncate">{title}</h3>
               <span className="text-[10px] text-slate-400 block">
-                {isResolving ? 'جارٍ تجهيز رابط الملف الآمن...' : activeDirectUrl ? 'عارض ملفات PDF المباشر' : 'ملف PDF غير مرفق بعد'}
+                {isResolving ? 'جارٍ تجهيز رابط الملف الآمن...' : isError ? 'تعذر تجهيز رابط الملف' : activeDirectUrl ? 'عارض ملفات PDF المباشر' : 'ملف PDF غير مرفق بعد'}
               </span>
             </div>
           </div>
@@ -115,6 +116,13 @@ export function PdfViewerModal({ title, pagesCount, fileUrl, onClose, onNotify }
               <Loader2 className="h-7 w-7 animate-spin text-bio-teal dark:text-emerald-400" />
               <span>جارٍ التحقق من الصلاحية وتجهيز ملف PDF...</span>
             </div>
+          ) : isError ? (
+            <QueryErrorState
+              className="max-w-md w-full"
+              message={getFriendlyQueryErrorMessage(error, 'تعذر تجهيز رابط ملف PDF حالياً، تأكد من اتصالك وحاول مرة أخرى.')}
+              onRetry={() => void refetch()}
+              isRetrying={isFetching}
+            />
           ) : activeDirectUrl ? (
             <iframe src={activeDirectUrl} title={title} className="w-full h-full rounded-xl border border-slate-200 dark:border-teal-500/20 bg-white" />
           ) : (

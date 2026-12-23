@@ -88,6 +88,14 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   window.addEventListener('lms-clear-student-caches', clearPdfUrlCache);
 }
 
+function formatPdfResolveError(rawMsg?: string | null): string {
+  const msg = String(rawMsg || '');
+  if (msg.includes('SOLUTION_LOCKED')) return 'ملف الحل مقفول 🔒 — يفتح بعد تسليم واجتياز الامتحان المرتبط به';
+  if (msg.includes('LESSON_LOCKED')) return 'هذه المحاضرة مقفولة 🔒 — يجب الاشتراك واجتياز المحاضرة السابقة أولاً';
+  if (msg.includes('SESSION_REVOKED')) return 'تم تسجيل الخروج من هذا الجهاز، يرجى تسجيل الدخول مجدداً';
+  return /[\u0600-\u06FF]/.test(msg) ? msg : 'تعذر تحميل رابط الملف حالياً';
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function resolveAuthorizedPdfUrl(
   rawUrlOrId?: string | null,
@@ -105,23 +113,43 @@ export async function resolveAuthorizedPdfUrl(
       const { verifyClientSession, handleProtectedRpcAuthFailure } = await import('@/lib/supabase/client-session');
       const { session } = await verifyClientSession({ supabase, verifyTtlMs: 60_000 });
       if (!session?.user) return { url: null, isFallback: false, error: 'انتهت جلستك، يرجى تسجيل الدخول أولاً' };
+
+      if (!supabaseOverride) {
+        const { resolveAuthorizedMediaUrlAction } = await import('@/app/actions/upload-actions');
+        const signed = await resolveAuthorizedMediaUrlAction(trimmed);
+        if (!signed.success) {
+          await handleProtectedRpcAuthFailure({ message: signed.error || '' }, supabase);
+          return { url: null, isFallback: false, error: formatPdfResolveError(signed.error) };
+        }
+        const rawSignedUrl = String(signed.url || '').trim();
+        if (!rawSignedUrl) return { url: null, isFallback: true };
+        if (!isDirectMediaUrl(rawSignedUrl)) {
+          return { url: null, isFallback: false, error: 'تعذر توليد رابط تحميل آمن للملف' };
+        }
+        pdfUrlCache.set(trimmed, { url: rawSignedUrl, expiresAt: Date.now() + PDF_CACHE_TTL_MS });
+        return { url: rawSignedUrl, isFallback: false };
+      }
+
       const { data, error } = await supabase.rpc('get_authorized_lesson_item_content', { p_item_id: trimmed });
       if (error || !data?.r2_path_or_url) {
         if (error) await handleProtectedRpcAuthFailure(error, supabase);
-        const msg = error?.message || '';
-        if (msg.includes('SOLUTION_LOCKED')) return { url: null, isFallback: false, error: 'ملف الحل مقفول 🔒 — يفتح بعد تسليم واجتياز الامتحان المرتبط به' };
-        if (msg.includes('LESSON_LOCKED')) return { url: null, isFallback: false, error: 'هذه المحاضرة مقفولة 🔒 — يجب الاشتراك واجتياز المحاضرة السابقة أولاً' };
-        return { url: null, isFallback: false, error: 'تعذر تحميل رابط الملف حالياً' };
+        return { url: null, isFallback: false, error: formatPdfResolveError(error?.message) };
       }
       let finalUrl = String(data.r2_path_or_url).trim();
       if (!isDirectMediaUrl(finalUrl)) {
         try {
           const { resolveAuthorizedMediaUrlAction } = await import('@/app/actions/upload-actions');
           const signed = await resolveAuthorizedMediaUrlAction(trimmed);
-          if (signed.success && signed.url) finalUrl = signed.url;
+          if (!signed.success || !signed.url || !isDirectMediaUrl(signed.url)) {
+            return { url: null, isFallback: false, error: signed.error || 'تعذر توليد رابط تحميل آمن للملف' };
+          }
+          finalUrl = signed.url.trim();
         } catch {
           return { url: null, isFallback: false, error: 'تعذر توليد رابط تحميل آمن للملف' };
         }
+      }
+      if (!isDirectMediaUrl(finalUrl)) {
+        return { url: null, isFallback: false, error: 'تعذر توليد رابط تحميل آمن للملف' };
       }
       pdfUrlCache.set(trimmed, { url: finalUrl, expiresAt: Date.now() + PDF_CACHE_TTL_MS });
       return { url: finalUrl, isFallback: false };
@@ -141,12 +169,18 @@ function openTargetUrlInNewTab(url: string): void {
   }
 }
 
+function isUnresolvedPrivateRef(fileUrl?: string): boolean {
+  const raw = (fileUrl || '').trim();
+  return Boolean(raw) && (/^r2:\/\//i.test(raw) || raw.startsWith('//'));
+}
+
 export function openPdfExternally(title: string, pagesCount: number = 10, fileUrl?: string): void {
   if (typeof window === 'undefined') return;
   if (isDirectMediaUrl(fileUrl)) {
     openTargetUrlInNewTab(fileUrl!.trim());
     return;
   }
+  if (isUnresolvedPrivateRef(fileUrl)) return;
   const html = buildPrintableDocumentHtml(title, pagesCount);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -165,6 +199,7 @@ export function downloadPdfFile(title: string, pagesCount: number = 10, fileUrl?
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     return;
   }
+  if (isUnresolvedPrivateRef(fileUrl)) return;
   const html = buildPrintableDocumentHtml(title, pagesCount);
   const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);

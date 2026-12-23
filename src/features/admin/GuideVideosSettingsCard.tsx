@@ -1,66 +1,70 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { PlayCircle, Save, CheckCircle2, ShieldAlert } from 'lucide-react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
+import { getFriendlyQueryErrorMessage } from '@/lib/supabase/query-error';
 import {
   PLATFORM_SETTINGS_QUERY_KEY,
+  PLATFORM_SETTINGS_STALE_TIME_MS,
   GUIDE_VIDEO_SLOTS,
   sanitizeGuideVideoUrl,
+  fetchPlatformSettings,
   type GuideVideoSlot,
   type GuideVideosMap,
 } from '@/lib/utils/platform-settings';
+import { QueryErrorState } from '@/components/ui/QueryErrorState';
+
+const EMPTY_GUIDE_VALUES: Record<GuideVideoSlot, string> = {
+  welcome_intro: '',
+  register_help: '',
+  login_help: '',
+  subscribe_help: '',
+  course_player_help: '',
+  exam_help: '',
+  mistakes_bank_help: '',
+};
 
 export function GuideVideosSettingsCard() {
   const queryClient = useQueryClient();
-  const [values, setValues] = useState<Record<GuideVideoSlot, string>>({
-    welcome_intro: '',
-    register_help: '',
-    login_help: '',
-    subscribe_help: '',
-    course_player_help: '',
-    exam_help: '',
-    mistakes_bank_help: '',
-  });
-  const [isLoading, setIsLoading] = useState(true);
+  const initializedRef = useRef(false);
+  const [hasInitialized, setHasInitialized] = useState(false);
+  const [values, setValues] = useState<Record<GuideVideoSlot, string>>(EMPTY_GUIDE_VALUES);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState('');
 
+  const { data: settings, isLoading, isSuccess, isError, error, isFetching, refetch } = useQuery({
+    queryKey: PLATFORM_SETTINGS_QUERY_KEY,
+    queryFn: fetchPlatformSettings,
+    staleTime: PLATFORM_SETTINGS_STALE_TIME_MS,
+    gcTime: 10 * 60 * 1000,
+  });
+
   useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const supabase = createClient();
-        const { data, error } = await supabase
-          .from('platform_settings')
-          .select('guide_videos')
-          .limit(1)
-          .maybeSingle();
-        if (error) {
-          await handleProtectedRpcAuthFailure(error, supabase);
-        } else if (active && data?.guide_videos && typeof data.guide_videos === 'object') {
-          const map = data.guide_videos as GuideVideosMap;
-          setValues((prev) => ({
-            welcome_intro: map.welcome_intro || prev.welcome_intro,
-            register_help: map.register_help || prev.register_help,
-            login_help: map.login_help || prev.login_help,
-            subscribe_help: map.subscribe_help || prev.subscribe_help,
-            course_player_help: map.course_player_help || prev.course_player_help,
-            exam_help: map.exam_help || prev.exam_help,
-            mistakes_bank_help: map.mistakes_bank_help || prev.mistakes_bank_help,
-          }));
-        }
-      } catch {}
-      if (active) setIsLoading(false);
-    })();
-    return () => { active = false; };
-  }, []);
+    if (!isSuccess || initializedRef.current) return;
+    const map = (settings?.guide_videos && typeof settings.guide_videos === 'object' ? settings.guide_videos : {}) as GuideVideosMap;
+    setValues({
+      welcome_intro: map.welcome_intro || '',
+      register_help: map.register_help || '',
+      login_help: map.login_help || '',
+      subscribe_help: map.subscribe_help || '',
+      course_player_help: map.course_player_help || '',
+      exam_help: map.exam_help || '',
+      mistakes_bank_help: map.mistakes_bank_help || '',
+    });
+    initializedRef.current = true;
+    setHasInitialized(true);
+  }, [isSuccess, settings]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!hasInitialized || !isSuccess) {
+      setSaveError('تعذر التحقق من روابط الفيديوهات الحالية، أعد التحميل قبل الحفظ.');
+      return;
+    }
     setIsSaving(true);
     setSaveSuccess(false);
     setSaveError('');
@@ -86,14 +90,13 @@ export function GuideVideosSettingsCard() {
         setIsSaving(false);
         return;
       }
-      const { error } = await supabase
+      const { error: upsertError } = await supabase
         .from('platform_settings')
-        .update({ guide_videos: cleaned, updated_at: new Date().toISOString() })
-        .eq('id', 1);
+        .upsert({ id: 1, guide_videos: cleaned, updated_at: new Date().toISOString() });
 
-      if (error) {
-        await handleProtectedRpcAuthFailure(error, supabase);
-        setSaveError(error.message || 'تعذر حفظ فيديوهات الشرح');
+      if (upsertError) {
+        await handleProtectedRpcAuthFailure(upsertError, supabase);
+        setSaveError(upsertError.message || 'تعذر حفظ فيديوهات الشرح');
       } else {
         await queryClient.invalidateQueries({ queryKey: PLATFORM_SETTINGS_QUERY_KEY });
         setSaveSuccess(true);
@@ -117,10 +120,24 @@ export function GuideVideosSettingsCard() {
         </p>
       </div>
 
-      {isLoading ? (
+      {isLoading && !hasInitialized ? (
         <div className="p-4 text-center text-xs text-slate-400">جارٍ التحميل...</div>
+      ) : isError && !hasInitialized ? (
+        <QueryErrorState
+          message={getFriendlyQueryErrorMessage(error, 'تعذر تحميل روابط فيديوهات الشرح حالياً، تم تعطيل الحفظ مؤقتاً لحماية الروابط المحفوظة.')}
+          onRetry={() => void refetch()}
+          isRetrying={isFetching}
+        />
       ) : (
         <form onSubmit={handleSave} className="space-y-3.5 max-w-2xl">
+          {isError && hasInitialized && (
+            <QueryErrorState
+              compact
+              message="تعذر تحديث روابط فيديوهات الشرح من الخادم، أعد المحاولة قبل الحفظ."
+              onRetry={() => void refetch()}
+              isRetrying={isFetching}
+            />
+          )}
           {saveSuccess && (
             <div className="flex items-center gap-2 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -154,7 +171,7 @@ export function GuideVideosSettingsCard() {
 
           <button
             type="submit"
-            disabled={isSaving}
+            disabled={isSaving || !hasInitialized || !isSuccess}
             className="inline-flex min-h-[42px] items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-bio-teal dark:bg-emerald-600 text-white text-xs font-bold shadow hover:bg-bio-deep disabled:opacity-50"
           >
             <Save className="h-4 w-4" />
