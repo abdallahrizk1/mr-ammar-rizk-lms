@@ -5,6 +5,7 @@ export default defineConfig({
     name: "biommar-platform",
     entrypoint: "vinext/server/fetch-handler",
     compatibilityDate: "2026-12-09",
+    domains: ["ammar-rizk.com"],
     assets: {
       htmlHandling: "none",
       notFoundHandling: "none",

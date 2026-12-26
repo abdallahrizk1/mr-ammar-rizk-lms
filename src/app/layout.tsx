@@ -22,7 +22,11 @@ export const viewport: Viewport = {
   ],
 };
 
+const rawSiteUrl = (process.env.NEXT_PUBLIC_SITE_URL || '').trim();
+const siteOrigin = rawSiteUrl.startsWith('https://') ? rawSiteUrl : 'https://ammar-rizk.com';
+
 export const metadata: Metadata = {
+  metadataBase: new URL(siteOrigin),
   title: 'مستر عمار رزق | أحياء وعلوم متكاملة وعلوم',
   description:
     'BIOMMAR PLATFORM — Biology + Ammar Rizk = Fullmark | منصة مستر عمار رزق للأحياء والعلوم المتكاملة والعلوم.',
