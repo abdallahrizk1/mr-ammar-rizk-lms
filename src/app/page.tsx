@@ -1,4 +1,5 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import { TopNavbar } from '@/components/layout/TopNavbar';
 import { WelcomeIntroSheet } from '@/components/ui/WelcomeIntroSheet';
 import { HeroSection } from '@/components/landing/HeroSection';
@@ -9,17 +10,44 @@ import { WhyJoinUsSection } from '@/components/landing/WhyJoinUsSection';
 import { FaqSection } from '@/components/landing/FaqSection';
 import { Footer } from '@/components/landing/Footer';
 import { SupportWhatsappButton } from '@/components/ui/SupportWhatsappButton';
+import { JsonLdScript } from '@/components/seo/JsonLdScript';
+import { getSiteOrigin } from '@/lib/utils/seo-config';
+import { buildHomeJsonLd } from '@/lib/utils/seo-jsonld';
+import { fetchPublicLandingCourses, fetchPublicSocialLinks } from '@/lib/server/public-seo-data';
 
-export default function HomePage() {
+export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: '/',
+  },
+};
+
+export default async function HomePage() {
+  const [initialCourses, socialLinks] = await Promise.all([
+    fetchPublicLandingCourses(),
+    fetchPublicSocialLinks(),
+  ]);
+  const initialFetchedAt = Date.now();
+  const homeJsonLd = buildHomeJsonLd({
+    origin: getSiteOrigin(),
+    courses: initialCourses || [],
+    socialLinks,
+  });
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#040D0E] text-slate-900 dark:text-slate-100 transition-colors">
+      <JsonLdScript data={homeJsonLd} />
       <TopNavbar />
       <WelcomeIntroSheet />
 
       <main className="flex-1 mt-2 sm:mt-3">
         <HeroSection />
         <LandingComprehensiveBanner />
-        <AvailableCoursesSection />
+        <AvailableCoursesSection
+          initialCourses={initialCourses ?? undefined}
+          initialFetchedAt={initialCourses ? initialFetchedAt : undefined}
+        />
         <LearningStepsSection />
         <WhyJoinUsSection />
         <FaqSection />

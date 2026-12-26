@@ -121,7 +121,7 @@ test('Account Page Structure: Implements all 6 required tabs', () => {
 
 // 6. Courses Filters Verification
 test('Courses Page Filters: Implements the 3 required filters verbatim', () => {
-  const coursesFile = path.join(srcDir, 'app', '(student)', 'courses', 'page.tsx');
+  const coursesFile = path.join(srcDir, 'app', '(student)', 'courses', 'CoursesCatalogClient.tsx');
   const content = fs.readFileSync(coursesFile, 'utf8');
   assert.ok(content.includes('كورساتي'), 'Filter 1 (كورساتي) must exist');
   assert.ok(content.includes('جميع الكورسات'), 'Filter 2 (جميع الكورسات) must exist');
@@ -157,7 +157,7 @@ test('Forum Page: Implements 3 tabs and Voice Note player', () => {
 
 // 9. Sequential 50% Lock verification
 test('Sequential 50% Lock: Course details page dynamically unlocks next lecture based on 50% quiz and homework submission', () => {
-  const courseDetailFile = path.join(srcDir, 'app', '(student)', 'courses', '[courseId]', 'page.tsx');
+  const courseDetailFile = path.join(srcDir, 'app', '(student)', 'courses', '[courseId]', 'CourseDetailClient.tsx');
   const hydratorFile = path.join(srcDir, 'features', 'courses', 'course-exam-meta-hydrator.ts');
   assert.ok(fs.existsSync(courseDetailFile), 'Course detail page must exist');
   const content = fs.readFileSync(courseDetailFile, 'utf8');
@@ -318,7 +318,7 @@ test('Video Player Controls: Seek bar, speed (with 1.75x), skip buttons, volume,
   assert.ok(playerContent.includes('handleKeyDown'), 'Player must support desktop keyboard shortcuts');
 
   // Verify Removal of all Clutter from Video Frame and Course Page
-  const coursePageFile = path.join(srcDir, 'app', '(student)', 'courses', '[courseId]', 'page.tsx');
+  const coursePageFile = path.join(srcDir, 'app', '(student)', 'courses', '[courseId]', 'CourseDetailClient.tsx');
   const coursePageContent = fs.readFileSync(coursePageFile, 'utf8');
   assert.ok(!playerContent.includes('منصة أ/ عمار'), 'Player must remove platform watermark badge from video frame');
   assert.ok(!playerContent.includes('animate-pulse'), 'Player must remove distracting pulse animations over video');

@@ -20,7 +20,7 @@ test('Axis 1: React Query enables refetchOnWindowFocus globally, keeps 5m staleT
   const reviewModal = readSrc('src/features/account/AnswerReviewModal.tsx');
   assert.ok(reviewModal.includes('refetchOnWindowFocus: false'), 'Active answer review modal must keep refetchOnWindowFocus: false');
 
-  const coursePage = readSrc('src/app/(student)/courses/[courseId]/page.tsx');
+  const coursePage = readSrc('src/app/(student)/courses/[courseId]/CourseDetailClient.tsx');
   assert.ok(coursePage.includes('if (isLoading)'), 'Course detail page must tie skeleton to isLoading');
   assert.ok(!coursePage.includes('isFetching'), 'Course detail page must not unmount player on background isFetching');
   assert.ok(coursePage.includes('courseRef.current = course'), 'Course detail page must stabilize completion callback with courseRef');
@@ -44,7 +44,7 @@ test('Axis 3 & 4: Exam review/retake separated, max_attempts enforced, and Focus
   const actions = readSrc('src/features/courses/LectureAssessmentActions.tsx');
   const preCard = readSrc('src/features/courses/QuizPreCardModal.tsx');
   const focused = readSrc('src/features/courses/FocusedLectureView.tsx');
-  const coursePage = readSrc('src/app/(student)/courses/[courseId]/page.tsx');
+  const coursePage = readSrc('src/app/(student)/courses/[courseId]/CourseDetailClient.tsx');
 
   assert.ok(actions.includes('عرض النتيجة والتفاصيل'), 'Must show separate review button after submission');
   assert.ok(actions.includes('إعادة الامتحان') && actions.includes('إعادة حل الواجب'), 'Must show separate retake controls');

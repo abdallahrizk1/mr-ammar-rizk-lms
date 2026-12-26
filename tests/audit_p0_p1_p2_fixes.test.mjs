@@ -1097,7 +1097,7 @@ test('Reviewer Regressions — HLS Proxy Hardening, Receipt Prefix, Admin Sessio
     assert.ok(focusedView.includes('<LectureSectionsAccordion'));
     assert.equal(focusedView.includes('buildPrintableDocumentHtml'), false);
 
-    const coursePage = read('src/app/(student)/courses/[courseId]/page.tsx');
+    const coursePage = read('src/app/(student)/courses/[courseId]/CourseDetailClient.tsx');
     assert.equal(coursePage.includes('buildPrintableDocumentHtml'), false);
     assert.ok(coursePage.includes('p_is_completed: true'));
 

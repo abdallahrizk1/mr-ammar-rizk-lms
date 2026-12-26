@@ -1,11 +1,14 @@
 import React, { Suspense } from 'react';
+import type { Metadata } from 'next';
 import { TopNavbar } from '@/components/layout/TopNavbar';
 import { AuthBrandPanel } from '@/components/ui/AuthBrandPanel';
 import { MultiStepRegisterForm } from '@/features/auth/MultiStepRegisterForm';
+import { NOINDEX_ROBOTS } from '@/lib/utils/seo-config';
 
-export const metadata = {
+export const metadata: Metadata = {
   title: 'حساب جديد | منصة مستر عمار رزق',
   description: 'اعمل حسابك الجديد لمتابعة دروس العلوم والعلوم المتكاملة والأحياء مع مستر عمار رزق',
+  robots: NOINDEX_ROBOTS,
 };
 
 export default function RegisterPage() {

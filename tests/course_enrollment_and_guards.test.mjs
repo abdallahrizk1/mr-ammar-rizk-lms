@@ -218,7 +218,7 @@ test('Rejected payment receipts, logout/login cache isolation, and course detail
   const mapper = fs.readFileSync(path.join(srcDir, 'features', 'courses', 'course-tree-mapper.ts'), 'utf8');
   assert.ok(!mapper.includes('/video/sample.m3u8'), 'Mapper must not emit nonexistent /video/sample.m3u8 URL');
 
-  const courseDetail = fs.readFileSync(path.join(srcDir, 'app', '(student)', 'courses', '[courseId]', 'page.tsx'), 'utf8');
+  const courseDetail = fs.readFileSync(path.join(srcDir, 'app', '(student)', 'courses', '[courseId]', 'CourseDetailClient.tsx'), 'utf8');
   const courseMediaResolver = fs.readFileSync(path.join(srcDir, 'features', 'courses', 'course-media-resolver.ts'), 'utf8');
   assert.ok(
     courseDetail.includes('resolveAuthorizedCourseMedia') && courseMediaResolver.includes('itemError || !itemData?.r2_path_or_url'),

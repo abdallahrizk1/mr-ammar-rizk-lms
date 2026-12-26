@@ -640,7 +640,7 @@ test('Review Fixes: solution mapper isolation, R2 URL normalization + valid WebP
   assert.ok(read('features', 'admin', 'ZeroTypingExamBuilder.tsx').includes(".eq('exam_id', id)"));
   assert.ok(read('features', 'admin', 'AuditLogsAndTrashBin.tsx').includes("item.type === 'exam'") && read('features', 'admin', 'AuditLogsAndTrashBin.tsx').includes(".eq('exam_id', item.id)"));
   assert.ok(read('features', 'courses', 'LectureSolutionsBlock.tsx').includes('homework.isPassed'));
-  assert.ok(read('app', '(student)', 'courses', '[courseId]', 'page.tsx').includes('computeDynamicCourseModules'));
+  assert.ok(read('app', '(student)', 'courses', '[courseId]', 'CourseDetailClient.tsx').includes('computeDynamicCourseModules'));
   assert.ok(read('features', 'courses', 'course-exam-meta-hydrator.ts').includes('prevGlobalLecture'));
   assert.ok(read('features', 'courses', 'course-exam-meta-hydrator.ts').includes('homework.isPassed'));
   assert.ok(read('features', 'video-player', 'useHlsEngine.ts').includes('resolveAuthorizedMediaUrlAction(candidateItemId)'));

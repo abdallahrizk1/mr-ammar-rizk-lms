@@ -1,20 +1,6 @@
 import React from 'react';
 import { ChevronDown } from 'lucide-react';
-
-const FAQS = [
-  {
-    q: 'أشترك إزاي؟',
-    a: 'اعمل حسابك، اختار الكورس، وفعّله بكود السنتر أو فودافون كاش أو إنستا باي.',
-  },
-  {
-    q: 'شغالة على الموبايل وتابلت الثانوية العامة؟',
-    a: 'أيوه، المنصة شغالة بسلاسة على تابلت الثانوية العامة والموبايل (آيفون وأندرويد) والكمبيوتر من المتصفح مباشرة.',
-  },
-  {
-    q: 'نسيت كلمة السر أعمل إيه؟',
-    a: 'دوس «نسيت كلمة السر؟» في صفحة الدخول وكلم الدعم على واتساب.',
-  },
-];
+import { LANDING_FAQS } from '@/lib/utils/seo-config';
 
 export function FaqSection() {
   return (
@@ -30,7 +16,7 @@ export function FaqSection() {
         </div>
 
         <div className="space-y-2.5">
-          {FAQS.map((item, idx) => (
+          {LANDING_FAQS.map((item, idx) => (
             <details
               key={item.q}
               open={idx === 0}

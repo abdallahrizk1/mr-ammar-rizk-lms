@@ -4,6 +4,17 @@ import './globals.css';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { QueryProvider } from '@/components/providers/QueryProvider';
 import { InAppBrowserBanner } from '@/components/ui/InAppBrowserBanner';
+import {
+  BRAND_NAME,
+  DEFAULT_OG_IMAGE,
+  DEFAULT_SITE_DESCRIPTION,
+  DEFAULT_SITE_TITLE,
+  getSiteOrigin,
+  INDEX_ROBOTS,
+  SITE_KEYWORDS,
+  SITE_NAME,
+  TEACHER_NAME,
+} from '@/lib/utils/seo-config';
 
 const cairo = Cairo({
   subsets: ['arabic', 'latin'],
@@ -22,21 +33,39 @@ export const viewport: Viewport = {
   ],
 };
 
-const rawSiteUrl = (process.env.NEXT_PUBLIC_SITE_URL || '').trim();
-const siteOrigin = rawSiteUrl.startsWith('https://') ? rawSiteUrl : 'https://ammar-rizk.com';
+const siteOrigin = getSiteOrigin();
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteOrigin),
-  title: 'مستر عمار رزق | أحياء وعلوم متكاملة وعلوم',
-  description:
-    'BIOMMAR PLATFORM — Biology + Ammar Rizk = Fullmark | منصة مستر عمار رزق للأحياء والعلوم المتكاملة والعلوم.',
+  title: DEFAULT_SITE_TITLE,
+  description: DEFAULT_SITE_DESCRIPTION,
+  keywords: SITE_KEYWORDS,
+  applicationName: BRAND_NAME,
+  authors: [{ name: TEACHER_NAME, url: siteOrigin }],
+  creator: TEACHER_NAME,
+  publisher: SITE_NAME,
+  robots: INDEX_ROBOTS,
   openGraph: {
-    title: 'مستر عمار رزق | أحياء وعلوم متكاملة وعلوم',
-    description:
-      'BIOMMAR PLATFORM — Biology + Ammar Rizk = Fullmark | منصة مستر عمار رزق للأحياء والعلوم المتكاملة والعلوم.',
-    siteName: 'BIOMMAR PLATFORM',
+    title: DEFAULT_SITE_TITLE,
+    description: DEFAULT_SITE_DESCRIPTION,
+    url: siteOrigin,
+    siteName: BRAND_NAME,
     locale: 'ar_EG',
     type: 'website',
+    images: [
+      {
+        url: DEFAULT_OG_IMAGE,
+        width: 754,
+        height: 942,
+        alt: TEACHER_NAME,
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: DEFAULT_SITE_TITLE,
+    description: DEFAULT_SITE_DESCRIPTION,
+    images: [DEFAULT_OG_IMAGE],
   },
   icons: {
     icon: '/images/logo-ammar.png',

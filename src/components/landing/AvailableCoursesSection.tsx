@@ -9,13 +9,25 @@ import { LandingGradeTracks } from './LandingGradeTracks';
 import { LandingCourseCard, type LandingCourseItem } from './LandingCourseCard';
 import { QueryErrorState } from '@/components/ui/QueryErrorState';
 
-export function AvailableCoursesSection() {
+interface AvailableCoursesSectionProps {
+  initialCourses?: LandingCourseItem[];
+  initialFetchedAt?: number;
+}
+
+export function AvailableCoursesSection({
+  initialCourses,
+  initialFetchedAt,
+}: AvailableCoursesSectionProps = {}) {
   const [activeFilter, setActiveFilter] = useState('all');
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const trackSectionRef = useRef<HTMLDivElement>(null);
 
+  const hasInitialCourses = Array.isArray(initialCourses) && initialCourses.length > 0;
+
   const { data: courses = [], isLoading, isError, isFetching, refetch } = useQuery<LandingCourseItem[]>({
     queryKey: ['available-courses-landing'],
+    initialData: hasInitialCourses ? initialCourses : undefined,
+    initialDataUpdatedAt: hasInitialCourses ? initialFetchedAt : undefined,
     queryFn: async () => {
       const supabase = createClient();
       const { data, error } = await supabase

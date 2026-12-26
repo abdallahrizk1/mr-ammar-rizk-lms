@@ -1,11 +1,14 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import { TopNavbar } from '@/components/layout/TopNavbar';
 import { AuthBrandPanel } from '@/components/ui/AuthBrandPanel';
 import { LoginForm } from '@/features/auth/LoginForm';
+import { NOINDEX_ROBOTS } from '@/lib/utils/seo-config';
 
-export const metadata = {
+export const metadata: Metadata = {
   title: 'دخول | منصة مستر عمار رزق',
   description: 'ادخل على حسابك لمتابعة دروس العلوم والعلوم المتكاملة والأحياء مع مستر عمار رزق',
+  robots: NOINDEX_ROBOTS,
 };
 
 export default function LoginPage() {

@@ -1,12 +1,35 @@
 import React from 'react';
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { TopNavbar } from '@/components/layout/TopNavbar';
 import { Footer } from '@/components/landing/Footer';
 import { DynamicRefundPolicy } from '@/components/terms/DynamicRefundPolicy';
 import { ShieldCheck, ArrowRight } from 'lucide-react';
+import { BRAND_NAME, DEFAULT_OG_IMAGE } from '@/lib/utils/seo-config';
 
-export const metadata = {
-  title: 'الشروط والأحكام | منصة الأستاذ عمار رزق للعلوم والعلوم المتكاملة',
+const TERMS_TITLE = 'الشروط والأحكام | منصة الأستاذ عمار رزق للعلوم والعلوم المتكاملة';
+const TERMS_DESC =
+  'شروط وأحكام استخدام منصة مستر عمار رزق التعليمية، حماية الحسابات والملكية الفكرية، وسياسة استرجاع الاشتراكات.';
+
+export const metadata: Metadata = {
+  title: TERMS_TITLE,
+  description: TERMS_DESC,
+  alternates: { canonical: '/terms' },
+  openGraph: {
+    title: TERMS_TITLE,
+    description: TERMS_DESC,
+    url: '/terms',
+    siteName: BRAND_NAME,
+    locale: 'ar_EG',
+    type: 'website',
+    images: [{ url: DEFAULT_OG_IMAGE, alt: TERMS_TITLE }],
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: TERMS_TITLE,
+    description: TERMS_DESC,
+    images: [DEFAULT_OG_IMAGE],
+  },
 };
 
 export default function TermsPage() {
