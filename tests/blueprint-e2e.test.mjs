@@ -732,10 +732,10 @@ test('Domain 7: Forum daily limits, privacy RLS, voice note reply, notifications
   assert.equal(s2ViewAfter.rows.length, 1, 'Student 2 can now see the public question');
   assert.equal(s2ViewAfter.rows[0].reply_voice_url, 'r2://forum-voices/answer1.m4a');
 
-  // 3. Notifications read tracking
+  // 3. Notifications read tracking (1 auto forum reply notification + 1 broadcast notification)
   await db.exec(`INSERT INTO public.notifications (title, body, target_type) VALUES ('تنبيه هام', 'تم رفع المحاضرة الجديدة', 'all');`);
   const dashBefore = await execAs(db, 'authenticated', STUDENT_1_ID, `SELECT public.get_student_dashboard_data() as d;`);
-  assert.equal(dashBefore.rows[0].d.notifications_summary.unread_count, 1);
+  assert.equal(dashBefore.rows[0].d.notifications_summary.unread_count, 2);
 
   await execAs(db, 'authenticated', STUDENT_1_ID, `SELECT public.mark_all_notifications_read();`);
   const dashAfter = await execAs(db, 'authenticated', STUDENT_1_ID, `SELECT public.get_student_dashboard_data() as d;`);

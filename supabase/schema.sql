@@ -1555,6 +1555,73 @@ CREATE TRIGGER trg_enforce_forum_question_limits
 BEFORE INSERT ON public.forum_questions
 FOR EACH ROW EXECUTE FUNCTION public.enforce_forum_question_limits();
 
+CREATE OR REPLACE FUNCTION public.notify_student_on_forum_reply()
+RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_has_reply BOOLEAN;
+  v_is_first_answer BOOLEAN;
+  v_reply_changed BOOLEAN;
+  v_snippet TEXT;
+  v_title TEXT;
+  v_body TEXT;
+  v_media_suffix TEXT := '';
+BEGIN
+  IF NEW.student_id IS NULL OR NEW.status <> 'answered' THEN
+    RETURN NEW;
+  END IF;
+
+  v_has_reply :=
+    NULLIF(BTRIM(COALESCE(NEW.reply_text, '')), '') IS NOT NULL
+    OR NULLIF(BTRIM(COALESCE(NEW.reply_image_url, '')), '') IS NOT NULL
+    OR NULLIF(BTRIM(COALESCE(NEW.reply_voice_url, '')), '') IS NOT NULL;
+
+  IF NOT v_has_reply THEN
+    RETURN NEW;
+  END IF;
+
+  v_is_first_answer := (OLD.status IS DISTINCT FROM 'answered');
+  v_reply_changed := (
+    NEW.reply_text IS DISTINCT FROM OLD.reply_text
+    OR NEW.reply_image_url IS DISTINCT FROM OLD.reply_image_url
+    OR NEW.reply_voice_url IS DISTINCT FROM OLD.reply_voice_url
+  );
+
+  IF NOT (v_is_first_answer OR v_reply_changed) THEN
+    RETURN NEW;
+  END IF;
+
+  v_snippet := LEFT(BTRIM(COALESCE(NEW.question_text, '')), 70);
+  IF char_length(BTRIM(COALESCE(NEW.question_text, ''))) > 70 THEN
+    v_snippet := v_snippet || '...';
+  END IF;
+
+  IF NULLIF(BTRIM(COALESCE(NEW.reply_voice_url, '')), '') IS NOT NULL THEN
+    v_media_suffix := ' والاستماع للرد الصوتي 🎙️';
+  ELSIF NULLIF(BTRIM(COALESCE(NEW.reply_image_url, '')), '') IS NOT NULL THEN
+    v_media_suffix := ' ومشاهدة الصورة التوضيحية 🖼️';
+  END IF;
+
+  IF v_is_first_answer THEN
+    v_title := 'تم الرد على سؤالك في المنتدى 💬';
+    v_body := 'قام مستر عمار رزق بالرد على سؤالك: "' || v_snippet || '" — افتح المنتدى لمشاهدة الإجابة' || v_media_suffix || '.';
+  ELSE
+    v_title := 'تم تحديث الرد على سؤالك في المنتدى 💬';
+    v_body := 'تم تحديث إجابة مستر عمار رزق على سؤالك: "' || v_snippet || '" — افتح المنتدى للاطلاع على التحديث' || v_media_suffix || '.';
+  END IF;
+
+  INSERT INTO public.notifications (title, body, target_type, target_student_id)
+  VALUES (v_title, v_body, 'student', NEW.student_id);
+
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.notify_student_on_forum_reply() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS trg_notify_student_on_forum_reply ON public.forum_questions;
+CREATE TRIGGER trg_notify_student_on_forum_reply
+AFTER UPDATE ON public.forum_questions
+FOR EACH ROW EXECUTE FUNCTION public.notify_student_on_forum_reply();
+
 CREATE OR REPLACE FUNCTION public.regrade_question_after_key_change()
 RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE

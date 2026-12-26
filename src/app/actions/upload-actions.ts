@@ -6,16 +6,10 @@ import { hasR2ServerConfig, createR2UploadPresignedUrl, createR2DownloadPresigne
 import { createClient as createServerSupabase } from '@/lib/supabase/server';
 import { extractYouTubeVideoId } from '@/lib/utils/youtube-url';
 
-export type UploadFolder = 'forum' | 'receipts' | 'questions' | 'courses' | 'forum-voices';
-export interface PresignUploadResponse {
-  success: boolean;
-  uploadUrl?: string;
-  fileKey?: string;
-  publicUrl?: string;
-  error?: string;
-}
+export type UploadFolder = 'forum' | 'receipts' | 'questions' | 'courses' | 'forum-voices' | 'forum-replies';
+export interface PresignUploadResponse { success: boolean; uploadUrl?: string; fileKey?: string; publicUrl?: string; error?: string; }
 
-const VERIFIED_IMAGE_FOLDERS = new Set<string>(['forum', 'receipts', 'questions', 'courses']);
+const VERIFIED_IMAGE_FOLDERS = new Set<string>(['forum', 'receipts', 'questions', 'courses', 'forum-replies']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isPrivateKey = (k: string) => /^(forum|receipts|pdfs|videos|solutions)\//.test(k.replace(/^r2:\/\//i, '').replace(/^\/+/, ''));
 
@@ -41,7 +35,7 @@ function isTrustedPublicR2Url(rawUrl: string): boolean {
 async function resolveFolderCaller(folder: string): Promise<string> {
   if (folder === 'questions') return (await requireAdminCaller({ requiredPermission: 'manage_exams' })).user.id;
   if (folder === 'courses') return (await requireAdminCaller({ requiredPermission: 'manage_courses' })).user.id;
-  if (folder === 'forum-voices') return (await requireAdminCaller({ requiredPermission: 'manage_forum' })).user.id;
+  if (folder === 'forum-voices' || folder === 'forum-replies') return (await requireAdminCaller({ requiredPermission: 'manage_forum' })).user.id;
   return (await requireAuthenticatedCaller()).user.id;
 }
 
@@ -67,7 +61,7 @@ export async function uploadVerifiedWebpAction(formData: FormData): Promise<Pres
     }
 
     const objectKey =
-      rawFolder === 'questions' || rawFolder === 'courses'
+      rawFolder === 'questions' || rawFolder === 'courses' || rawFolder === 'forum-replies'
         ? `${rawFolder}/${crypto.randomUUID()}.${verified.ext}`
         : `${rawFolder}/${callerId}/${crypto.randomUUID()}.${verified.ext}`;
 
@@ -152,9 +146,12 @@ export async function uploadAdminVoiceReplyAction(formData: FormData): Promise<P
 
 export async function cleanupOrphanAdminUploadAction(fileKey: string): Promise<{ deleted: boolean }> {
   try {
-    const clean = String(fileKey || '').trim().replace(/^r2:\/\//i, '').replace(/^\/+/, '');
+    const raw = String(fileKey || '').trim();
+    const extracted = /^https?:\/\//i.test(raw) ? (isTrustedPublicR2Url(raw) ? new URL(raw).pathname : '') : raw;
+    const clean = extracted.replace(/^r2:\/\//i, '').replace(/^\/+/, '');
+    if (!clean || clean.includes('..')) return { deleted: false };
     if (clean.startsWith('questions/')) await requireAdminCaller({ requiredPermission: 'manage_exams' });
-    else if (clean.startsWith('forum-voices/')) await requireAdminCaller({ requiredPermission: 'manage_forum' });
+    else if (clean.startsWith('forum-voices/') || clean.startsWith('forum-replies/')) await requireAdminCaller({ requiredPermission: 'manage_forum' });
     else if (clean.startsWith('courses/')) await requireAdminCaller({ requiredPermission: 'manage_courses' });
     else return { deleted: false };
     return { deleted: await deleteObjectFromR2(clean) };
