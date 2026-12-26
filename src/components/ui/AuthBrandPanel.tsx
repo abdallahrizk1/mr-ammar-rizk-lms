@@ -35,19 +35,19 @@ export function AuthBrandPanel({ mode }: AuthBrandPanelProps) {
             />
             <div className="relative rounded-[20px] bg-gradient-to-br from-[#6EE7B7]/80 via-[#14B8A6]/50 to-[#0D9488]/60 p-[1.5px] shadow-[0_14px_30px_-8px_rgba(0,0,0,0.72)]">
               <div className="rounded-[18.5px] bg-[#05181A] p-1">
-                <div className="relative aspect-[4/5] w-[86px] overflow-hidden rounded-[14.5px] bg-[#1E0F0A] ring-1 ring-white/15">
+                <div className="relative aspect-square w-[88px] overflow-hidden rounded-[14.5px] bg-[#041416] ring-1 ring-[#6EE7B7]/20">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src="/images/teacher-portrait.jpg"
                     alt="مستر عمار رزق"
-                    width={754}
-                    height={942}
+                    width={1024}
+                    height={1024}
                     decoding="async"
-                    className="h-full w-full object-cover object-top"
+                    className="h-full w-full object-cover object-center"
                   />
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 shadow-[inset_0_0_14px_rgba(8,4,3,0.45)]"
+                    className="pointer-events-none absolute inset-0 shadow-[inset_0_0_14px_rgba(4,20,22,0.5)]"
                   />
                 </div>
               </div>

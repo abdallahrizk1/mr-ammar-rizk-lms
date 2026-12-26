@@ -84,7 +84,7 @@ export function HeroSection() {
           </div>
 
           <div className="lg:col-span-5 flex justify-center py-2">
-            <div className="relative w-full max-w-[276px] sm:max-w-[308px] lg:max-w-[332px]">
+            <div className="relative w-full max-w-[288px] sm:max-w-[324px] lg:max-w-[356px]">
               {/* Subtle mint-teal ambient halo isolating the portrait from the grid */}
               <div
                 aria-hidden="true"
@@ -117,24 +117,24 @@ export function HeroSection() {
                   <span aria-hidden="true" className="pointer-events-none absolute bottom-1 right-1 h-6 w-6 rounded-br-[22px] border-b-2 border-r-2 border-[#34D399]/60" />
                   <span aria-hidden="true" className="pointer-events-none absolute bottom-1 left-1 h-6 w-6 rounded-bl-[22px] border-b-2 border-l-2 border-[#6EE7B7]/75" />
 
-                  <div className="relative aspect-[4/5] w-full overflow-hidden rounded-[17px] bg-[#1E0F0A] ring-1 ring-white/15">
+                  <div className="relative aspect-square w-full overflow-hidden rounded-[17px] bg-[#041416] ring-1 ring-[#6EE7B7]/20">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src="/images/teacher-portrait.jpg"
                       alt="مستر عمار رزق"
-                      width={754}
-                      height={942}
+                      width={1024}
+                      height={1024}
                       fetchPriority="high"
                       decoding="async"
-                      className="h-full w-full object-cover object-top"
+                      className="h-full w-full object-cover object-center"
                     />
-                    {/* Gentle edge vignette so artwork melts smoothly into the frame */}
+                    {/* Subtle emerald edge vignette so studio portrait melts smoothly into frame */}
                     <div
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 shadow-[inset_0_0_26px_rgba(8,4,3,0.48)]"
+                      className="pointer-events-none absolute inset-0 shadow-[inset_0_0_28px_rgba(4,20,22,0.55)]"
                       style={{
                         background:
-                          'radial-gradient(ellipse at 50% 42%, transparent 58%, rgba(12, 6, 4, 0.34) 100%)',
+                          'radial-gradient(ellipse at 50% 42%, transparent 62%, rgba(4, 20, 22, 0.42) 100%)',
                       }}
                     />
                   </div>
