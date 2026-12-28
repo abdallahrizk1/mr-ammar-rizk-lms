@@ -37,7 +37,7 @@ export function CoursesCatalogClient({ initialCourses }: CoursesCatalogClientPro
       return data.map((c: any) => ({
         id: c.id,
         title: c.title,
-        tagline: c.description || 'العلوم (تالتة إعدادي) والعلوم المتكاملة (أولى ثانوي)',
+        tagline: c.description || 'الأحياء (الثانوية العامة) والعلوم المتكاملة (أولى ثانوي) والعلوم (تالتة إعدادي)',
         description: c.description || '',
         grade: formatGradeLevel(c.grade_level),
         price: Number(c.price || 0),

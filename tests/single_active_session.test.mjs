@@ -422,15 +422,138 @@ test('Exam Draft Preservation on SESSION_REVOKED + Cross-Student Isolation via l
   }
 });
 
-test('Static Architecture Guards: Traps #1/#2, HLS 30m TTL, and No Realtime on profiles', () => {
+test('P0-01 Regression: registerStudentAction atomically signs in and claims active session on server before returning', async () => {
+  const callOrder = [];
+  const bearerTokens = [];
+  let signOutCount = 0;
+  let shouldFailClaim = false;
+
+  const mockServerSupabase = {
+    auth: {
+      signInWithPassword: async (creds) => {
+        callOrder.push(`signIn:${creds.email}`);
+        return {
+          data: { user: { id: 'new-stu-1' }, session: { access_token: 'JWT_REG_NEW_SESSION' } },
+          error: null,
+        };
+      },
+      signOut: async (opts) => {
+        signOutCount += 1;
+        callOrder.push(`signOut:${opts?.scope || 'default'}`);
+        return { error: null };
+      },
+    },
+  };
+
+  const mockAdminClient = {
+    from: (table) => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: table === 'platform_settings' ? { maintenance_mode: false } : null,
+            error: null,
+          }),
+        }),
+      }),
+    }),
+    auth: {
+      admin: {
+        createUser: async () => {
+          callOrder.push('createUser');
+          return { data: { user: { id: 'new-stu-1' } }, error: null };
+        },
+      },
+    },
+  };
+
+  const authActionsMod = transpileTs('src/app/actions/auth-actions.ts', (spec) => {
+    if (spec === '@/lib/server/supabase-admin') return { createAdminClient: () => mockAdminClient };
+    if (spec === '@/lib/supabase/server') return { createClient: async () => mockServerSupabase };
+    if (spec === '@/lib/server/admin-auth-guard') {
+      return {
+        getCallerIp: async () => '1.2.3.4',
+        checkPersistentRateLimit: async () => true,
+        verifyTurnstileToken: async () => true,
+      };
+    }
+    if (spec === '@/lib/utils/input-normalizer') return transpileTs('src/lib/utils/input-normalizer.ts', (s) => require(s));
+    if (spec === '@/lib/utils/grades') return transpileTs('src/lib/utils/grades.ts', (s) => require(s));
+    if (spec === '@/lib/utils/governorates') return transpileTs('src/lib/utils/governorates.ts', (s) => require(s));
+    if (spec === '@/lib/server/supabase-bearer') {
+      return {
+        createStatelessBearerClient: (token) => {
+          bearerTokens.push(token);
+          return {
+            rpc: async (name, args) => {
+              callOrder.push(`rpc:${name}:${args.p_client_device_id}`);
+              if (shouldFailClaim) return { data: null, error: { message: 'CLAIM_FAILED' } };
+              return { data: { success: true }, error: null };
+            },
+          };
+        },
+      };
+    }
+    return require(spec);
+  });
+
+  const payload = {
+    fullName: 'طالب جديد اختباري',
+    phone: '01012345678',
+    parentPhone: '01098765432',
+    gradeId: '3',
+    educationType: 'general',
+    governorate: 'الإسكندرية',
+    area: 'سموحة',
+    gender: 'male',
+    password: 'password123',
+    device: { deviceType: 'Mobile', deviceName: 'iPhone', osName: 'iOS', browserName: 'Safari', clientDeviceId: 'dev-reg-1' },
+  };
+
+  const okRes = await authActionsMod.registerStudentAction(payload);
+  assert.equal(okRes.success, true);
+  assert.equal(okRes.sessionClaimed, true, 'Successful registration must atomically claim active session before returning');
+  assert.deepEqual(bearerTokens, ['JWT_REG_NEW_SESSION']);
+  assert.deepEqual(callOrder, [
+    'createUser',
+    'signIn:01012345678@student.platform.local',
+    'rpc:claim_student_active_session:dev-reg-1',
+  ]);
+  assert.equal(signOutCount, 0);
+
+  // If claim_student_active_session fails, server rolls back local session and returns sessionClaimed: false
+  shouldFailClaim = true;
+  callOrder.length = 0;
+  const failClaimRes = await authActionsMod.registerStudentAction(payload);
+  assert.equal(failClaimRes.success, true);
+  assert.equal(failClaimRes.sessionClaimed, false);
+  assert.equal(signOutCount, 1);
+  assert.ok(callOrder.includes('signOut:local'), 'Failed claim must roll back unclaimed server cookies');
+});
+
+test('Static Architecture Guards: Traps #1/#2, P0-01 Atomic Register Claim, HLS 30m TTL, and No Realtime on profiles', () => {
   const middlewareSrc = fs.readFileSync(path.join(rootDir, 'src', 'middleware.ts'), 'utf8');
   assert.equal(middlewareSrc.includes('is_my_session_active'), false, 'Trap #1: middleware.ts must NOT query DB on navigation');
 
   const regSrc = fs.readFileSync(path.join(rootDir, 'src', 'features', 'auth', 'MultiStepRegisterForm.tsx'), 'utf8');
-  const claimIdx = regSrc.indexOf('await claimCurrentStudentSessionAction');
+  assert.equal(regSrc.includes('.signInWithPassword('), false, 'P0-01: MultiStepRegisterForm must NOT call browser signInWithPassword (causes TopNavbar race)');
+  assert.equal(regSrc.includes('claimCurrentStudentSessionAction'), false, 'P0-01: MultiStepRegisterForm must rely on atomic server-side claim in registerStudentAction');
+  const regCallIdx = regSrc.indexOf('await registerStudentAction(');
   const invIdx = regSrc.indexOf("invalidateQueries({ queryKey: ['navbar-auth-session'] })");
   const succIdx = regSrc.indexOf('setIsSuccess(true)');
-  assert.ok(claimIdx > -1 && invIdx > claimIdx && succIdx > claimIdx, 'Trap #2: MultiStepRegisterForm must await claim before navbar invalidation & success card');
+  assert.ok(regSrc.includes('device: getClientDevicePayload()'), 'P0-01: MultiStepRegisterForm must pass client device payload to registerStudentAction');
+  assert.ok(regCallIdx > -1 && invIdx > regCallIdx && succIdx > regCallIdx, 'Trap #2: MultiStepRegisterForm must await atomic registerStudentAction before navbar invalidation & success card');
+
+  const authActionsSrc = fs.readFileSync(path.join(rootDir, 'src', 'app', 'actions', 'auth-actions.ts'), 'utf8');
+  assert.ok(
+    authActionsSrc.includes("bearer.rpc('claim_student_active_session'") && authActionsSrc.includes('sessionClaimed'),
+    'P0-01: registerStudentAction must atomically claim active session via stateless bearer before returning cookies'
+  );
+
+  const navSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'layout', 'TopNavbar.tsx'), 'utf8');
+  assert.ok(
+    navSrc.includes("window.location.pathname === '/register'") && navSrc.includes('isStaffRole || onAuthPage'),
+    'P0-01 Defense-in-depth: TopNavbar must skip checkAndEnforceActiveStudentSession on auth pages'
+  );
 
   const hlsSrc = fs.readFileSync(path.join(rootDir, 'src', 'app', 'api', 'hls', '[itemId]', '[...segment]', 'route.ts'), 'utf8');
   assert.ok(hlsSrc.includes('1800') && hlsSrc.includes("error: 'SESSION_REVOKED'"), 'HLS proxy must use 30-min (1800s) TTL and surface SESSION_REVOKED');

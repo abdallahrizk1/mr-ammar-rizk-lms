@@ -112,8 +112,12 @@ test('SEO/AEO Guard 4: Private routes enforce noindex and public routes emit JSO
   assert.equal(fs.existsSync(path.join(rootDir, 'src/app/lessons')), false);
 });
 
-test('SEO/AEO Guard 5: serializeJsonLd escapes XSS sequences and siteOrigin falls back to ammar-rizk.com', () => {
+test('SEO/AEO Guard 5: serializeJsonLd escapes XSS sequences, OG banner asset exists, and siteOrigin falls back to ammar-rizk.com', () => {
   const seoConfig = loadTsModule('src/lib/utils/seo-config.ts');
+  assert.equal(seoConfig.DEFAULT_OG_IMAGE, '/images/og-banner.jpg');
+  assert.equal(seoConfig.DEFAULT_OG_IMAGE_WIDTH, 1024);
+  assert.equal(seoConfig.DEFAULT_OG_IMAGE_HEIGHT, 576);
+  assert.equal(fs.existsSync(path.join(rootDir, 'public/images/og-banner.jpg')), true, 'OG banner asset must exist');
   const escaped = seoConfig.serializeJsonLd({ title: '</script><script>alert(1)</script>' });
   assert.equal(escaped.includes('</script>'), false, 'serializeJsonLd must escape < to prevent script breakout');
   assert.ok(escaped.includes('\\u003c/script>'));

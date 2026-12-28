@@ -73,7 +73,7 @@ export async function GET() {
   }
 
   if (exams.length > 0) {
-    lines.push('## الامتحانات الشاملة المجانية المتاحة');
+    lines.push('## الامتحانات الشاملة المتاحة');
     for (const ex of exams) {
       const desc = ex.description ? ` — ${ex.description.replace(/\s+/g, ' ').trim()}` : '';
       const reward = ex.reward_text ? ` | الجائزة: ${ex.reward_text}` : '';

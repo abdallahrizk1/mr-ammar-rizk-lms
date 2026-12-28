@@ -116,9 +116,7 @@ export function useHlsEngine({
   }, [playbackRateRef, videoRef]);
 
   const scheduleRecovery = useCallback((action: () => void) => {
-    if (!retryTimerRef.current && retryCountRef.current >= BACKOFF_DELAYS_MS.length) {
-      setFatalError('تعذر تحميل الفيديو بسبب ضعف أو انقطاع الاتصال بالإنترنت.');
-    }
+    if (!retryTimerRef.current && retryCountRef.current >= BACKOFF_DELAYS_MS.length) setFatalError('تعذر تحميل الفيديو بسبب ضعف أو انقطاع الاتصال بالإنترنت.');
     if (retryTimerRef.current || retryCountRef.current >= BACKOFF_DELAYS_MS.length) return;
     const delay = getBackoffDelayMs(retryCountRef.current);
     retryCountRef.current += 1;
@@ -129,10 +127,7 @@ export function useHlsEngine({
     if (!isNativeHlsRef.current || !videoRef.current) return;
     const v = videoRef.current; const savedTime = v.currentTime; const savedRate = playbackRateRef.current;
     if ((v.error?.code === 2 || v.error?.code === 4) && refresh403CountRef.current < 3) { void refreshManifestAndResume(); return; }
-    scheduleRecovery(() => {
-      const el = videoRef.current; if (!el) return;
-      try { el.load(); seekNativeWhenReady(el, savedTime, savedRate, true); } catch {}
-    });
+    scheduleRecovery(() => { const el = videoRef.current; if (!el) return; try { el.load(); seekNativeWhenReady(el, savedTime, savedRate, true); } catch {} });
   }, [playbackRateRef, refreshManifestAndResume, scheduleRecovery, videoRef]);
 
   useEffect(() => {
@@ -166,11 +161,13 @@ export function useHlsEngine({
         if (!data.fatal) return;
         if (isAuthExpired && refresh403CountRef.current >= 3) { hls?.destroy(); hlsRef.current = null; setFatalError('انتهت صلاحية رابط الفيديو، اضغط إعادة المحاولة.'); return; }
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-          scheduleRecovery(() => {
-            const pos = videoRef.current?.currentTime || -1;
-            hls?.startLoad(pos > 0 ? pos : -1);
-            if (videoRef.current && !videoRef.current.paused) videoRef.current.play().catch(() => {});
-          });
+          const isManifestErr = data.details === Hls.ErrorDetails.MANIFEST_LOAD_ERROR || data.details === Hls.ErrorDetails.MANIFEST_LOAD_TIMEOUT || data.details === Hls.ErrorDetails.MANIFEST_PARSING_ERROR;
+          if (isManifestErr) {
+            if (retryCountRef.current >= 3) { hls?.destroy(); hlsRef.current = null; setFatalError('تعذر تحميل الفيديو حالياً. تأكد من اتصالك بالإنترنت أو اضغط إعادة المحاولة.'); return; }
+            scheduleRecovery(() => { hls?.loadSource(activeManifestUrlRef.current); });
+            return;
+          }
+          scheduleRecovery(() => { const pos = videoRef.current?.currentTime || -1; hls?.startLoad(pos > 0 ? pos : -1); if (videoRef.current && !videoRef.current.paused) videoRef.current.play().catch(() => {}); });
           return;
         }
         if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetryCountRef.current < 2) { mediaRetryCountRef.current += 1; hls?.recoverMediaError(); }

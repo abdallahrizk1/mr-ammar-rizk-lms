@@ -160,12 +160,12 @@ export default function StudentDashboardPage() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={c.thumbnail_url || '/images/teacher-circle.png'}
-                    alt={c.title || 'كورس العلوم والعلوم المتكاملة'}
+                    alt={c.title || 'كورس الأحياء والعلوم المتكاملة والعلوم'}
                     className="h-10 w-10 sm:h-11 sm:w-11 rounded-lg object-cover bg-slate-100 dark:bg-[#0D2628]"
                   />
                   <div>
                     <h4 className="font-bold text-xs sm:text-sm text-slate-900 dark:text-white">
-                      {c.title || 'كورس العلوم والعلوم المتكاملة'}
+                      {c.title || 'كورس الأحياء والعلوم المتكاملة والعلوم'}
                     </h4>
                     <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-teal-200/60 mt-0.5">
                       {c.is_temporary_activation ? 'تفعيل مؤقت ⏳' : 'اشتراك مفعل بالكامل ✅'}
@@ -187,7 +187,7 @@ export default function StudentDashboardPage() {
           <div className="rounded-xl border border-dashed border-slate-200 dark:border-teal-500/20 p-6 text-center text-xs text-slate-500 dark:text-teal-200/60">
             <BookOpen className="h-7 w-7 mx-auto mb-1.5 text-slate-400" />
             <p className="font-bold text-slate-700 dark:text-slate-300">أنت غير مشترك في أي كورس حالياً.</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">استكشف كورسات العلوم (تالتة إعدادي) والعلوم المتكاملة (أولى ثانوي) واشترك الآن للبدء</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">استكشف كورسات الأحياء (الثانوية العامة) والعلوم المتكاملة (أولى ثانوي) والعلوم (تالتة إعدادي) واشترك الآن للبدء</p>
             <Link
               href="/courses"
               prefetch={false}

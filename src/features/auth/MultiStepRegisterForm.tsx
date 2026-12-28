@@ -6,12 +6,10 @@ import { useSearchParams } from 'next/navigation';
 import { ArrowLeft, ArrowRight, ShieldCheck, AlertCircle, Eye, EyeOff } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { normalizeDigits, normalizePhoneNumber, sanitizePhoneInput } from '@/lib/utils/input-normalizer';
-import { createClient } from '@/lib/supabase/client';
 import { clearStudentClientCaches, syncStudentStorageOwner } from '@/lib/utils/student-storage';
 import { resetClientSessionCache } from '@/lib/supabase/client-session';
 import { getClientDevicePayload, sanitizeSameOriginRedirect } from '@/lib/utils/device-session';
 import { registerStudentAction } from '@/app/actions/auth-actions';
-import { claimCurrentStudentSessionAction } from '@/app/actions/student-auth-actions';
 import { DEFAULT_GRADE_LEVEL, getAllowedEducationTypesForGrade, isValidPlatformGrade } from '@/lib/utils/grades';
 import { GuideVideoButton } from '@/components/ui/GuideVideoButton';
 import { PLATFORM_GRADES, EDUCATION_TYPES, EGYPTIAN_GOVERNORATES, type FullRegisterInput } from './types';
@@ -118,29 +116,22 @@ export function MultiStepRegisterForm() {
     const res = await registerStudentAction({
       fullName: formData.fullName, phone: formData.phone, parentPhone: formData.parentPhone,
       gradeId: formData.gradeId, educationType: formData.educationType, governorate: formData.governorate,
-      area: formData.area.trim(), gender: formData.gender, password: formData.password, turnstileToken: turnstileToken || undefined,
+      area: formData.area.trim(), gender: formData.gender, password: formData.password,
+      turnstileToken: turnstileToken || undefined, device: getClientDevicePayload(),
     });
 
     if (!res.success) { resetTurnstile(); setErrors({ submit: res.error || 'تعذر إنشاء الحساب حالياً' }); setIsSubmitting(false); return; }
+    if (!res.sessionClaimed) {
+      setErrors({ submit: 'تم إنشاء الحساب، لكن تعذر الدخول تلقائياً. ادخل من صفحة الدخول.' });
+      setIsSubmitting(false);
+      return;
+    }
 
     clearStudentClientCaches();
-    try {
-      const supabase = createClient();
-      const { data: signData, error: signErr } = await supabase.auth.signInWithPassword({ email: res.virtualEmail!, password: formData.password });
-      if (signErr || !signData?.user?.id || !signData?.session?.access_token) {
-        setErrors({ submit: 'تم إنشاء الحساب، لكن تعذر الدخول تلقائياً. ادخل من صفحة الدخول.' }); setIsSubmitting(false); return;
-      }
-      const claimRes = await claimCurrentStudentSessionAction(getClientDevicePayload(), signData.session.access_token);
-      if (!claimRes.success) {
-        try { await supabase.auth.signOut({ scope: 'local' }); } catch {}
-        setErrors({ submit: 'تم إنشاء الحساب، لكن تعذر تفعيل الجلسة تلقائياً. ادخل من صفحة الدخول.' }); setIsSubmitting(false); return;
-      }
-      resetClientSessionCache();
-      await queryClient.cancelQueries({ queryKey: ['navbar-auth-session'] });
-      queryClient.clear();
-      syncStudentStorageOwner(signData.user.id);
-      await queryClient.invalidateQueries({ queryKey: ['navbar-auth-session'] });
-    } catch { setErrors({ submit: 'تم إنشاء الحساب، ادخل يدوياً من صفحة الدخول.' }); setIsSubmitting(false); return; }
+    resetClientSessionCache();
+    queryClient.clear();
+    if (res.userId) syncStudentStorageOwner(res.userId);
+    void queryClient.invalidateQueries({ queryKey: ['navbar-auth-session'] });
 
     setIsSubmitting(false);
     setIsSuccess(true);

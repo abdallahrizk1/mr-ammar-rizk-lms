@@ -21,6 +21,7 @@ export function CourseHeader({ course, isAuthenticated }: CourseHeaderProps) {
   const [isNavigating, setIsNavigating] = useState(false);
   const [isEnrollingFree, setIsEnrollingFree] = useState(false);
   const [freeError, setFreeError] = useState('');
+  const isPreEnrollment = course.lecturesCount === 0;
 
   const handleEnrollFreeHere = async () => {
     if (isEnrollingFree) return;
@@ -90,6 +91,12 @@ export function CourseHeader({ course, isAuthenticated }: CourseHeaderProps) {
                   غير مشترك
                 </span>
               )}
+              {isPreEnrollment && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 dark:bg-teal-950/60 text-bio-teal dark:text-teal-300 border border-teal-200 dark:border-teal-800 px-2 py-0.5 text-[10px] font-bold">
+                  <Clock className="h-3 w-3" />
+                  حجز مسبق • ستُنشر المحاضرات قريباً
+                </span>
+              )}
               <GuideVideoButton slot="course_player_help" label="فيديو الشرح" variant="subtle" />
             </div>
 
@@ -129,7 +136,7 @@ export function CourseHeader({ course, isAuthenticated }: CourseHeaderProps) {
               type="button"
               onClick={handleEnrollFreeHere}
               disabled={isEnrollingFree}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 text-xs font-bold shadow-sm transition active:scale-95 disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white px-4 py-2 text-xs font-bold shadow-sm transition active:scale-95 disabled:opacity-60"
             >
               {isEnrollingFree ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
               <span>{isEnrollingFree ? 'جارٍ الإضافة...' : 'اشترك مجاناً وأضفه لكورساتي'}</span>
@@ -154,9 +161,9 @@ export function CourseHeader({ course, isAuthenticated }: CourseHeaderProps) {
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-teal-200/70 mb-1.5">
             <span className="flex items-center gap-1.5">
               <Clock className="h-3.5 w-3.5" />
-              <span>إجمالي المحاضرات: {course.lecturesCount} محاضرة</span>
+              <span>{isPreEnrollment ? 'ستُنشر المحاضرات قريباً حسب الجدول' : `إجمالي المحاضرات: ${course.lecturesCount} محاضرة`}</span>
             </span>
-            <span className="font-bold text-emerald-600 dark:text-emerald-400">
+            <span className="font-bold text-emerald-700 dark:text-emerald-400">
               أنجزت {course.progress}% من محتوى الكورس
             </span>
           </div>

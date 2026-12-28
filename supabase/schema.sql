@@ -4927,7 +4927,7 @@ BEGIN
             THEN LEAST(100, ROUND((cs.completed_count::NUMERIC / cs.lectures_count) * 100)::INT)
           ELSE 0
         END
-      ) ORDER BY cs.created_at DESC
+      ) ORDER BY cs.created_at DESC, cs.id ASC
     )
     FROM course_stats cs
   ), '[]'::jsonb);

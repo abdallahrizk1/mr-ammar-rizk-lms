@@ -2,23 +2,21 @@
 
 import { z } from 'zod';
 import { createAdminClient } from '@/lib/server/supabase-admin';
+import { createStatelessBearerClient } from '@/lib/server/supabase-bearer';
 import { createClient as createServerSupabase } from '@/lib/supabase/server';
 import { checkPersistentRateLimit, getCallerIp, verifyTurnstileToken } from '@/lib/server/admin-auth-guard';
 import { phoneToVirtualEmail, normalizePhoneNumber, normalizeDigits } from '@/lib/utils/input-normalizer';
 import { DEFAULT_GRADE_LEVEL } from '@/lib/utils/grades';
 import { EGYPTIAN_GOVERNORATES_SET } from '@/lib/utils/governorates';
 
+export interface RegisterDevicePayload {
+  deviceType?: string; deviceName?: string; osName?: string; browserName?: string; clientDeviceId?: string | null;
+}
+
 export interface RegisterStudentInput {
-  fullName: string;
-  phone: string;
-  parentPhone: string;
-  gradeId: string;
-  educationType: string;
-  governorate: string;
-  area: string;
-  gender: string;
-  password: string;
-  turnstileToken?: string;
+  fullName: string; phone: string; parentPhone: string; gradeId: string; educationType: string;
+  governorate: string; area: string; gender: string; password: string; turnstileToken?: string;
+  device?: RegisterDevicePayload;
 }
 
 const registerSchema = z.object({
@@ -33,22 +31,14 @@ const registerSchema = z.object({
   password: z.string().min(6, 'كلمة السر يجب ألا تقل عن 6 أحرف').max(128, 'كلمة السر طويلة جداً'),
 });
 
-export async function checkStudentLoginRateLimitAction(rawPhone: string): Promise<{
-  allowed: boolean;
-  error?: string;
-}> {
+export async function checkStudentLoginRateLimitAction(rawPhone: string): Promise<{ allowed: boolean; error?: string }> {
   try {
     const cleanPhone = normalizePhoneNumber(rawPhone || '');
     const callerIp = await getCallerIp();
     const ipOk = await checkPersistentRateLimit(`student_login_ip:${callerIp}`, 12, 5 * 60 * 1000);
-    const pairOk = cleanPhone
-      ? await checkPersistentRateLimit(`student_login_ip_phone:${callerIp}:${cleanPhone}`, 6, 5 * 60 * 1000)
-      : true;
+    const pairOk = cleanPhone ? await checkPersistentRateLimit(`student_login_ip_phone:${callerIp}:${cleanPhone}`, 6, 5 * 60 * 1000) : true;
     if (!ipOk || !pairOk) {
-      return {
-        allowed: false,
-        error: 'تم تجاوز الحد المسموح لمحاولات تسجيل الدخول مؤقتاً. يرجى الانتظار 5 دقائق.',
-      };
+      return { allowed: false, error: 'تم تجاوز الحد المسموح لمحاولات تسجيل الدخول مؤقتاً. يرجى الانتظار 5 دقائق.' };
     }
     return { allowed: true };
   } catch {
@@ -158,11 +148,27 @@ export async function registerStudentAction(input: RegisterStudentInput) {
       return { success: false, error: 'تعذر إتمام إنشاء الحساب حالياً، يرجى المحاولة مرة أخرى' };
     }
 
-    return {
-      success: true,
-      userId: data.user.id,
-      virtualEmail,
-    };
+    // Atomic server-side sign-in + active session claim BEFORE Set-Cookie reaches browser (prevents TopNavbar race)
+    let sessionClaimed = false;
+    try {
+      const supabase = await createServerSupabase();
+      const { data: signData, error: signErr } = await supabase.auth.signInWithPassword({ email: virtualEmail, password: parsed.data.password });
+      if (!signErr && signData?.session?.access_token) {
+        const bearer = createStatelessBearerClient(signData.session.access_token);
+        const { error: claimErr } = await bearer.rpc('claim_student_active_session', {
+          p_device_type: String(input.device?.deviceType || 'Mobile').slice(0, 40),
+          p_device_name: String(input.device?.deviceName || 'Unknown Device').slice(0, 80),
+          p_os_name: String(input.device?.osName || 'Unknown OS').slice(0, 60),
+          p_browser_name: String(input.device?.browserName || 'Browser').slice(0, 60),
+          p_client_device_id: input.device?.clientDeviceId ? String(input.device.clientDeviceId).trim().slice(0, 120) : null,
+          p_revoke_reason: 'replaced_by_new_login',
+        });
+        if (!claimErr) sessionClaimed = true;
+        else { try { await supabase.auth.signOut({ scope: 'local' }); } catch {} }
+      }
+    } catch {}
+
+    return { success: true, userId: data.user.id, virtualEmail, sessionClaimed };
   } catch {
     return { success: false, error: 'حدث خطأ غير متوقع أثناء التسجيل، يرجى المحاولة لاحقاً' };
   }

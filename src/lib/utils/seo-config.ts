@@ -8,7 +8,10 @@ export const TEACHER_NAME = 'مستر عمار رزق';
 export const DEFAULT_SITE_TITLE = 'مستر عمار رزق | أحياء وعلوم متكاملة وعلوم';
 export const DEFAULT_SITE_DESCRIPTION =
   'BIOMMAR PLATFORM — Biology + Ammar Rizk = Fullmark | منصة مستر عمار رزق لشرح الأحياء (تالتة وتانية ثانوي)، العلوم المتكاملة (أولى ثانوي)، والعلوم (تالتة إعدادي) بمحاضرات منظمة ومذكرات وامتحانات إلكترونية.';
-export const DEFAULT_OG_IMAGE = '/images/teacher-portrait.jpg';
+export const DEFAULT_OG_IMAGE = '/images/og-banner.jpg';
+export const DEFAULT_OG_IMAGE_WIDTH = 1024;
+export const DEFAULT_OG_IMAGE_HEIGHT = 576;
+export const TEACHER_PORTRAIT_IMAGE = '/images/teacher-portrait.jpg';
 
 export const SITE_KEYWORDS: string[] = [
   'مستر عمار رزق',

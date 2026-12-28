@@ -9,7 +9,9 @@ import { JsonLdScript } from '@/components/seo/JsonLdScript';
 import { BRAND_NAME, DEFAULT_OG_IMAGE, getSiteOrigin } from '@/lib/utils/seo-config';
 import { buildHelpFaqJsonLd } from '@/lib/utils/seo-jsonld';
 
-const HELP_TITLE = 'المساعدة والدعم الفني | منصة الأستاذ عمار رزق للعلوم والعلوم المتكاملة';
+export const revalidate = 300;
+
+const HELP_TITLE = 'المساعدة والدعم الفني | مستر عمار رزق | أحياء وعلوم متكاملة وعلوم';
 const HELP_DESC =
   'إجابات سريعة حول طريقة الاشتراك في كورسات مستر عمار رزق، تفعيل الأكواد وفودافون كاش وإنستا باي، واستعادة كلمة السر وتشغيل المحاضرات.';
 

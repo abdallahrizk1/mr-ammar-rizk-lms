@@ -7,6 +7,8 @@ import { InAppBrowserBanner } from '@/components/ui/InAppBrowserBanner';
 import {
   BRAND_NAME,
   DEFAULT_OG_IMAGE,
+  DEFAULT_OG_IMAGE_HEIGHT,
+  DEFAULT_OG_IMAGE_WIDTH,
   DEFAULT_SITE_DESCRIPTION,
   DEFAULT_SITE_TITLE,
   getSiteOrigin,
@@ -55,9 +57,9 @@ export const metadata: Metadata = {
     images: [
       {
         url: DEFAULT_OG_IMAGE,
-        width: 754,
-        height: 942,
-        alt: TEACHER_NAME,
+        width: DEFAULT_OG_IMAGE_WIDTH,
+        height: DEFAULT_OG_IMAGE_HEIGHT,
+        alt: DEFAULT_SITE_TITLE,
       },
     ],
   },

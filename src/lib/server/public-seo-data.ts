@@ -27,7 +27,8 @@ export async function fetchPublicLandingCourses(): Promise<LandingCourseItem[] |
       .select('id, title, grade_level, price, is_free, thumbnail_url, created_at, description')
       .eq('is_published', true)
       .is('deleted_at', null)
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true });
     if (error || !Array.isArray(data)) return null;
     return data.map((c) => ({
       id: String(c.id),
@@ -53,7 +54,8 @@ export async function fetchPublicCatalogCourses(): Promise<CourseItem[] | null> 
       .select(PUBLIC_COURSE_COLS)
       .eq('is_published', true)
       .is('deleted_at', null)
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: true });
     if (error || !Array.isArray(coursesData)) return null;
 
     const courseIds = coursesData.map((c) => String(c.id));
@@ -91,7 +93,7 @@ export async function fetchPublicCatalogCourses(): Promise<CourseItem[] | null> 
       return {
         id: c.id,
         title: c.title,
-        tagline: c.description || 'العلوم (تالتة إعدادي) والعلوم المتكاملة (أولى ثانوي)',
+        tagline: c.description || 'الأحياء (الثانوية العامة) والعلوم المتكاملة (أولى ثانوي) والعلوم (تالتة إعدادي)',
         description: c.description || '',
         grade: formatGradeLevel(c.grade_level),
         price: c.price,

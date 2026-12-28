@@ -14,6 +14,7 @@ export interface LessonVideoStageProps {
   title?: string;
   preferredThumbnailUrl?: string | null;
   showWatermark?: boolean;
+  isInitiallyCompleted?: boolean;
   onLessonComplete?: (lessonId: string, watchedSeconds?: number) => void;
   onRefreshManifest?: () => Promise<string | null>;
 }
@@ -27,6 +28,7 @@ function LessonVideoStageInner({
   title,
   preferredThumbnailUrl,
   showWatermark = false,
+  isInitiallyCompleted = false,
   onLessonComplete,
   onRefreshManifest,
 }: LessonVideoStageProps) {
@@ -42,6 +44,7 @@ function LessonVideoStageInner({
         courseId={courseId}
         title={title}
         preferredThumbnailUrl={preferredThumbnailUrl}
+        isInitiallyCompleted={isInitiallyCompleted}
         onLessonComplete={onLessonComplete}
       />
     );

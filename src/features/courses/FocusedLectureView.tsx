@@ -40,9 +40,12 @@ export function FocusedLectureView({
   const homeworkUnlocked = Boolean(
     lecture && (lecture.homework.isSubmitted || lecture.homework.isPassed || lecture.solution.homeworkSolutionUnlocked)
   );
-  const hasUnlockedSolutionVideo = Boolean(
-    lecture && ((quizUnlocked && lecture.solution.quizVideoUrl) || (homeworkUnlocked && lecture.solution.homeworkVideoUrl))
-  );
+  const hasMainVideo = Boolean(lecture?.video.hlsUrl && !lecture.video.hlsUrl.startsWith('#'));
+  const hasQuizSolutionVideo = Boolean(lecture && quizUnlocked && lecture.solution.quizVideoUrl);
+  const hasHomeworkSolutionVideo = Boolean(lecture && homeworkUnlocked && lecture.solution.homeworkVideoUrl);
+  const availableVideoTabsCount =
+    Number(hasMainVideo) + Number(hasQuizSolutionVideo) + Number(hasHomeworkSolutionVideo);
+  const showVideoSwitcher = Boolean(lecture && (hasQuizSolutionVideo || hasHomeworkSolutionVideo) && availableVideoTabsCount > 1);
 
   return (
     <div className="space-y-4" dir="rtl">
@@ -71,19 +74,21 @@ export function FocusedLectureView({
             </div>
           </div>
 
-          {lecture && hasUnlockedSolutionVideo && (
+          {lecture && showVideoSwitcher && (
             <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto shrink-0">
-              <button
-                type="button"
-                onClick={() => onPlayVideo(lecture.video.hlsUrl, lecture.video.title, lecture.id)}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                  activeLessonId === lecture.id ? 'bg-emerald-500 text-slate-950' : 'bg-white/10 text-slate-200 hover:bg-white/20'
-                }`}
-              >
-                <PlayCircle className="h-3.5 w-3.5" />
-                <span>فيديو الشرح</span>
-              </button>
-              {quizUnlocked && lecture.solution.quizVideoUrl && (
+              {hasMainVideo && (
+                <button
+                  type="button"
+                  onClick={() => onPlayVideo(lecture.video.hlsUrl, lecture.video.title, lecture.id)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                    activeLessonId === lecture.id ? 'bg-emerald-500 text-slate-950' : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                  }`}
+                >
+                  <PlayCircle className="h-3.5 w-3.5" />
+                  <span>فيديو الشرح</span>
+                </button>
+              )}
+              {hasQuizSolutionVideo && (
                 <button
                   type="button"
                   onClick={() => onPlayVideo(lecture.solution.quizVideoUrl, lecture.solution.quizVideoTitle, `${lecture.id}-sol-q`)}
@@ -97,7 +102,7 @@ export function FocusedLectureView({
                   <span>حل الكويز</span>
                 </button>
               )}
-              {homeworkUnlocked && lecture.solution.homeworkVideoUrl && (
+              {hasHomeworkSolutionVideo && (
                 <button
                   type="button"
                   onClick={() => onPlayVideo(lecture.solution.homeworkVideoUrl, lecture.solution.homeworkVideoTitle, `${lecture.id}-sol-hw`)}

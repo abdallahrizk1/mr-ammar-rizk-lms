@@ -19,6 +19,13 @@ interface CourseModulesListProps {
   onNotify: (msg: string) => void;
 }
 
+function formatLecturesCount(count: number): string {
+  if (count === 1) return 'محاضرة واحدة';
+  if (count === 2) return 'محاضرتان';
+  if (count >= 3 && count <= 10) return `${count} محاضرات`;
+  return `${count} محاضرة`;
+}
+
 export function CourseModulesList({
   course,
   modules,
@@ -52,7 +59,7 @@ export function CourseModulesList({
               </div>
               <h2 className="text-xs sm:text-sm font-black text-slate-900 dark:text-emerald-300">{mod.title}</h2>
             </div>
-            <span className="text-[11px] font-bold text-slate-400">{mod.lectures.length} محاضرات</span>
+            <span className="text-[11px] font-bold text-slate-400">{formatLecturesCount(mod.lectures.length)}</span>
           </div>
           <div className="space-y-3">
             {mod.lectures.map((lecture) => (

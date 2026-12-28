@@ -100,6 +100,14 @@ test('useHlsEngine: Enforces 25MB memory ceiling, iOS 17.1+ MMS priority, smooth
   assert.ok(engineContent.includes('onRefreshManifestRef') && engineContent.includes('onDurationResolvedRef'), 'Must store callbacks in refs so parent re-renders do not tear down HLS instance');
   assert.ok(engineContent.includes("window.addEventListener('online'"), 'Must listen for window online event');
   assert.ok(engineContent.includes('status === 403'), 'Must detect HTTP 403 Forbidden and refresh manifest URL');
+  assert.ok(
+    engineContent.includes('Hls.ErrorDetails.MANIFEST_LOAD_ERROR') &&
+    engineContent.includes('retryCountRef.current >= 3') &&
+    engineContent.includes('hls?.loadSource(activeManifestUrlRef.current)'),
+    'P1-01: Must cap manifest load errors at 3 retries, call loadSource on retry, and surface fatalError'
+  );
+  const ytBridge = fs.readFileSync(path.join(videoPlayerDir, 'useYouTubePlayerBridge.ts'), 'utf8');
+  assert.ok(ytBridge.includes('isInitiallyCompleted'), 'P3: useYouTubePlayerBridge must persist initial server completion state');
 });
 
 // 4. Race Condition Prevention, UUID Extraction & PreservesPitch Verification

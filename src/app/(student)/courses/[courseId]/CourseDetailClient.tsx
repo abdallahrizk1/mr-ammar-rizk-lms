@@ -97,7 +97,7 @@ export function CourseDetailClient({ courseId, initialData }: CourseDetailClient
     const src = resolved.sourceUrlOrId;
     const isValidSrc = resolved.videoProvider === 'youtube_unlisted' ? Boolean(extractYouTubeVideoId(src)) : (src.startsWith('http://') || src.startsWith('https://') || src.startsWith('/'));
     if (!isValidSrc) { showToast('رابط الفيديو غير متاح حالياً', undefined, 'info'); return; }
-    recordWatchHistory({ id: `watch-${lessonId}-${Date.now()}`, videoTitle: title, courseTitle: course?.title || 'كورس العلوم والعلوم المتكاملة', watchDuration: 'مشاهدة مستمرة', watchDate: 'اليوم' });
+    recordWatchHistory({ id: `watch-${lessonId}-${Date.now()}`, videoTitle: title, courseTitle: course?.title || 'كورس الأحياء والعلوم المتكاملة والعلوم', watchDuration: 'مشاهدة مستمرة', watchDate: 'اليوم' });
     setActiveVideo({ sourceUrlOrId: src, rawSource: hlsUrl, title, lessonId, videoProvider: resolved.videoProvider, thumbnailUrl: resolved.thumbnailUrl });
     try { const u = new URL(window.location.href); u.searchParams.set('lesson', lessonId); window.history.replaceState({}, '', u.toString()); sessionStorage.setItem(`active_lesson_${courseId}`, lessonId); } catch {}
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -209,6 +209,7 @@ export function CourseDetailClient({ courseId, initialData }: CourseDetailClient
               title={activeVideo.title}
               preferredThumbnailUrl={activeVideo.thumbnailUrl}
               showWatermark={false}
+              isInitiallyCompleted={Boolean(data?.completedLessonIds?.includes(activeVideo.lessonId))}
               onRefreshManifest={handleRefreshManifest}
               onLessonComplete={handleLessonComplete}
             />

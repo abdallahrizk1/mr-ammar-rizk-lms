@@ -32,9 +32,9 @@ export function Footer() {
           </div>
 
           <div className="md:col-span-3">
-            <h4 className="text-sm font-black text-slate-900 dark:text-emerald-300 mb-3">
+            <h2 className="text-sm font-black text-slate-900 dark:text-emerald-300 mb-3">
               الصفحات
-            </h4>
+            </h2>
             <ul className="space-y-2 text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300">
               <li>
                 <Link href="/" prefetch={false} className="hover:text-bio-teal dark:hover:text-emerald-400 transition">

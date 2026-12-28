@@ -7,7 +7,9 @@ import { DynamicRefundPolicy } from '@/components/terms/DynamicRefundPolicy';
 import { ShieldCheck, ArrowRight } from 'lucide-react';
 import { BRAND_NAME, DEFAULT_OG_IMAGE } from '@/lib/utils/seo-config';
 
-const TERMS_TITLE = 'الشروط والأحكام | منصة الأستاذ عمار رزق للعلوم والعلوم المتكاملة';
+export const revalidate = 300;
+
+const TERMS_TITLE = 'الشروط والأحكام | مستر عمار رزق | أحياء وعلوم متكاملة وعلوم';
 const TERMS_DESC =
   'شروط وأحكام استخدام منصة مستر عمار رزق التعليمية، حماية الحسابات والملكية الفكرية، وسياسة استرجاع الاشتراكات.';
 

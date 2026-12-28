@@ -12,6 +12,7 @@ export interface YouTubeUnlistedPlayerProps {
   courseId?: string;
   title?: string;
   preferredThumbnailUrl?: string | null;
+  isInitiallyCompleted?: boolean;
   onLessonComplete?: (lessonId: string, watchedSeconds?: number) => void;
 }
 
@@ -32,7 +33,7 @@ function isStandalonePwa(): boolean {
 }
 
 function YouTubeUnlistedPlayerInner({
-  videoId, lessonId, courseId, title = 'فيديو المحاضرة', preferredThumbnailUrl, onLessonComplete,
+  videoId, lessonId, courseId, title = 'فيديو المحاضرة', preferredThumbnailUrl, isInitiallyCompleted = false, onLessonComplete,
 }: YouTubeUnlistedPlayerProps) {
   const mountNodeRef = useRef<HTMLDivElement | null>(null);
   const [isApple] = useState<boolean>(() => isAppleTouchDevice());
@@ -56,7 +57,7 @@ function YouTubeUnlistedPlayerInner({
     isStuckBuffering, errorCode, currentTimeSec, isCompleted, markManualComplete, isSolutionVideo,
   } = useYouTubePlayerBridge({
     videoId, lessonId, courseId, active: shouldMountBridge, autoPlayOnReady: hasActivated && !isApple,
-    mountNodeRef, onLessonComplete,
+    isInitiallyCompleted, mountNodeRef, onLessonComplete,
   });
 
   const handleFacadeClick = useCallback(() => {

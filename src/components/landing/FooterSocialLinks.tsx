@@ -45,9 +45,9 @@ export function FooterSocialLinks() {
 
   return (
     <div>
-      <h4 className="text-sm font-black text-slate-900 dark:text-emerald-300 mb-3">
+      <h2 className="text-sm font-black text-slate-900 dark:text-emerald-300 mb-3">
         تابعنا
-      </h4>
+      </h2>
       <ul className="space-y-2.5 text-xs sm:text-sm">
         {links.map((item) => {
           const Icon = item.icon;

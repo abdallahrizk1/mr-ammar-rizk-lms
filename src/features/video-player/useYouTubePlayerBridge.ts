@@ -52,40 +52,32 @@ export function describeYouTubeError(code: number | null): string | null {
 }
 
 interface UseYouTubePlayerBridgeProps {
-  videoId: string; lessonId: string; courseId?: string; active: boolean; autoPlayOnReady: boolean;
-  mountNodeRef: React.RefObject<HTMLDivElement | null>;
-  onLessonComplete?: (lessonId: string, watchedSeconds?: number) => void;
+  videoId: string; lessonId: string; courseId?: string; active: boolean; autoPlayOnReady: boolean; isInitiallyCompleted?: boolean;
+  mountNodeRef: React.RefObject<HTMLDivElement | null>; onLessonComplete?: (lessonId: string, watchedSeconds?: number) => void;
 }
 
 export function useYouTubePlayerBridge({
-  videoId, lessonId, courseId, active, autoPlayOnReady, mountNodeRef, onLessonComplete,
+  videoId, lessonId, courseId, active, autoPlayOnReady, isInitiallyCompleted = false, mountNodeRef, onLessonComplete,
 }: UseYouTubePlayerBridgeProps) {
   const storageKey = `lms_lesson_pos_${lessonId}`;
   const isSolutionVideo = /-(?:sol-q|sol-hw)$/i.test(lessonId);
   const initialSavedSeconds = useMemo(() => readSavedPosition(storageKey), [storageKey]);
-
-  const playerRef = useRef<any>(null);
-  const watchdogTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const playerRef = useRef<any>(null); const watchdogTimerRef = useRef<NodeJS.Timeout | null>(null);
   const latestTimeRef = useRef<number>(Math.floor(initialSavedSeconds)); const durationRef = useRef<number>(0);
   const playedSecRef = useRef<number>(Math.floor(initialSavedSeconds));
-  const completionSentRef = useRef<boolean>(false); const maxSyncedSecRef = useRef<number>(Math.floor(initialSavedSeconds));
-  const inFlightSyncRef = useRef<boolean>(false);
-  const onCompleteRef = useRef(onLessonComplete); onCompleteRef.current = onLessonComplete;
-
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [isCompleted, setIsCompleted] = useState(false); const [isStuckBuffering, setIsStuckBuffering] = useState(false);
-  const [errorCode, setErrorCode] = useState<number | null>(null);
-  const [currentTimeSec, setCurrentTimeSec] = useState<number>(initialSavedSeconds);
-  const playbackRateRef = useRef<number>(1);
-  useEffect(() => {
-    try { const s = Number(localStorage.getItem(PREF_SPEED_KEY)); if (ALLOWED_SPEEDS.includes(s)) playbackRateRef.current = s; } catch {}
-  }, []);
-
+  const initialCompletedRef = useRef<boolean>(Boolean(isInitiallyCompleted)); initialCompletedRef.current = Boolean(isInitiallyCompleted);
+  const completionSentRef = useRef<boolean>(Boolean(isInitiallyCompleted)); const maxSyncedSecRef = useRef<number>(Math.floor(initialSavedSeconds));
+  const inFlightSyncRef = useRef<boolean>(false); const onCompleteRef = useRef(onLessonComplete); onCompleteRef.current = onLessonComplete;
+  const [isPlaying, setIsPlaying] = useState(false); const [isStuckBuffering, setIsStuckBuffering] = useState(false);
+  const [isCompleted, setIsCompleted] = useState<boolean>(Boolean(isInitiallyCompleted)); const [errorCode, setErrorCode] = useState<number | null>(null);
+  const [currentTimeSec, setCurrentTimeSec] = useState<number>(initialSavedSeconds); const playbackRateRef = useRef<number>(1);
+  useEffect(() => { try { const s = Number(localStorage.getItem(PREF_SPEED_KEY)); if (ALLOWED_SPEEDS.includes(s)) playbackRateRef.current = s; } catch {} }, []);
   useEffect(() => {
     const base = Math.floor(readSavedPosition(storageKey));
     latestTimeRef.current = base; maxSyncedSecRef.current = base; playedSecRef.current = base; durationRef.current = 0;
-    completionSentRef.current = false; inFlightSyncRef.current = false; setIsCompleted(false); setCurrentTimeSec(base);
+    completionSentRef.current = initialCompletedRef.current; inFlightSyncRef.current = false; setIsCompleted(initialCompletedRef.current); setCurrentTimeSec(base);
   }, [storageKey, videoId]);
+  useEffect(() => { if (isInitiallyCompleted) { completionSentRef.current = true; setIsCompleted(true); } }, [isInitiallyCompleted]);
 
   const syncCompletionRpc = useCallback((sec: number, isCompletedFlag = false) => {
     if (isSolutionVideo) return;

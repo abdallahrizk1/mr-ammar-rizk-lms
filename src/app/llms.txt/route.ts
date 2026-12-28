@@ -47,7 +47,7 @@ export async function GET() {
   }
 
   if (exams.length > 0) {
-    lines.push('## الامتحانات الشاملة المجانية');
+    lines.push('## الامتحانات الشاملة');
     for (const ex of exams) {
       const reward = ex.reward_text ? ` | ${ex.reward_text}` : '';
       lines.push(

@@ -53,7 +53,7 @@ export function LandingComprehensiveBanner() {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 text-slate-950 px-3 py-1 text-xs font-black">
                       <Trophy className="h-3.5 w-3.5" />
-                      <span>{isUpcoming ? 'امتحان شامل قريباً' : 'امتحان شامل مجاني متاح الآن'}</span>
+                      <span>{isUpcoming ? 'امتحان شامل قريباً' : 'امتحان شامل متاح الآن'}</span>
                     </span>
                     <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-xs font-bold text-emerald-200">
                       {formatGradeShort(ex.target_grade_level)}

@@ -6,6 +6,7 @@ import {
   LANDING_FAQS,
   SITE_NAME,
   TEACHER_NAME,
+  TEACHER_PORTRAIT_IMAGE,
   truncateMetaText,
   type PublicFaqItem,
 } from '@/lib/utils/seo-config';
@@ -33,7 +34,8 @@ export function extractSafeSocialUrls(socialLinks?: SocialLinksMap | null): stri
 
 export function buildOrgAndTeacherNodes(origin: string, sameAs: string[]) {
   const logoUrl = `${origin}/images/logo-ammar.png`;
-  const portraitUrl = `${origin}${DEFAULT_OG_IMAGE}`;
+  const bannerUrl = `${origin}${DEFAULT_OG_IMAGE}`;
+  const portraitUrl = `${origin}${TEACHER_PORTRAIT_IMAGE}`;
   const orgNode: Record<string, unknown> = {
     '@type': 'EducationalOrganization',
     '@id': `${origin}/#organization`,
@@ -45,7 +47,7 @@ export function buildOrgAndTeacherNodes(origin: string, sameAs: string[]) {
       '@type': 'ImageObject',
       url: logoUrl,
     },
-    image: portraitUrl,
+    image: bannerUrl,
   };
   const teacherNode: Record<string, unknown> = {
     '@type': 'Person',

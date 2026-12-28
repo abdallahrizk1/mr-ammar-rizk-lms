@@ -20,6 +20,7 @@ export function CourseCard({ course }: CourseCardProps) {
   const [freeError, setFreeError] = useState('');
 
   const isFreeNotEnrolled = !!course.isFree && !course.isEnrolled;
+  const isPreEnrollment = course.lecturesCount === 0;
 
   const handleFreeEnrollAndOpen = async () => {
     if (isNavigating) return;
@@ -84,9 +85,12 @@ export function CourseCard({ course }: CourseCardProps) {
         <p className="text-xs text-slate-500 dark:text-teal-200/60 line-clamp-2 mb-3">{course.tagline || course.description}</p>
 
         <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-teal-200/70 mb-2">
-          <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{course.lecturesCount} حصة ومحاضرة</span>
+          <span className="flex items-center gap-1">
+            <Clock className="h-3.5 w-3.5 shrink-0" />
+            {isPreEnrollment ? 'حجز مسبق • ستُنشر المحاضرات قريباً' : `${course.lecturesCount} حصة ومحاضرة`}
+          </span>
           {course.isEnrolled ? (
-            <span className="font-bold text-emerald-600 dark:text-emerald-400">تم إنجاز {course.progress}%</span>
+            <span className="font-bold text-emerald-700 dark:text-emerald-400">تم إنجاز {course.progress}%</span>
           ) : (
             <span className="font-black text-bio-teal dark:text-emerald-400 text-xs sm:text-sm">{course.priceFormatted}</span>
           )}
@@ -107,7 +111,7 @@ export function CourseCard({ course }: CourseCardProps) {
             <span>{isNavigating ? 'جارٍ التحميل...' : 'متابعة محتوى الكورس'}</span>
           </Link>
         ) : isFreeNotEnrolled ? (
-          <button type="button" onClick={handleFreeEnrollAndOpen} disabled={isNavigating} className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 py-2 text-xs font-bold text-white shadow-sm transition active:scale-95 disabled:opacity-60">
+          <button type="button" onClick={handleFreeEnrollAndOpen} disabled={isNavigating} className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 py-2 text-xs font-bold text-white shadow-sm transition active:scale-95 disabled:opacity-60">
             {isNavigating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             <span>{isNavigating ? 'جارٍ الاشتراك...' : 'اشترك مجاناً'}</span>
           </button>

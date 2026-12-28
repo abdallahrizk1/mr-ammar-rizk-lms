@@ -16,7 +16,7 @@ const config: Config = {
           darkest: '#040D0E',
           surface: '#071719',
           card: '#0D2628',
-          teal: '#0D9488',
+          teal: '#0F766E',
           emerald: '#10B981',
           lightTeal: '#14B8A6',
           mint: '#6EE7B7',

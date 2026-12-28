@@ -109,7 +109,7 @@ export function buildExamJsonLd(params: { origin: string; exam: JsonLdExamSummar
   const gradeLabel = formatGradeLevel(exam.target_grade_level);
   const desc = truncateMetaText(
     exam.description ||
-      `امتحان شامل مجاني (${exam.title}) لطلاب ${gradeLabel} — ${exam.questions_count || 0} سؤال خلال ${exam.duration_minutes || 30} دقيقة على ${SITE_NAME}.`,
+      `امتحان شامل (${exam.title}) لطلاب ${gradeLabel} — ${exam.questions_count || 0} سؤال خلال ${exam.duration_minutes || 30} دقيقة على ${SITE_NAME}.`,
     260
   );
   return {
