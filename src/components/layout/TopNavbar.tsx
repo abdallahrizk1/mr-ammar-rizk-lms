@@ -52,11 +52,12 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
       let lastReadTimestamp: string | null = null;
       const role = user?.app_metadata?.role || (user ? 'student' : null);
       const isStaffRole = role === 'super_admin' || role === 'admin' || role === 'assistant';
+      const onAuthPage = typeof window !== 'undefined' && (window.location.pathname === '/register' || window.location.pathname === '/login' || window.location.pathname === '/admin/login');
       if (user) {
         const [{ data: notifData, error: notifErr }, { data: pRead, error: pReadErr }, sessionActive] = await Promise.all([
           supabase.from('notifications').select('id, title, body, target_type, target_student_id, created_at').order('created_at', { ascending: false }).limit(15),
           supabase.from('profiles').select('last_notifications_read_at, created_at').eq('id', user.id).maybeSingle(),
-          isStaffRole ? Promise.resolve(true) : checkAndEnforceActiveStudentSession(supabase),
+          isStaffRole || onAuthPage ? Promise.resolve(true) : checkAndEnforceActiveStudentSession(supabase),
         ]);
         if (!sessionActive) return EMPTY_AUTH;
         if (notifErr) {
@@ -148,15 +149,15 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
 
   return (
     <>
-      <header ref={navRef} className="sticky top-0 z-40 w-full pt-3 sm:pt-2 px-3 sm:px-6 max-w-7xl mx-auto">
-        <div className="relative flex h-12 sm:h-14 items-center justify-between gap-2 rounded-2xl border border-slate-200/90 bg-white/95 px-2.5 sm:px-4 shadow-sm backdrop-blur-md dark:border-teal-500/20 dark:bg-[#091D20]/95 transition-colors">
-          <div className="flex items-center gap-2 shrink-0">
+      <header ref={navRef} className="sticky top-0 z-40 w-full pt-2.5 sm:pt-2 px-2.5 min-[375px]:px-3 sm:px-6 max-w-7xl mx-auto">
+        <div className="relative flex h-12 sm:h-14 items-center justify-between gap-1.5 min-[375px]:gap-2 rounded-2xl border border-slate-200/90 bg-white/95 px-2 min-[375px]:px-2.5 sm:px-4 shadow-sm backdrop-blur-md dark:border-teal-500/20 dark:bg-[#091D20]/95 transition-colors">
+          <div className="flex items-center gap-1.5 min-[375px]:gap-2 min-w-0">
             {userLoggedIn && (
               <button
                 type="button"
                 onClick={() => setIsMobileDrawerOpen(true)}
                 aria-label="فتح القائمة الجانبية"
-                className="flex md:hidden h-9 w-9 items-center justify-center rounded-xl bg-bio-teal/10 hover:bg-bio-teal/20 text-bio-teal dark:bg-emerald-500/10 dark:text-emerald-400 border border-bio-teal/20 transition active:scale-95"
+                className="flex md:hidden h-8 w-8 min-[375px]:h-9 min-[375px]:w-9 shrink-0 items-center justify-center rounded-xl bg-bio-teal/10 hover:bg-bio-teal/20 text-bio-teal dark:bg-emerald-500/10 dark:text-emerald-400 border border-bio-teal/20 transition active:scale-95"
               >
                 <Menu className="h-4 w-4" />
               </button>
@@ -165,12 +166,12 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
               href={logoHref}
               prefetch={false}
               onClick={handleLogoClick}
-              className="flex items-center gap-2 min-w-0 shrink-0"
+              className="flex items-center gap-1.5 min-[375px]:gap-2 min-w-0"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/images/logo-ammar.png" alt="شعار مستر عمار رزق" width={36} height={36} className="h-8 sm:h-9 w-auto object-contain shrink-0 dark:brightness-0 dark:invert" />
+              <img src="/images/logo-ammar.png" alt="شعار مستر عمار رزق" width={36} height={36} className="h-7 min-[375px]:h-8 sm:h-9 w-auto object-contain shrink-0 dark:brightness-0 dark:invert" />
               <div className="flex flex-col text-right leading-tight min-w-0">
-                <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white whitespace-nowrap">
+                <span className="text-[11px] min-[375px]:text-xs sm:text-sm font-black text-slate-900 dark:text-white truncate">
                   مستر <span className="text-bio-teal dark:text-emerald-400">عمار رزق</span>
                 </span>
                 <span className="hidden sm:block text-[11px] font-semibold text-slate-500 dark:text-teal-200/70 whitespace-nowrap">
@@ -180,28 +181,24 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
             </Link>
           </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 min-[375px]:gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              dir="ltr"
               onClick={() => setTheme(isDark ? 'light' : 'dark')}
               aria-label="تبديل الوضع الليلي والنهاري"
-              className="relative inline-flex h-7 w-[54px] shrink-0 cursor-pointer items-center rounded-full bg-slate-200/90 p-0.5 transition-colors dark:bg-[#040D0E] dark:border dark:border-teal-500/30 focus:outline-none"
+              title={isDark ? 'الوضع النهاري' : 'الوضع الليلي'}
+              className="flex h-8 w-8 min-[375px]:h-9 min-[375px]:w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200/90 bg-slate-100/90 text-slate-700 transition hover:bg-slate-200/80 dark:border-teal-500/30 dark:bg-[#040D0E] dark:text-amber-400 dark:hover:bg-[#0D2628] active:scale-95"
             >
-              <div className="flex w-full items-center justify-between px-1.5 text-xs">
-                <Sun className={`h-3 w-3 transition-colors ${!isDark ? 'text-amber-500' : 'text-slate-400'}`} />
-                <Moon className={`h-3 w-3 transition-colors ${isDark ? 'text-emerald-400' : 'text-slate-400'}`} />
-              </div>
-              <span className={`absolute top-0.5 left-0.5 h-6 w-6 rounded-full bg-white shadow-sm transition-transform duration-200 ease-in-out dark:bg-emerald-500 ${isDark ? 'translate-x-[26px]' : 'translate-x-0'}`} />
+              {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-slate-700" />}
             </button>
 
             {userLoggedIn ? (
-              <div className="flex items-center gap-1.5 sm:gap-2 relative">
+              <div className="flex items-center gap-1 min-[375px]:gap-1.5 sm:gap-2 relative">
                 <button
                   type="button"
                   onClick={() => { setIsNotificationsOpen((prev) => !prev); setIsProfileOpen(false); }}
                   aria-label="الإشعارات"
-                  className="relative flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition hover:bg-slate-100 dark:border-teal-500/30 dark:bg-[#040D0E] dark:text-slate-200"
+                  className="relative flex h-8 w-8 min-[375px]:h-9 min-[375px]:w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-700 transition hover:bg-slate-100 dark:border-teal-500/30 dark:bg-[#040D0E] dark:text-slate-200"
                 >
                   <Bell className="h-4 w-4" />
                   {hasUnread && (
@@ -214,7 +211,7 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
                   type="button"
                   onClick={() => { setIsProfileOpen((prev) => !prev); setIsNotificationsOpen(false); }}
                   aria-label="الملف الشخصي"
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-50 border border-bio-teal/30 text-bio-teal hover:bg-teal-100 dark:bg-emerald-950/60 dark:border-emerald-500/30 dark:text-emerald-300 dark:hover:bg-emerald-900/60 transition"
+                  className="flex h-8 w-8 min-[375px]:h-9 min-[375px]:w-9 items-center justify-center rounded-full bg-teal-50 border border-bio-teal/30 text-bio-teal hover:bg-teal-100 dark:bg-emerald-950/60 dark:border-emerald-500/30 dark:text-emerald-300 dark:hover:bg-emerald-900/60 transition"
                 >
                   <User className="h-4 w-4" />
                 </button>
@@ -222,11 +219,11 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
                 <ProfileMenu isOpen={isProfileOpen} studentName={studentName} onClose={() => setIsProfileOpen(false)} onLogout={handleLogout} isStaff={isStaff} />
               </div>
             ) : (
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <Link href="/login" prefetch={false} className="flex min-h-[38px] items-center justify-center whitespace-nowrap rounded-xl border border-bio-teal/80 dark:border-emerald-500/50 px-3 sm:px-4 py-1.5 text-xs font-bold text-bio-teal dark:text-emerald-300 transition hover:bg-bio-teal/10 dark:hover:bg-emerald-950/40 active:scale-95">
+              <div className="flex items-center gap-1 min-[375px]:gap-1.5 sm:gap-2">
+                <Link href="/login" prefetch={false} className="flex min-h-[34px] min-[375px]:min-h-[38px] items-center justify-center whitespace-nowrap rounded-xl border border-bio-teal/80 dark:border-emerald-500/50 px-2 min-[375px]:px-3 sm:px-4 py-1 min-[375px]:py-1.5 text-[11px] min-[375px]:text-xs font-bold text-bio-teal dark:text-emerald-300 transition hover:bg-bio-teal/10 dark:hover:bg-emerald-950/40 active:scale-95">
                   دخول
                 </Link>
-                <Link href="/register" prefetch={false} className="flex min-h-[38px] items-center justify-center whitespace-nowrap rounded-xl bg-bio-teal dark:bg-emerald-600 px-3 sm:px-4 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-bio-deep dark:hover:bg-emerald-500 active:scale-95">
+                <Link href="/register" prefetch={false} className="flex min-h-[34px] min-[375px]:min-h-[38px] items-center justify-center whitespace-nowrap rounded-xl bg-bio-teal dark:bg-emerald-600 px-2 min-[375px]:px-3 sm:px-4 py-1 min-[375px]:py-1.5 text-[11px] min-[375px]:text-xs font-bold text-white shadow-sm transition hover:bg-bio-deep dark:hover:bg-emerald-500 active:scale-95">
                   حساب جديد
                 </Link>
               </div>

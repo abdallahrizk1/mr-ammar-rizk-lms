@@ -1,13 +1,16 @@
 'use client';
 
 import React, { useState, useRef, useMemo } from 'react';
-import { ChevronRight, ChevronLeft } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowLeft } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { createClient } from '@/lib/supabase/client';
 import { GRADE_TRACK_CARDS } from '@/lib/utils/grades';
 import { LandingGradeTracks } from './LandingGradeTracks';
 import { LandingCourseCard, type LandingCourseItem } from './LandingCourseCard';
 import { QueryErrorState } from '@/components/ui/QueryErrorState';
+
+const MAX_LANDING_COURSES = 6;
 
 interface AvailableCoursesSectionProps {
   initialCourses?: LandingCourseItem[];
@@ -19,7 +22,6 @@ export function AvailableCoursesSection({
   initialFetchedAt,
 }: AvailableCoursesSectionProps = {}) {
   const [activeFilter, setActiveFilter] = useState('all');
-  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const trackSectionRef = useRef<HTMLDivElement>(null);
 
   const hasInitialCourses = Array.isArray(initialCourses) && initialCourses.length > 0;
@@ -92,15 +94,15 @@ export function AvailableCoursesSection({
     [courses, effectiveFilter]
   );
 
+  const visibleCourses = useMemo(
+    () => filteredCourses.slice(0, MAX_LANDING_COURSES),
+    [filteredCourses]
+  );
+  const hasMoreCourses = filteredCourses.length > MAX_LANDING_COURSES;
+
   const handleSelectGradeCard = (gradeId: string) => {
     setActiveFilter(gradeId);
     trackSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
-
-  const scroll = (direction: 'next' | 'prev') => {
-    const el = scrollContainerRef.current;
-    if (!el) return;
-    el.scrollBy({ left: direction === 'next' ? -320 : 320, behavior: 'smooth' });
   };
 
   return (
@@ -115,38 +117,17 @@ export function AvailableCoursesSection({
         />
 
         <div ref={trackSectionRef} className="space-y-4 scroll-mt-20">
-          <div className="flex items-end justify-between gap-3">
-            <div className="space-y-1">
-              <span className="text-xs font-bold text-bio-teal dark:text-emerald-400">
-                الكورسات المتاحة
-              </span>
-              <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
-                كورسات مستر عمار رزق
-              </h2>
-            </div>
-
-            <div className="hidden sm:flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => scroll('prev')}
-                aria-label="السابق"
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 dark:border-teal-500/25 bg-white dark:bg-[#0D2628] text-slate-700 dark:text-slate-200 shadow-sm transition hover:bg-bio-teal hover:text-white dark:hover:bg-emerald-600"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => scroll('next')}
-                aria-label="التالي"
-                className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 dark:border-teal-500/25 bg-white dark:bg-[#0D2628] text-slate-700 dark:text-slate-200 shadow-sm transition hover:bg-bio-teal hover:text-white dark:hover:bg-emerald-600"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-            </div>
+          <div className="space-y-1">
+            <span className="text-xs font-bold text-bio-teal dark:text-emerald-400">
+              الكورسات المتاحة
+            </span>
+            <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
+              كورسات مستر عمار رزق
+            </h2>
           </div>
 
           {!isLoading && showFilters && (
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+            <div className="flex flex-wrap items-center gap-2 pb-1">
               {dynamicFilters.map((f) => {
                 const isActive = effectiveFilter === f.id;
                 return (
@@ -176,15 +157,12 @@ export function AvailableCoursesSection({
             />
           )}
 
-          <div
-            ref={scrollContainerRef}
-            className="flex gap-3.5 sm:gap-4 overflow-x-auto scroll-smooth snap-x snap-mandatory pb-3 pt-1 no-scrollbar"
-          >
-            {isLoading ? (
-              Array.from({ length: 3 }).map((_, idx) => (
+          {isLoading ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+              {Array.from({ length: 3 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="w-[86%] max-w-[340px] sm:w-[320px] shrink-0 snap-start rounded-2xl border border-slate-200 dark:border-teal-500/20 bg-white dark:bg-[#0D2628] overflow-hidden animate-pulse"
+                  className="w-full rounded-2xl border border-slate-200 dark:border-teal-500/20 bg-white dark:bg-[#0D2628] overflow-hidden animate-pulse"
                 >
                   <div className="aspect-video w-full bg-slate-200 dark:bg-[#071719]" />
                   <div className="p-4 space-y-3">
@@ -193,35 +171,54 @@ export function AvailableCoursesSection({
                     <div className="h-10 w-full rounded-xl bg-slate-200 dark:bg-teal-950" />
                   </div>
                 </div>
-              ))
-            ) : isError && courses.length === 0 ? (
-              <QueryErrorState
-                className="w-full"
-                message="تعذر تحميل الكورسات المتاحة حالياً، تأكد من اتصالك بالإنترنت وحاول مرة أخرى."
-                onRetry={() => void refetch()}
-                isRetrying={isFetching}
-              />
-            ) : filteredCourses.length > 0 ? (
-              filteredCourses.map((course) => <LandingCourseCard key={course.id} course={course} />)
-            ) : (
-              <div className="w-full py-10 text-center space-y-3 border border-dashed border-slate-300 dark:border-teal-500/25 rounded-2xl p-6 bg-white/70 dark:bg-[#0D2628]/60">
-                <p className="text-sm font-bold text-slate-600 dark:text-teal-100/80">
-                  {selectedGradeMeta
-                    ? `سيتم نشر كورسات ${selectedGradeMeta.stage} قريباً`
-                    : 'سيتم نشر الكورسات قريباً'}
-                </p>
-                {effectiveFilter !== 'all' && courses.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveFilter('all')}
-                    className="inline-flex items-center justify-center rounded-xl bg-[#134647] hover:bg-[#0B2D2E] dark:bg-emerald-600 dark:hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-white transition"
-                  >
-                    عرض كل الكورسات المتاحة
-                  </button>
-                )}
+              ))}
+            </div>
+          ) : isError && courses.length === 0 ? (
+            <QueryErrorState
+              className="w-full"
+              message="تعذر تحميل الكورسات المتاحة حالياً، تأكد من اتصالك بالإنترنت وحاول مرة أخرى."
+              onRetry={() => void refetch()}
+              isRetrying={isFetching}
+            />
+          ) : visibleCourses.length > 0 ? (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
+                {visibleCourses.map((course) => (
+                  <LandingCourseCard key={course.id} course={course} />
+                ))}
               </div>
-            )}
-          </div>
+
+              {hasMoreCourses && (
+                <div className="flex justify-center pt-1">
+                  <Link
+                    href="/courses"
+                    prefetch={false}
+                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-bio-teal/35 bg-white hover:bg-bio-teal hover:text-white dark:border-emerald-500/35 dark:bg-[#0D2628] dark:text-emerald-300 dark:hover:bg-emerald-600 dark:hover:text-white px-5 py-2.5 text-sm font-bold text-bio-teal shadow-sm transition active:scale-95"
+                  >
+                    <span>عرض جميع الكورسات ({filteredCourses.length})</span>
+                    <ArrowLeft className="h-4 w-4" />
+                  </Link>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="w-full py-10 text-center space-y-3 border border-dashed border-slate-300 dark:border-teal-500/25 rounded-2xl p-6 bg-white/70 dark:bg-[#0D2628]/60">
+              <p className="text-sm font-bold text-slate-600 dark:text-teal-100/80">
+                {selectedGradeMeta
+                  ? `سيتم نشر كورسات ${selectedGradeMeta.stage} قريباً`
+                  : 'سيتم نشر الكورسات قريباً'}
+              </p>
+              {effectiveFilter !== 'all' && courses.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setActiveFilter('all')}
+                  className="inline-flex items-center justify-center rounded-xl bg-[#134647] hover:bg-[#0B2D2E] dark:bg-emerald-600 dark:hover:bg-emerald-500 px-4 py-2 text-xs font-bold text-white transition"
+                >
+                  عرض كل الكورسات المتاحة
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </section>

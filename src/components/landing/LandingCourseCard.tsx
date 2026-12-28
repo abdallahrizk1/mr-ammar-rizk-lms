@@ -23,7 +23,7 @@ export function LandingCourseCard({ course }: { course: LandingCourseItem }) {
   const showImage = Boolean(course.thumbnail_url && !thumbFailed);
 
   return (
-    <article className="w-[86%] max-w-[340px] sm:w-[320px] shrink-0 snap-start flex flex-col justify-between rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm hover:shadow-md dark:border-teal-500/20 dark:bg-[#0D2628] transition text-right">
+    <article className="w-full flex flex-col justify-between rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm hover:shadow-md dark:border-teal-500/20 dark:bg-[#0D2628] transition text-right">
       <div>
         <div className="relative aspect-video w-full overflow-hidden bg-[#0D2628]">
           {showImage ? (

@@ -84,7 +84,7 @@ export function HeroSection() {
           </div>
 
           <div className="lg:col-span-5 flex justify-center py-2">
-            <div className="relative w-full max-w-[288px] sm:max-w-[324px] lg:max-w-[356px]">
+            <div className="relative w-full max-w-[264px] min-[375px]:max-w-[288px] sm:max-w-[324px] lg:max-w-[356px]">
               {/* Subtle mint-teal ambient halo isolating the portrait from the grid */}
               <div
                 aria-hidden="true"
@@ -98,7 +98,7 @@ export function HeroSection() {
               {/* Offset backing plate for quiet depth separation */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 translate-x-2.5 translate-y-2.5 rounded-[28px] border border-[#6EE7B7]/25 bg-[#041416]/60"
+                className="pointer-events-none absolute inset-0 translate-x-2 translate-y-2 min-[375px]:translate-x-2.5 min-[375px]:translate-y-2.5 rounded-[28px] border border-[#6EE7B7]/25 bg-[#041416]/60"
               />
 
               {/* Outer metallic hairline border in platform emerald palette */}
