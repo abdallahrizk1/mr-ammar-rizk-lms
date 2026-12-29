@@ -1,7 +1,5 @@
 import {
-  BRAND_NAME,
   DEFAULT_OG_IMAGE,
-  DEFAULT_SITE_DESCRIPTION,
   HELP_FAQS,
   LANDING_FAQS,
   SITE_NAME,
@@ -33,32 +31,21 @@ export function extractSafeSocialUrls(socialLinks?: SocialLinksMap | null): stri
 }
 
 export function buildOrgAndTeacherNodes(origin: string, sameAs: string[]) {
-  const logoUrl = `${origin}/images/logo-ammar.png`;
-  const bannerUrl = `${origin}${DEFAULT_OG_IMAGE}`;
-  const portraitUrl = `${origin}${TEACHER_PORTRAIT_IMAGE}`;
   const orgNode: Record<string, unknown> = {
     '@type': 'EducationalOrganization',
     '@id': `${origin}/#organization`,
     name: SITE_NAME,
-    alternateName: BRAND_NAME,
     url: origin,
-    description: DEFAULT_SITE_DESCRIPTION,
-    logo: {
-      '@type': 'ImageObject',
-      url: logoUrl,
-    },
-    image: bannerUrl,
+    logo: `${origin}/images/logo-ammar.png`,
+    image: `${origin}${DEFAULT_OG_IMAGE}`,
   };
   const teacherNode: Record<string, unknown> = {
     '@type': 'Person',
     '@id': `${origin}/#teacher`,
     name: TEACHER_NAME,
-    alternateName: 'الأستاذ عمار رزق',
     jobTitle: 'مدرس الأحياء والعلوم المتكاملة والعلوم',
-    url: origin,
-    image: portraitUrl,
+    image: `${origin}${TEACHER_PORTRAIT_IMAGE}`,
     worksFor: { '@id': `${origin}/#organization` },
-    knowsAbout: ['الأحياء للثانوية العامة', 'العلوم المتكاملة للصف الأول الثانوي', 'العلوم للصف الثالث الإعدادي'],
   };
   if (sameAs.length > 0) {
     orgNode.sameAs = sameAs;
@@ -84,28 +71,25 @@ export function buildFaqNode(faqs: readonly PublicFaqItem[]) {
 function buildCourseItemList(origin: string, courses: JsonLdCourseSummary[]) {
   return {
     '@type': 'ItemList',
-    name: 'كورسات مستر عمار رزق',
     numberOfItems: courses.length,
     itemListElement: courses.map((c, idx) => {
       const priceNum = c.is_free ? 0 : Math.max(0, Number(c.price || 0));
+      const courseUrl = `${origin}/courses/${c.id}`;
       return {
         '@type': 'ListItem',
         position: idx + 1,
-        url: `${origin}/courses/${c.id}`,
+        url: courseUrl,
         item: {
           '@type': 'Course',
           name: c.title,
-          description: truncateMetaText(c.description || `${c.title} — ${formatGradeLevel(c.grade_level)} مع ${TEACHER_NAME}`, 200),
-          url: `${origin}/courses/${c.id}`,
-          educationalLevel: formatGradeLevel(c.grade_level),
-          inLanguage: 'ar-EG',
+          description: truncateMetaText(c.description || `${c.title} — ${formatGradeLevel(c.grade_level)}`, 140),
+          url: courseUrl,
           provider: { '@id': `${origin}/#organization` },
           offers: {
             '@type': 'Offer',
             price: priceNum,
             priceCurrency: 'EGP',
             availability: 'https://schema.org/InStock',
-            url: `${origin}/courses/${c.id}`,
           },
         },
       };
@@ -128,7 +112,6 @@ export function buildHomeJsonLd(params: {
       '@type': 'WebSite',
       '@id': `${origin}/#website`,
       name: SITE_NAME,
-      alternateName: BRAND_NAME,
       url: origin,
       inLanguage: 'ar-EG',
       publisher: { '@id': `${origin}/#organization` },

@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client';
 import { verifyClientSession, handleProtectedRpcAuthFailure } from '@/lib/supabase/client-session';
 import { PaginationControls } from '@/components/ui/PaginationControls';
 import { AuditLogsTable, type AuditLogItem } from './AuditLogsTable';
+import { revalidatePublicCatalogAction } from '@/app/actions/cache-actions';
 
 const LOGS_PAGE_SIZE = 20;
 const CATEGORIES = [
@@ -124,6 +125,9 @@ export function AuditLogsAndTrashBin() {
         queryClient.invalidateQueries({ queryKey: ['admin-exams-list'] }),
         queryClient.invalidateQueries({ queryKey: ['admin-dashboard-stats'] }),
       ]);
+      if (item.type === 'course' || item.type === 'module' || item.type === 'lesson') {
+        void revalidatePublicCatalogAction(item.type === 'course' ? item.id : undefined);
+      }
     } catch { setActionError('حدث خطأ أثناء استرجاع العنصر'); }
   };
 

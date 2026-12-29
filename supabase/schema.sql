@@ -4855,6 +4855,50 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.get_public_courses_catalog()
+RETURNS JSONB LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public AS $$
+  SELECT COALESCE(jsonb_agg(
+    jsonb_build_object(
+      'id', cs.id,
+      'title', cs.title,
+      'description', cs.description,
+      'thumbnail_url', cs.thumbnail_url,
+      'price', cs.price,
+      'grade_level', cs.grade_level,
+      'education_type', cs.education_type,
+      'is_bundle', cs.is_bundle,
+      'is_free', (COALESCE(cs.is_free, false) OR COALESCE(cs.price, 0) <= 0),
+      'is_suggested', cs.is_suggested,
+      'created_at', cs.created_at,
+      'lectures_count', cs.lectures_count
+    ) ORDER BY cs.created_at DESC, cs.id ASC
+  ), '[]'::jsonb)
+  FROM (
+    SELECT
+      c.id,
+      c.title,
+      c.description,
+      c.thumbnail_url,
+      c.price,
+      c.grade_level,
+      c.education_type,
+      c.is_bundle,
+      c.is_free,
+      c.is_suggested,
+      c.created_at,
+      COUNT(DISTINCT l.id)::INT AS lectures_count
+    FROM public.courses c
+    LEFT JOIN public.course_modules_map cmm ON cmm.course_id = c.id
+    LEFT JOIN public.modules m ON m.id = cmm.module_id AND m.deleted_at IS NULL
+    LEFT JOIN public.lessons l
+      ON l.module_id = m.id
+      AND l.deleted_at IS NULL
+      AND (l.publish_at IS NULL OR l.publish_at <= NOW())
+    WHERE c.is_published = true AND c.deleted_at IS NULL
+    GROUP BY c.id
+  ) cs;
+$$;
+
 CREATE OR REPLACE FUNCTION public.get_student_courses_catalog()
 RETURNS JSONB LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
 DECLARE
@@ -7141,6 +7185,7 @@ GRANT SELECT (id, attempt_id, question_id, selected_option)
 GRANT SELECT, INSERT, UPDATE ON public.courses, public.modules, public.lessons, public.exams, public.exam_questions, public.activation_codes, public.payment_receipts, public.course_enrollments, public.forum_questions, public.platform_settings TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.course_modules_map, public.manual_lesson_unlocks, public.notifications TO authenticated;
 
+GRANT EXECUTE ON FUNCTION public.get_public_courses_catalog() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_student_courses_catalog() TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.get_student_mistakes_bank() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.practice_resolve_mistake(UUID, CHAR(1)) TO authenticated;

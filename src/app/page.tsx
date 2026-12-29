@@ -15,7 +15,7 @@ import { getSiteOrigin } from '@/lib/utils/seo-config';
 import { buildHomeJsonLd } from '@/lib/utils/seo-jsonld';
 import { fetchPublicLandingCourses, fetchPublicSocialLinks } from '@/lib/server/public-seo-data';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 60;
 
 export const metadata: Metadata = {
   alternates: {
@@ -25,8 +25,8 @@ export const metadata: Metadata = {
 
 export default async function HomePage() {
   const [initialCourses, socialLinks] = await Promise.all([
-    fetchPublicLandingCourses(),
-    fetchPublicSocialLinks(),
+    fetchPublicLandingCourses({ revalidateSeconds: 60, maxDescriptionChars: 140, omitCreatedAt: true }),
+    fetchPublicSocialLinks({ revalidateSeconds: 60 }),
   ]);
   const initialFetchedAt = Date.now();
   const homeJsonLd = buildHomeJsonLd({
@@ -36,7 +36,7 @@ export default async function HomePage() {
   });
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-[#040D0E] text-slate-900 dark:text-slate-100 transition-colors">
+    <div className="lp-shell">
       <JsonLdScript data={homeJsonLd} />
       <TopNavbar />
       <WelcomeIntroSheet />
@@ -46,7 +46,7 @@ export default async function HomePage() {
         <LandingComprehensiveBanner />
         <AvailableCoursesSection
           initialCourses={initialCourses ?? undefined}
-          initialFetchedAt={initialCourses ? initialFetchedAt : undefined}
+          initialFetchedAt={initialCourses && initialCourses.length > 0 ? initialFetchedAt : undefined}
         />
         <LearningStepsSection />
         <WhyJoinUsSection />

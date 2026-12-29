@@ -788,3 +788,47 @@ test('Edge JWT Hardening: JWKS rotation, kid-miss DoS cooldown, stale-on-503 pre
     else delete process.env.NEXT_PUBLIC_SUPABASE_URL;
   }
 });
+
+test('Middleware Cache Isolation: / and /courses cache for anonymous visitors, private no-store for authenticated users', async () => {
+  const studentJwt = createMockJwt(
+    { alg: 'ES256', typ: 'JWT', kid: 'test-es256-key-1' },
+    { sub: 'cache-iso-student', exp: Math.floor(Date.now() / 1000) + 3600, app_metadata: { role: 'student' } }
+  );
+  const authCookie = encodeToSupabaseCookie({ access_token: studentJwt });
+
+  // Anonymous / gets public ISR cache headers + Vary: Cookie
+  const anonHome = await middleware(new NextRequest('http://localhost:3000/'));
+  assert.equal(anonHome.status, 200);
+  assert.equal(anonHome.headers.get('cache-control'), 'public, s-maxage=60, stale-while-revalidate=300');
+  assert.equal(anonHome.headers.get('vary'), 'Cookie');
+
+  // Anonymous /courses gets public ISR cache headers + Vary: Cookie
+  const anonCourses = await middleware(new NextRequest('http://localhost:3000/courses'));
+  assert.equal(anonCourses.status, 200);
+  assert.equal(anonCourses.headers.get('cache-control'), 'public, s-maxage=60, stale-while-revalidate=300');
+  assert.equal(anonCourses.headers.get('vary'), 'Cookie');
+
+  // Authenticated /courses MUST stay private, no-store (zero cache poisoning)
+  const authedCourses = await middleware(
+    new NextRequest('http://localhost:3000/courses', {
+      headers: { cookie: `sb-icgggnrrtkaoqsfbwqnf-auth-token=${authCookie}` },
+    })
+  );
+  assert.equal(authedCourses.status, 200);
+  assert.equal(authedCourses.headers.get('cache-control'), 'private, no-store, max-age=0, must-revalidate');
+  assert.equal(authedCourses.headers.get('vary'), 'Cookie');
+
+  // Legacy sb-access-token cookie on /courses also forces private, no-store
+  const legacyCourses = await middleware(
+    new NextRequest('http://localhost:3000/courses', {
+      headers: { cookie: `sb-access-token=${studentJwt}` },
+    })
+  );
+  assert.equal(legacyCourses.status, 200);
+  assert.equal(legacyCourses.headers.get('cache-control'), 'private, no-store, max-age=0, must-revalidate');
+
+  // Nested /courses/[id] stays private, no-store even for anonymous visitors
+  const detailAnon = await middleware(new NextRequest('http://localhost:3000/courses/11111111-1111-1111-1111-111111111111'));
+  assert.equal(detailAnon.status, 200);
+  assert.equal(detailAnon.headers.get('cache-control'), 'private, no-store, max-age=0, must-revalidate');
+});

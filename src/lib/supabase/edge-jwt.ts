@@ -118,7 +118,7 @@ async function getEs256PublicKeys(forceRefresh = false): Promise<JsonWebKey[]> {
     const signal = typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(JWKS_FETCH_TIMEOUT_MS) : undefined;
     const res = await fetch(`${baseUrl}/auth/v1/.well-known/jwks.json`, { cache: 'no-store', ...(signal ? { signal } : {}) });
     if (res.ok) {
-      const data = await res.json();
+      const data = (await res.json()) as { keys?: JsonWebKey[] };
       if (Array.isArray(data?.keys) && data.keys.length > 0) {
         cachedJwks = { keys: data.keys, fetchedAt: Date.now() };
         return data.keys;
@@ -203,7 +203,7 @@ export async function refreshSupabaseSessionOnEdge(candidate: { cookieName: stri
       body: JSON.stringify({ refresh_token: candidate.refreshToken }), cache: 'no-store', ...(signal ? { signal } : {}),
     });
     if (!res.ok) return null;
-    const data = await res.json();
+    const data = (await res.json()) as { access_token?: string };
     if (!data?.access_token) return null;
     const payload = await verifyJwtOnEdge(String(data.access_token), b64UrlToBytes, secret);
     return payload ? { payload, cookieName: candidate.cookieName, sessionJson: JSON.stringify(data) } : null;

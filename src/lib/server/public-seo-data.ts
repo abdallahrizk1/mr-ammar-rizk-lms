@@ -1,16 +1,19 @@
 import 'server-only';
 import type { CourseItem } from '@/lib/data/courses-types';
 import type { LandingCourseItem } from '@/components/landing/LandingCourseCard';
-import { formatGradeLevel } from '@/lib/utils/grades';
 import { sanitizeSocialUrl, type SocialLinksMap } from '@/lib/utils/platform-settings';
+import { truncateMetaText } from '@/lib/utils/seo-config';
 import {
+  buildCatalogCacheOpts,
   createPublicSeoSupabaseClient,
   isLessonPublishedNow,
+  mapPublicCatalogCourseItem,
   mapPublicCourseRow,
   mapPublicLessonRow,
   PUBLIC_COURSE_COLS,
   PUBLIC_LESSON_COLS,
   PUBLIC_MODULE_COLS,
+  PUBLIC_SEO_TIMEOUT_MS,
   PUBLIC_UUID_REGEX,
   toSafeNumber,
   type PublicCourseDetailSeo,
@@ -18,37 +21,69 @@ import {
   type PublicModuleSeo,
 } from '@/lib/server/public-seo-client';
 
-export async function fetchPublicLandingCourses(): Promise<LandingCourseItem[] | null> {
+export async function fetchPublicLandingCourses(options?: {
+  revalidateSeconds?: number;
+  maxDescriptionChars?: number;
+  omitCreatedAt?: boolean;
+}): Promise<LandingCourseItem[] | null> {
   try {
-    const supabase = createPublicSeoSupabaseClient();
+    const supabase = createPublicSeoSupabaseClient(
+      PUBLIC_SEO_TIMEOUT_MS,
+      buildCatalogCacheOpts(options?.revalidateSeconds)
+    );
     if (!supabase) return null;
+    const cols = options?.omitCreatedAt
+      ? 'id, title, grade_level, price, is_free, thumbnail_url, description'
+      : 'id, title, grade_level, price, is_free, thumbnail_url, created_at, description';
     const { data, error } = await supabase
       .from('courses')
-      .select('id, title, grade_level, price, is_free, thumbnail_url, created_at, description')
+      .select(cols)
       .eq('is_published', true)
       .is('deleted_at', null)
       .order('created_at', { ascending: false })
       .order('id', { ascending: true });
     if (error || !Array.isArray(data)) return null;
-    return data.map((c) => ({
-      id: String(c.id),
-      title: String(c.title || ''),
-      grade_level: String(c.grade_level || '1'),
-      price: toSafeNumber(c.price),
-      is_free: Boolean(c.is_free || toSafeNumber(c.price) <= 0),
-      thumbnail_url: c.thumbnail_url ? String(c.thumbnail_url) : null,
-      created_at: String(c.created_at || ''),
-      description: c.description ? String(c.description) : null,
-    }));
+    const maxDesc = options?.maxDescriptionChars;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return (data as any[]).map((c) => {
+      const rawDesc = c.description ? String(c.description) : null;
+      const description =
+        rawDesc && maxDesc && maxDesc > 0 ? truncateMetaText(rawDesc, maxDesc) || null : rawDesc;
+      const item: LandingCourseItem = {
+        id: String(c.id),
+        title: String(c.title || ''),
+        grade_level: String(c.grade_level || '1'),
+        price: toSafeNumber(c.price),
+        is_free: Boolean(c.is_free || toSafeNumber(c.price) <= 0),
+        thumbnail_url: c.thumbnail_url ? String(c.thumbnail_url) : null,
+        description,
+      };
+      if (!options?.omitCreatedAt) {
+        item.created_at = String(c.created_at || '');
+      }
+      return item;
+    });
   } catch {
     return null;
   }
 }
 
-export async function fetchPublicCatalogCourses(): Promise<CourseItem[] | null> {
+export async function fetchPublicCatalogCourses(options?: {
+  revalidateSeconds?: number;
+}): Promise<CourseItem[] | null> {
   try {
-    const supabase = createPublicSeoSupabaseClient();
+    const supabase = createPublicSeoSupabaseClient(
+      PUBLIC_SEO_TIMEOUT_MS,
+      buildCatalogCacheOpts(options?.revalidateSeconds)
+    );
     if (!supabase) return null;
+
+    const { data: rpcData, error: rpcError } = await supabase.rpc('get_public_courses_catalog');
+    if (!rpcError && Array.isArray(rpcData)) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return rpcData.map((raw: any) => mapPublicCatalogCourseItem(raw, toSafeNumber(raw.lectures_count)));
+    }
+
     const { data: coursesData, error } = await supabase
       .from('courses')
       .select(PUBLIC_COURSE_COLS)
@@ -88,36 +123,20 @@ export async function fetchPublicCatalogCourses(): Promise<CourseItem[] | null> 
       }
     }
 
-    return coursesData.map((raw) => {
-      const c = mapPublicCourseRow(raw);
-      return {
-        id: c.id,
-        title: c.title,
-        tagline: c.description || 'الأحياء (الثانوية العامة) والعلوم المتكاملة (أولى ثانوي) والعلوم (تالتة إعدادي)',
-        description: c.description || '',
-        grade: formatGradeLevel(c.grade_level),
-        price: c.price,
-        priceFormatted: c.is_free ? 'مجاني' : `${c.price} ج.م`,
-        isComprehensive: c.is_bundle,
-        isEnrolled: false,
-        isFree: c.is_free,
-        hiddenInMyCourses: false,
-        isTemporary: false,
-        isSuggested: c.is_suggested,
-        progress: 0,
-        bannerImage: c.thumbnail_url || '/images/teacher-circle.png',
-        lecturesCount: countByCourse.get(c.id) || 0,
-        modules: [],
-      };
-    });
+    return coursesData.map((raw) => mapPublicCatalogCourseItem(raw, countByCourse.get(String(raw.id)) || 0));
   } catch {
     return null;
   }
 }
 
-export async function fetchPublicSocialLinks(): Promise<SocialLinksMap> {
+export async function fetchPublicSocialLinks(options?: {
+  revalidateSeconds?: number;
+}): Promise<SocialLinksMap> {
   try {
-    const supabase = createPublicSeoSupabaseClient();
+    const supabase = createPublicSeoSupabaseClient(
+      PUBLIC_SEO_TIMEOUT_MS,
+      buildCatalogCacheOpts(options?.revalidateSeconds)
+    );
     if (!supabase) return {};
     const { data, error } = await supabase
       .from('platform_settings')

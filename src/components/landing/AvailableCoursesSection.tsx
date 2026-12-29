@@ -106,8 +106,8 @@ export function AvailableCoursesSection({
   };
 
   return (
-    <section id="courses" className="py-8 sm:py-10 bg-slate-50 dark:bg-[#071719] transition-colors" dir="rtl">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-8">
+    <section id="courses" className="lp-sec bg-slate-50 dark:bg-[#071719]" dir="rtl">
+      <div className="lp-wrap space-y-8">
         <LandingGradeTracks
           cards={GRADE_TRACK_CARDS}
           activeFilter={effectiveFilter}
@@ -118,12 +118,8 @@ export function AvailableCoursesSection({
 
         <div ref={trackSectionRef} className="space-y-4 scroll-mt-20">
           <div className="space-y-1">
-            <span className="text-xs font-bold text-bio-teal dark:text-emerald-400">
-              الكورسات المتاحة
-            </span>
-            <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
-              كورسات مستر عمار رزق
-            </h2>
+            <span className="lp-eyebrow">الكورسات المتاحة</span>
+            <h2 className="lp-h2">كورسات مستر عمار رزق</h2>
           </div>
 
           {!isLoading && showFilters && (
@@ -202,7 +198,7 @@ export function AvailableCoursesSection({
               )}
             </div>
           ) : (
-            <div className="w-full py-10 text-center space-y-3 border border-dashed border-slate-300 dark:border-teal-500/25 rounded-2xl p-6 bg-white/70 dark:bg-[#0D2628]/60">
+            <div className="lp-empty">
               <p className="text-sm font-bold text-slate-600 dark:text-teal-100/80">
                 {selectedGradeMeta
                   ? `سيتم نشر كورسات ${selectedGradeMeta.stage} قريباً`

@@ -1,70 +1,53 @@
 import React from 'react';
 import Link from 'next/link';
-import { ShieldCheck, Code2, ArrowUpRight } from 'lucide-react';
 import { FooterSocialLinks } from './FooterSocialLinks';
 
 const DEVELOPER_LINK: string | null = null;
+const NAV_LINKS = [
+  ['/', 'الرئيسية'],
+  ['/help', 'المساعدة'],
+  ['/register', 'حساب جديد'],
+  ['/login', 'دخول'],
+  ['/terms', 'الشروط والأحكام'],
+] as const;
 
 export function Footer() {
   const badgeContent = (
     <>
-      <span className="flex h-5 w-5 items-center justify-center rounded-full bg-bio-teal/10 text-bio-teal dark:bg-emerald-500/15 dark:text-emerald-400 transition-transform duration-200 group-hover:scale-105">
-        <Code2 className="h-3 w-3" />
+      <span className="lp-dev-i">
+        <svg viewBox="0 0 24 24" className="lp-ic-xs" aria-hidden="true">
+          <path d="m18 16 4-4-4-4M6 8l-4 4 4 4m8.5-12-5 16" />
+        </svg>
       </span>
       <span className="font-medium text-slate-500 dark:text-slate-400">Developed by</span>
-      <span className="font-extrabold text-[#134647] dark:text-[#34D399] tracking-tight">
-        Abdallah Rizk
-      </span>
-      {DEVELOPER_LINK && (
-        <ArrowUpRight className="h-3 w-3 text-slate-400 group-hover:text-bio-teal dark:group-hover:text-emerald-400 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
-      )}
+      <span className="font-extrabold text-[#134647] dark:text-[#34D399] tracking-tight">Abdallah Rizk</span>
     </>
   );
 
-  const badgeClass = `group inline-flex flex-wrap max-w-full items-center gap-1.5 rounded-full border border-slate-200/90 dark:border-teal-500/25 bg-gradient-to-r from-slate-50 to-white dark:from-[#071719] dark:to-[#091D20] px-3 py-1 text-xs shadow-sm transition-all duration-200 hover:border-bio-teal/40 dark:hover:border-emerald-400/40 hover:shadow-md select-none ${DEVELOPER_LINK ? 'cursor-pointer' : ''}`;
+  const badgeClass = `group lp-dev-b${DEVELOPER_LINK ? ' cursor-pointer' : ''}`;
 
   return (
-    <footer className="border-t border-slate-200 bg-white dark:border-teal-500/20 dark:bg-[#040D0E] text-right transition-colors" dir="rtl">
-      <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+    <footer className="lp-footer" dir="rtl">
+      <div className="lp-wrap py-8">
+        <div className="lp-f-grid">
           <div className="md:col-span-3 empty:hidden">
             <FooterSocialLinks />
           </div>
 
           <div className="md:col-span-3">
-            <h2 className="text-sm font-black text-slate-900 dark:text-emerald-300 mb-3">
-              الصفحات
-            </h2>
-            <ul className="space-y-2 text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300">
-              <li>
-                <Link href="/" prefetch={false} className="hover:text-bio-teal dark:hover:text-emerald-400 transition">
-                  الرئيسية
-                </Link>
-              </li>
-              <li>
-                <Link href="/help" prefetch={false} className="hover:text-bio-teal dark:hover:text-emerald-400 transition">
-                  المساعدة
-                </Link>
-              </li>
-              <li>
-                <Link href="/register" prefetch={false} className="hover:text-bio-teal dark:hover:text-emerald-400 transition">
-                  حساب جديد
-                </Link>
-              </li>
-              <li>
-                <Link href="/login" prefetch={false} className="hover:text-bio-teal dark:hover:text-emerald-400 transition">
-                  دخول
-                </Link>
-              </li>
-              <li>
-                <Link href="/terms" prefetch={false} className="hover:text-bio-teal dark:hover:text-emerald-400 transition">
-                  الشروط والأحكام
-                </Link>
-              </li>
+            <h2 className="lp-f-h2">الصفحات</h2>
+            <ul className="lp-f-list">
+              {NAV_LINKS.map(([href, label]) => (
+                <li key={href}>
+                  <Link href={href} prefetch={false} className="lp-f-link">
+                    {label}
+                  </Link>
+                </li>
+              ))}
             </ul>
           </div>
 
-          <div className="md:col-span-6 flex flex-col items-start md:items-end text-right md:text-left space-y-2.5">
+          <div className="lp-f-brand">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src="/images/logo-ammar.png"
@@ -75,19 +58,17 @@ export function Footer() {
               className="h-9 w-auto object-contain dark:brightness-0 dark:invert"
             />
 
-            <div className="flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-700 dark:text-slate-300">
-              <ShieldCheck className="h-4 w-4 text-[#10B981] shrink-0" />
-              <span>جميع الحقوق محفوظة © <span suppressHydrationWarning>{new Date().getFullYear()}</span> لمنصة مستر عمار رزق</span>
+            <div className="lp-f-copy">
+              <svg viewBox="0 0 24 24" className="lp-ic-sm text-[#10B981]" aria-hidden="true">
+                <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1zM9 12l2 2 4-4" />
+              </svg>
+              <span>
+                جميع الحقوق محفوظة © <span suppressHydrationWarning>{new Date().getFullYear()}</span> لمنصة مستر عمار رزق
+              </span>
             </div>
 
             {DEVELOPER_LINK ? (
-              <a
-                href={DEVELOPER_LINK}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={badgeClass}
-                dir="ltr"
-              >
+              <a href={DEVELOPER_LINK} target="_blank" rel="noopener noreferrer" className={badgeClass} dir="ltr">
                 {badgeContent}
               </a>
             ) : (

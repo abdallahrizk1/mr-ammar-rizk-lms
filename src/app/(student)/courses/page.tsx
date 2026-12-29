@@ -6,7 +6,7 @@ import { BRAND_NAME, DEFAULT_OG_IMAGE, getSiteOrigin } from '@/lib/utils/seo-con
 import { buildCoursesCatalogJsonLd } from '@/lib/utils/seo-jsonld';
 import { fetchPublicCatalogCourses } from '@/lib/server/public-seo-data';
 
-export const dynamic = 'force-dynamic';
+export const revalidate = 60;
 
 const COURSES_TITLE = 'الكورسات والمحتوى الدراسي | مستر عمار رزق';
 const COURSES_DESC =
@@ -34,7 +34,7 @@ export const metadata: Metadata = {
 };
 
 export default async function StudentCoursesPage() {
-  const initialCourses = await fetchPublicCatalogCourses();
+  const initialCourses = await fetchPublicCatalogCourses({ revalidateSeconds: 60 });
   const catalogJsonLd = buildCoursesCatalogJsonLd({
     origin: getSiteOrigin(),
     courses: (initialCourses || []).map((c) => ({

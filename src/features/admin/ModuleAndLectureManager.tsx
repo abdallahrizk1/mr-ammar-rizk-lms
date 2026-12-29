@@ -9,6 +9,7 @@ import type { AdminCourse, AdminModule, AdminLesson } from './admin-types';
 import { ModuleModals } from './ModuleModals';
 import { ModuleAccordionItem } from './ModuleAccordionItem';
 import { AdminConfirmDeleteModal } from './AdminConfirmDeleteModal';
+import { revalidatePublicCatalogAction } from '@/app/actions/cache-actions';
 import {
   fetchCourseModulesTree,
   createAndLinkModule,
@@ -62,7 +63,10 @@ export function ModuleAndLectureManager({ course, onSelectLesson, selectedLesson
   const modules = treeData?.modules || [];
   const lessonsMap = treeData?.lessonsMap || {};
   const errorMsg = actionError ?? treeData?.error ?? null;
-  const refreshTree = () => queryClient.invalidateQueries({ queryKey: ['admin-course-modules-lessons', course.id] });
+  const refreshTree = () => {
+    void revalidatePublicCatalogAction(course.id);
+    return queryClient.invalidateQueries({ queryKey: ['admin-course-modules-lessons', course.id] });
+  };
 
   const handleCreateModule = async (e: React.FormEvent) => {
     e.preventDefault();

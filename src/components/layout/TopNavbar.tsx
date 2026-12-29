@@ -149,8 +149,8 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
 
   return (
     <>
-      <header ref={navRef} className="sticky top-0 z-40 w-full pt-2.5 sm:pt-2 px-2.5 min-[375px]:px-3 sm:px-6 max-w-7xl mx-auto">
-        <div className="relative flex h-12 sm:h-14 items-center justify-between gap-1.5 min-[375px]:gap-2 rounded-2xl border border-slate-200/90 bg-white/95 px-2 min-[375px]:px-2.5 sm:px-4 shadow-sm backdrop-blur-md dark:border-teal-500/20 dark:bg-[#091D20]/95 transition-colors">
+      <header ref={navRef} className="lp-nav">
+        <div className="lp-nav-bar">
           <div className="flex items-center gap-1.5 min-[375px]:gap-2 min-w-0">
             {userLoggedIn && (
               <button
@@ -187,7 +187,7 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
               onClick={() => setTheme(isDark ? 'light' : 'dark')}
               aria-label="تبديل الوضع الليلي والنهاري"
               title={isDark ? 'الوضع النهاري' : 'الوضع الليلي'}
-              className="flex h-8 w-8 min-[375px]:h-9 min-[375px]:w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200/90 bg-slate-100/90 text-slate-700 transition hover:bg-slate-200/80 dark:border-teal-500/30 dark:bg-[#040D0E] dark:text-amber-400 dark:hover:bg-[#0D2628] active:scale-95"
+              className="lp-nav-ic"
             >
               {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-slate-700" />}
             </button>
@@ -220,10 +220,10 @@ export function TopNavbar({ isLoggedIn = false }: TopNavbarProps) {
               </div>
             ) : (
               <div className="flex items-center gap-1 min-[375px]:gap-1.5 sm:gap-2">
-                <Link href="/login" prefetch={false} className="flex min-h-[34px] min-[375px]:min-h-[38px] items-center justify-center whitespace-nowrap rounded-xl border border-bio-teal/80 dark:border-emerald-500/50 px-2 min-[375px]:px-3 sm:px-4 py-1 min-[375px]:py-1.5 text-[11px] min-[375px]:text-xs font-bold text-bio-teal dark:text-emerald-300 transition hover:bg-bio-teal/10 dark:hover:bg-emerald-950/40 active:scale-95">
+                <Link href="/login" prefetch={false} className="lp-nav-btn">
                   دخول
                 </Link>
-                <Link href="/register" prefetch={false} className="flex min-h-[34px] min-[375px]:min-h-[38px] items-center justify-center whitespace-nowrap rounded-xl bg-bio-teal dark:bg-emerald-600 px-2 min-[375px]:px-3 sm:px-4 py-1 min-[375px]:py-1.5 text-[11px] min-[375px]:text-xs font-bold text-white shadow-sm transition hover:bg-bio-deep dark:hover:bg-emerald-500 active:scale-95">
+                <Link href="/register" prefetch={false} className="lp-nav-cta">
                   حساب جديد
                 </Link>
               </div>

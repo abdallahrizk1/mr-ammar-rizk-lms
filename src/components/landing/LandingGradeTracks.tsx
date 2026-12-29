@@ -1,7 +1,6 @@
 'use client';
 
 import React from 'react';
-import { ArrowLeft, BookOpen } from 'lucide-react';
 import type { GradeTrackCardMeta } from '@/lib/utils/grades';
 
 interface LandingGradeTracksProps {
@@ -32,12 +31,8 @@ export function LandingGradeTracks({
   return (
     <div className="space-y-4">
       <div className="space-y-1">
-        <span className="text-xs font-bold text-bio-teal dark:text-emerald-400">
-          الصفوف الدراسية
-        </span>
-        <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
-          اختار صفك
-        </h2>
+        <span className="lp-eyebrow">الصفوف الدراسية</span>
+        <h2 className="lp-h2">اختار صفك</h2>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
@@ -52,31 +47,21 @@ export function LandingGradeTracks({
               key={card.id}
               type="button"
               onClick={() => onSelectGrade(card.id)}
-              className={`group rounded-2xl border p-4 text-right transition shadow-sm hover:shadow-md hover:-translate-y-0.5 flex flex-col justify-between gap-3 ${
-                isSelected
-                  ? 'border-bio-teal bg-bio-teal/5 ring-2 ring-bio-teal/25 dark:border-[#6EE7B7] dark:bg-emerald-500/10 dark:ring-[#6EE7B7]/25'
-                  : 'border-slate-200 bg-white hover:border-bio-teal/40 dark:border-teal-500/20 dark:bg-[#0D2628] dark:hover:border-[#6EE7B7]/40'
-              }`}
+              className={`group lp-grade${isSelected ? ' lp-grade-on' : ''}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#134647]/10 text-[#134647] dark:bg-emerald-500/15 dark:text-[#6EE7B7]">
-                  <BookOpen className="h-4 w-4" />
+                <span className="lp-grade-ic">
+                  <svg viewBox="0 0 24 24" className="lp-ic-sm" aria-hidden="true">
+                    <path d="M12 7v14M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
+                  </svg>
                 </span>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                    hasCourses
-                      ? 'bg-[#6EE7B7]/25 text-[#0F5132] dark:bg-[#6EE7B7]/15 dark:text-[#6EE7B7]'
-                      : 'bg-slate-100 text-slate-500 dark:bg-[#071719] dark:text-teal-200/60'
-                  }`}
-                >
+                <span className={`lp-grade-t${hasCourses ? ' lp-grade-t-on' : ''}`}>
                   {badgeLabel}
                 </span>
               </div>
 
               <div>
-                <div className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
-                  {card.stage}
-                </div>
+                <div className="lp-ct">{card.stage}</div>
                 <div className="text-xs font-semibold text-slate-500 dark:text-teal-200/70 mt-0.5">
                   {card.subject} • {card.trackHint}
                 </div>
@@ -84,7 +69,9 @@ export function LandingGradeTracks({
 
               <div className="inline-flex items-center gap-1 text-xs font-bold text-bio-teal dark:text-[#6EE7B7]">
                 <span>{hasCourses || isLoading ? 'شوف الكورسات' : 'تابع الجديد'}</span>
-                <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" />
+                <svg viewBox="0 0 24 24" className="lp-ic-xs transition-transform group-hover:-translate-x-0.5" aria-hidden="true">
+                  <path d="m12 19-7-7 7-7M19 12H5" />
+                </svg>
               </div>
             </button>
           );

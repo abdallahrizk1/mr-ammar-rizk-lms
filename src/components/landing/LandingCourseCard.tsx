@@ -13,7 +13,7 @@ export interface LandingCourseItem {
   price: number;
   is_free?: boolean;
   thumbnail_url: string | null;
-  created_at: string;
+  created_at?: string;
   description: string | null;
 }
 
@@ -23,7 +23,7 @@ export function LandingCourseCard({ course }: { course: LandingCourseItem }) {
   const showImage = Boolean(course.thumbnail_url && !thumbFailed);
 
   return (
-    <article className="w-full flex flex-col justify-between rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm hover:shadow-md dark:border-teal-500/20 dark:bg-[#0D2628] transition text-right">
+    <article className="lp-course">
       <div>
         <div className="relative aspect-video w-full overflow-hidden bg-[#0D2628]">
           {showImage ? (
@@ -72,11 +72,7 @@ export function LandingCourseCard({ course }: { course: LandingCourseItem }) {
           )}
         </div>
 
-        <Link
-          href={`/courses/${course.id}`}
-          prefetch={false}
-          className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#134647] hover:bg-[#0B2D2E] dark:bg-emerald-600 dark:hover:bg-emerald-500 px-4 py-2.5 text-sm font-bold text-white shadow-sm transition active:scale-95"
-        >
+        <Link href={`/courses/${course.id}`} prefetch={false} className="lp-course-cta">
           <span>ادخل الكورس</span>
           <ArrowLeft className="h-4 w-4" />
         </Link>

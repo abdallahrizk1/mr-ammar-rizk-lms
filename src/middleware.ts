@@ -76,6 +76,12 @@ function withPublicLandingCache(res: NextResponse): NextResponse {
   return res;
 }
 
+function hasAuthCookie(request: NextRequest): boolean {
+  return request.cookies.getAll().some(
+    (c) => c.name.includes('-auth-token') || c.name === 'sb-access-token'
+  );
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 async function resolveVerifiedPayloads(request: NextRequest, secret?: string): Promise<{ payloads: Record<string, any>[]; refreshed: RefreshedEdgeSession | null; hasAnyCookie: boolean; existingCookieNames: string[] }> {
   const existingCookieNames = request.cookies.getAll().map((c) => c.name);
@@ -112,7 +118,8 @@ export async function middleware(request: NextRequest) {
     cleanPath === '/account' || cleanPath.startsWith('/account/') ||
     cleanPath === '/forum' || cleanPath.startsWith('/forum/') ||
     /^\/courses\/[^/]+\/(?:subscribe|exam)(?:\/|$)/.test(cleanPath);
-  const isCoursesRoute = cleanPath === '/courses' || cleanPath.startsWith('/courses/') || cleanPath === '/exams' || cleanPath.startsWith('/exams/');
+  const isPublicCatalogPath = cleanPath === '/courses';
+  const isCoursesRoute = cleanPath.startsWith('/courses/') || cleanPath === '/exams' || cleanPath.startsWith('/exams/');
 
   try {
     if (AUTH_REDIRECT_PATHS.has(cleanPath)) {
@@ -156,6 +163,11 @@ export async function middleware(request: NextRequest) {
     }
 
     if (!pathname.startsWith('/admin')) {
+      if (isPublicCatalogPath) {
+        return hasAuthCookie(request)
+          ? withDynamicNoStore(NextResponse.next())
+          : withPublicLandingCache(NextResponse.next());
+      }
       return isCoursesRoute ? withDynamicNoStore(NextResponse.next()) : NextResponse.next();
     }
 

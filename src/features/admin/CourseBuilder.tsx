@@ -9,6 +9,7 @@ import type { AdminCourse } from './admin-types';
 import { CourseModal } from './CourseModal';
 import { CourseCard } from './CourseCard';
 import { AdminConfirmDeleteModal } from './AdminConfirmDeleteModal';
+import { revalidatePublicCatalogAction } from '@/app/actions/cache-actions';
 
 interface CourseBuilderProps {
   onSelectCourse: (course: AdminCourse) => void;
@@ -139,6 +140,7 @@ export function CourseBuilder({ onSelectCourse, onCourseDeleted, selectedCourseI
           queryClient.invalidateQueries({ queryKey: ['available-courses-landing'] }),
           queryClient.invalidateQueries({ queryKey: ['student-courses-list'] }),
         ]);
+        void revalidatePublicCatalogAction(data.id);
         onSelectCourse(data);
         setIsModalOpen(false);
       }
@@ -163,6 +165,7 @@ export function CourseBuilder({ onSelectCourse, onCourseDeleted, selectedCourseI
         queryClient.invalidateQueries({ queryKey: ['available-courses-landing'] }),
         queryClient.invalidateQueries({ queryKey: ['student-courses-list'] }),
       ]);
+      void revalidatePublicCatalogAction(courseId);
     } catch { setActionError('حدث خطأ أثناء حذف الكورس'); }
   };
 
