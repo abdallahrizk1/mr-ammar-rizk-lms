@@ -28,7 +28,8 @@ export function AuthSelectField({ id, label, value, options, onChange, className
           id={id}
           value={value}
           onChange={(e) => onChange(e.target.value)}
-          className="w-full min-h-[44px] appearance-none rounded-xl border border-slate-300 bg-white pr-3.5 pl-10 py-2 text-base sm:text-sm font-medium text-slate-900 transition-colors cursor-pointer [color-scheme:light] focus:border-bio-teal focus:outline-none focus:ring-2 focus:ring-bio-teal/20 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white dark:[color-scheme:dark] dark:focus:border-emerald-400 dark:focus:ring-emerald-400/25"
+          style={{ WebkitAppearance: 'none', MozAppearance: 'none', appearance: 'none', backgroundImage: 'none' }}
+          className="w-full min-h-[44px] appearance-none bg-none rounded-xl border border-slate-300 bg-white pr-3.5 pl-10 py-2 text-base sm:text-sm font-medium text-slate-900 transition-colors cursor-pointer [color-scheme:light] focus:border-bio-teal focus:outline-none focus:ring-2 focus:ring-bio-teal/20 dark:border-teal-500/30 dark:bg-[#071719] dark:text-white dark:[color-scheme:dark] dark:focus:border-emerald-400 dark:focus:ring-emerald-400/25"
         >
           {options.map((opt) => (
             <option key={opt.value} value={opt.value} className="bg-white text-slate-900 dark:bg-[#071719] dark:text-white">

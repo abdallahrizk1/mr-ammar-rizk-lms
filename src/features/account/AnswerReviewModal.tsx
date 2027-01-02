@@ -73,9 +73,11 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
     showBanner(exportAttemptReviewSheetHtml({ mode, title, score, totalPoints, percentage, rawQuestions }));
   };
 
-  const wrongCount = rawQuestions.filter((q) => q.is_correct === false).length;
-  const correctCount = rawQuestions.filter((q) => q.is_correct === true).length;
-  const filteredQuestions = rawQuestions.filter((q) => !answersRevealed ? true : filter === 'wrong' ? q.is_correct === false : filter === 'correct' ? q.is_correct === true : true);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const isPendingEssay = (q: any) => q.question_type === 'essay' && q.is_graded === false;
+  const wrongCount = rawQuestions.filter((q) => !isPendingEssay(q) && q.is_correct === false).length;
+  const correctCount = rawQuestions.filter((q) => !isPendingEssay(q) && q.is_correct === true).length;
+  const filteredQuestions = rawQuestions.filter((q) => !answersRevealed ? true : filter === 'wrong' ? (!isPendingEssay(q) && q.is_correct === false) : filter === 'correct' ? (!isPendingEssay(q) && q.is_correct === true) : true);
   const activeQuestion = filteredQuestions[currentIndex] || filteredQuestions[0];
 
   return (
@@ -170,7 +172,7 @@ export function AnswerReviewModal({ attemptId, result, examName, onClose }: Answ
                 </span>
                 {activeQuestion.question_type === 'essay' ? (
                   <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
-                    سؤال مقالي ✍️ • {Number(activeQuestion.points ?? 1)} درجة
+                    {activeQuestion.is_graded === false ? `سؤال مقالي ✍️ • قيد التصحيح (${Number(activeQuestion.points ?? 1)} درجة)` : `سؤال مقالي ✍️ • ${Number(activeQuestion.points ?? 1)} درجة`}
                   </span>
                 ) : answersRevealed ? (
                   <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${activeQuestion.is_correct ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'}`}>

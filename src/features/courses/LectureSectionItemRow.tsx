@@ -109,9 +109,11 @@ export function LectureSectionItemRow({
             title: item.title,
             description: meta?.description ?? lecture.homework.description,
             questionsCount: meta?.questionsCount ?? lecture.homework.questionsCount,
+            totalPoints: meta?.totalPoints ?? lecture.homework.totalPoints,
             durationMinutes: meta?.durationMinutes ?? lecture.homework.durationMinutes,
-            totalGrade: meta?.questionsCount ?? lecture.homework.totalGrade,
+            totalGrade: meta?.totalPoints ?? meta?.questionsCount ?? lecture.homework.totalGrade,
             passingScorePercent: meta?.passingScorePercent ?? lecture.homework.passingScorePercent,
+            hasPendingReview: meta?.hasPendingReview ?? lecture.homework.hasPendingReview,
             isSubmitted: meta?.isSubmitted ?? lecture.homework.isSubmitted,
             isPassed: meta?.isPassed ?? lecture.homework.isPassed,
             studentScore: meta?.studentScore ?? lecture.homework.studentScore,
@@ -129,8 +131,10 @@ export function LectureSectionItemRow({
             title: item.title,
             description: meta?.description ?? lecture.quiz.description,
             questionsCount: meta?.questionsCount ?? lecture.quiz.questionsCount,
+            totalPoints: meta?.totalPoints ?? lecture.quiz.totalPoints,
             durationMinutes: meta?.durationMinutes ?? lecture.quiz.durationMinutes,
             passingScorePercent: meta?.passingScorePercent ?? lecture.quiz.passingScorePercent,
+            hasPendingReview: meta?.hasPendingReview ?? lecture.quiz.hasPendingReview,
             isSubmitted: meta?.isSubmitted ?? lecture.quiz.isSubmitted,
             isPassed: meta?.isPassed ?? lecture.quiz.isPassed,
             studentScore: meta?.studentScore ?? lecture.quiz.studentScore,
@@ -146,6 +150,9 @@ export function LectureSectionItemRow({
     const passed = meta?.isPassed ?? base.isPassed;
     const submitted = meta?.isSubmitted ?? base.isSubmitted;
     const score = meta?.studentScore ?? base.studentScore;
+    const totalPts = meta?.totalPoints ?? base.totalPoints ?? qCount;
+    const denom = totalPts > 0 ? totalPts : qCount;
+    const hasPendingReview = Boolean(meta?.hasPendingReview ?? base.hasPendingReview);
 
     return (
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl bg-white dark:bg-[#091D20] p-2.5 sm:p-3 border border-slate-200/70 dark:border-teal-500/15">
@@ -157,7 +164,13 @@ export function LectureSectionItemRow({
             <span className="text-xs font-bold text-slate-900 dark:text-white block truncate">{item.title}</span>
             <span className="text-[10px] text-slate-400 block mt-0.5">
               {qCount} سؤال • {dur} دقيقة
-              {passed ? ` • اجتزت (${score ?? 0}/${qCount}) ✅` : submitted ? ` • تم التسليم (${score ?? 0}/${qCount})` : ''}
+              {hasPendingReview && !passed
+                ? ' • تم التسليم (قيد التصحيح ⏳)'
+                : passed
+                  ? ` • اجتزت (${score ?? 0}/${denom}) ✅`
+                  : submitted
+                    ? ` • تم التسليم (${score ?? 0}/${denom})`
+                    : ''}
             </span>
           </div>
         </div>

@@ -166,7 +166,12 @@ export function summarizeExamAttempts(rows: any[]) {
     const scoreHidden = Boolean(row.score_hidden);
     if (row.exam_id) {
       if (row.passed === true) passedExamIds.add(row.exam_id);
-      else if (!scoreHidden && Number(row.correct_answers_count || 0) < Number(row.total_questions || 0)) {
+      else if (
+        !scoreHidden &&
+        row.can_reveal_answers !== true &&
+        row.grading_status !== 'pending_review' &&
+        Number(row.correct_answers_count || 0) < Number(row.total_questions || 0)
+      ) {
         failedWithMistakesByExam.set(row.exam_id, examType);
       }
     }

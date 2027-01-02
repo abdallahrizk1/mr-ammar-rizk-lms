@@ -63,7 +63,7 @@ export function MobileAccountTabs({
           aria-expanded={isOpen}
           aria-label="تبديل أقسام الحساب"
         >
-          <span>{isOpen ? 'إخفاء الأقسام' : 'كل الأقسام (6)'}</span>
+          <span>{isOpen ? 'إخفاء الأقسام' : `كل الأقسام (${tabs.length})`}</span>
           {!isOpen && totalUnread > 0 && (
             <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-black text-white leading-none">
               {totalUnread}

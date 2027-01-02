@@ -39,6 +39,7 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
   let lockedQuizMistakesCount = 0;
   let lockedHomeworkMistakesCount = 0;
   let lockedComprehensiveMistakesCount = 0;
+  let hasServerLockedCounts = false;
 
   const bundleRes = await supabase.rpc('get_student_account_bundle');
   if (bundleRes?.error) {
@@ -62,6 +63,7 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
     lockedQuizMistakesCount = Number(b.locked_quiz_mistakes_count || 0);
     lockedHomeworkMistakesCount = Number(b.locked_homework_mistakes_count || 0);
     lockedComprehensiveMistakesCount = Number(b.locked_comprehensive_mistakes_count || 0);
+    hasServerLockedCounts = true;
     if (dashData && queryClient?.setQueryData) {
       try { queryClient.setQueryData(['student-dashboard-data'], dashData); } catch {}
     }
@@ -211,8 +213,8 @@ export async function loadStudentAccountData(cachedDashboardData?: any, queryCli
     userId: user.id,
     profile, stats, enrolledCourses, invoices, sessions, logoutsToday, logoutsThisWeek,
     comprehensiveResults, availableComprehensiveExams, quizResults, homeworkResults, watchHistory, mistakes,
-    hasUnrevealedQuizMistakes: hasUnrevealedQuizMistakes || lockedQuizMistakesCount > 0,
-    hasUnrevealedHomeworkMistakes: hasUnrevealedHomeworkMistakes || lockedHomeworkMistakesCount > 0,
+    hasUnrevealedQuizMistakes: hasServerLockedCounts ? lockedQuizMistakesCount > 0 : hasUnrevealedQuizMistakes,
+    hasUnrevealedHomeworkMistakes: hasServerLockedCounts ? lockedHomeworkMistakesCount > 0 : hasUnrevealedHomeworkMistakes,
     hasUnrevealedComprehensiveMistakes: lockedComprehensiveMistakesCount > 0,
     lockedQuizMistakesCount,
     lockedHomeworkMistakesCount,

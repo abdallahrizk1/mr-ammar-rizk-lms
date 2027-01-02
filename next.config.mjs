@@ -19,9 +19,14 @@ if (r2PublicHost) {
   remotePatterns.push({ protocol: 'https', hostname: r2PublicHost });
 }
 
+const isDevServer =
+  process.env.NODE_ENV === 'development' ||
+  process.argv.some((arg) => arg === 'dev');
+const devUnsafeEval = isDevServer ? " 'unsafe-eval'" : '';
+
 const cspDirectives = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com https://static.cloudflareinsights.com https://www.youtube.com https://s.ytimg.com",
+  `script-src 'self' 'unsafe-inline'${devUnsafeEval} https://challenges.cloudflare.com https://static.cloudflareinsights.com https://www.youtube.com https://s.ytimg.com`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",

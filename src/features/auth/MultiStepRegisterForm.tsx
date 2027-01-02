@@ -41,6 +41,7 @@ export function MultiStepRegisterForm() {
   const [isSuccess, setIsSuccess] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [turnstileStatus, setTurnstileStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const turnstileRef = useRef<HTMLDivElement | null>(null);
   const widgetIdRef = useRef<string | null>(null);
 
@@ -58,21 +59,24 @@ export function MultiStepRegisterForm() {
 
   useEffect(() => {
     if (step !== 3 || !TURNSTILE_SITE_KEY || typeof window === 'undefined') return;
+    let active = true;
+    setTurnstileStatus('loading');
     const getTs = () => (window as unknown as { turnstile?: { render: Function; remove: Function; reset: Function } }).turnstile;
     const renderWidget = () => {
+      if (!active) return;
       const ts = getTs();
-      if (ts && turnstileRef.current && !widgetIdRef.current) {
-        widgetIdRef.current = ts.render(turnstileRef.current, { sitekey: TURNSTILE_SITE_KEY, callback: (tok: string) => setTurnstileToken(tok), 'expired-callback': () => setTurnstileToken('') });
-      }
+      if (!ts || !turnstileRef.current || widgetIdRef.current) return;
+      widgetIdRef.current = ts.render(turnstileRef.current, { sitekey: TURNSTILE_SITE_KEY, callback: (tok: string) => { setTurnstileToken(tok); setTurnstileStatus('ready'); }, 'expired-callback': () => setTurnstileToken(''), 'error-callback': () => { setTurnstileToken(''); setTurnstileStatus('error'); } });
+      setTurnstileStatus('ready');
     };
+    const onErr = () => { if (active) setTurnstileStatus('error'); };
+    const existing = document.querySelector<HTMLScriptElement>('script[data-turnstile="1"]');
     if (getTs()) renderWidget();
-    else {
-      const existing = document.querySelector('script[data-turnstile="1"]');
-      if (!existing) {
-        const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true; s.dataset.turnstile = '1'; s.onload = renderWidget; document.head.appendChild(s);
-      } else existing.addEventListener('load', renderWidget, { once: true });
-    }
-    return () => { const ts = getTs(); if (ts && widgetIdRef.current) { try { ts.remove(widgetIdRef.current); } catch {} widgetIdRef.current = null; } };
+    else if (!existing) {
+      const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true; s.dataset.turnstile = '1'; s.onload = () => { s.dataset.loaded = '1'; renderWidget(); }; s.onerror = onErr; document.head.appendChild(s);
+    } else if (existing.dataset.loaded === '1') renderWidget();
+    else { existing.addEventListener('load', renderWidget, { once: true }); existing.addEventListener('error', onErr, { once: true }); }
+    return () => { active = false; existing?.removeEventListener('load', renderWidget); existing?.removeEventListener('error', onErr); const ts = getTs(); if (ts && widgetIdRef.current) { try { ts.remove(widgetIdRef.current); } catch {} widgetIdRef.current = null; } setTurnstileToken(''); };
   }, [step]);
 
   const updateField = (field: keyof FullRegisterInput, value: string) => {
@@ -121,11 +125,7 @@ export function MultiStepRegisterForm() {
     });
 
     if (!res.success) { resetTurnstile(); setErrors({ submit: res.error || 'تعذر إنشاء الحساب حالياً' }); setIsSubmitting(false); return; }
-    if (!res.sessionClaimed) {
-      setErrors({ submit: 'تم إنشاء الحساب، لكن تعذر الدخول تلقائياً. ادخل من صفحة الدخول.' });
-      setIsSubmitting(false);
-      return;
-    }
+    if (!res.sessionClaimed) { setErrors({ submit: 'تم إنشاء الحساب، لكن تعذر الدخول تلقائياً. ادخل من صفحة الدخول.' }); setIsSubmitting(false); return; }
 
     clearStudentClientCaches();
     resetClientSessionCache();
@@ -219,10 +219,16 @@ export function MultiStepRegisterForm() {
               <input id="reg-confirm-password" name="confirmPassword" type={showPass ? 'text' : 'password'} maxLength={128} dir="ltr" autoComplete="new-password" value={formData.confirmPassword} onChange={(e) => updateField('confirmPassword', normalizeDigits(e.target.value))} placeholder="••••••••" className={`${inputClass} text-left`} />
               {errors.confirmPassword && <p className="mt-1 text-xs font-semibold text-rose-500">{errors.confirmPassword}</p>}
             </div>
-            {TURNSTILE_SITE_KEY && <div ref={turnstileRef} className="flex justify-center py-1" />}
+            {TURNSTILE_SITE_KEY && (
+              <div className="space-y-1.5">
+                <div ref={turnstileRef} className="flex min-h-[65px] items-center justify-center py-1" />
+                {turnstileStatus === 'loading' && <p className="text-center text-xs font-semibold text-slate-500 dark:text-teal-200/70">جارٍ تحميل التحقق الأمني...</p>}
+                {turnstileStatus === 'error' && <p className="text-center text-xs font-semibold text-amber-600 dark:text-amber-400">تعذر تحميل التحقق الأمني — تأكد من اتصالك وأعد تحميل الصفحة.</p>}
+              </div>
+            )}
             <div className="flex gap-2.5 pt-1">
               <button type="button" onClick={() => setStep(2)} className="flex min-h-[44px] items-center justify-center gap-1 rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-200 dark:border-teal-500/30 dark:bg-[#071719] dark:text-slate-300 dark:hover:bg-teal-950/40"><ArrowRight className="h-4 w-4" /><span>رجوع</span></button>
-              <button type="submit" disabled={isSubmitting} className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-bio-teal dark:bg-emerald-600 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-bio-deep dark:hover:bg-emerald-500 active:scale-95 disabled:opacity-50"><ShieldCheck className="h-4 w-4" /><span>{isSubmitting ? 'جارٍ إنشاء الحساب...' : 'إنشاء الحساب'}</span></button>
+              <button type="submit" disabled={isSubmitting || Boolean(TURNSTILE_SITE_KEY && !turnstileToken)} className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-bio-teal dark:bg-emerald-600 py-2.5 text-sm font-black text-white shadow-sm transition hover:bg-bio-deep dark:hover:bg-emerald-500 active:scale-95 disabled:opacity-50"><ShieldCheck className="h-4 w-4" /><span>{isSubmitting ? 'جارٍ إنشاء الحساب...' : (TURNSTILE_SITE_KEY && turnstileStatus === 'loading') ? 'جارٍ تجهيز التحقق الأمني...' : 'إنشاء الحساب'}</span></button>
             </div>
           </div>
         )}
