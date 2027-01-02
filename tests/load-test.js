@@ -5,6 +5,9 @@ import { Trend, Counter, Rate } from 'k6/metrics';
 const pageLatency = new Trend('page_latency_ms', true);
 const rpcLatency = new Trend('supabase_rpc_latency_ms', true);
 const cacheHitRate = new Rate('edge_cache_hit_rate');
+const cacheHitCount = new Counter('edge_cache_hit_count');
+const cacheStaleCount = new Counter('edge_cache_stale_count');
+const cacheMissCount = new Counter('edge_cache_miss_count');
 const rateLimitedCount = new Counter('rate_limited_429_count');
 const serverErrorCount = new Counter('server_error_5xx_count');
 
@@ -118,6 +121,9 @@ export default function (data) {
       const path = pages[Math.floor(Math.random() * pages.length)];
 
       const res = http.get(`${BASE_URL}${path}`, {
+        headers: {
+          'Accept-Encoding': 'br, gzip, deflate',
+        },
         tags: { endpoint: path },
         redirects: 2,
       });
@@ -135,7 +141,11 @@ export default function (data) {
       ).toUpperCase();
 
       if (cacheHeader) {
-        cacheHitRate.add(cacheHeader === 'HIT');
+        const isServedFromCache = cacheHeader === 'HIT' || cacheHeader === 'STALE';
+        cacheHitRate.add(isServedFromCache);
+        if (cacheHeader === 'HIT') cacheHitCount.add(1);
+        else if (cacheHeader === 'STALE') cacheStaleCount.add(1);
+        else cacheMissCount.add(1);
       }
 
       check(res, {
@@ -184,6 +194,9 @@ export function handleSummary(data) {
   const r429 = data.metrics.rate_limited_429_count ? data.metrics.rate_limited_429_count.values.count : 0;
   const r5xx = data.metrics.server_error_5xx_count ? data.metrics.server_error_5xx_count.values.count : 0;
   const cacheVal = data.metrics.edge_cache_hit_rate ? data.metrics.edge_cache_hit_rate.values.rate : null;
+  const cHit = data.metrics.edge_cache_hit_count ? data.metrics.edge_cache_hit_count.values.count : 0;
+  const cStale = data.metrics.edge_cache_stale_count ? data.metrics.edge_cache_stale_count.values.count : 0;
+  const cMiss = data.metrics.edge_cache_miss_count ? data.metrics.edge_cache_miss_count.values.count : 0;
 
   const rps = reqs.rate || 0;
   const failPct = (failed.rate || 0) * 100;
@@ -209,7 +222,7 @@ export function handleSummary(data) {
       ? `  Supabase RPC (avg/p95)  : ${fmt(rpc.avg)}ms / ${fmt(rpc['p(95)'])}ms (max: ${fmt(rpc.max)}ms)`
       : '  Supabase RPC            : Skipped (public-pages-only run)',
     cacheVal !== null
-      ? `  Edge Cache Hit Rate     : ${fmt(cacheVal * 100, 1)}%`
+      ? `  Edge Cache Hit Rate     : ${fmt(cacheVal * 100, 1)}% (HIT: ${cHit} | STALE: ${cStale} | MISS: ${cMiss})`
       : '  Edge Cache Hit Rate     : No X-Vinext-Cache / Cf-Cache-Status header seen',
     '==============================================================',
     '',
