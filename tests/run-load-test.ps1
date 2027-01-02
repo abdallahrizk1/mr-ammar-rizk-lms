@@ -8,6 +8,7 @@ param(
   [string]$AnonKey = "",
   [switch]$NoRpc,
   [switch]$DiscardBodies,
+  [switch]$RpcOnly,
   [string]$ReportPath = ""
 )
 
@@ -46,6 +47,12 @@ if ($DiscardBodies) {
   $env:DISCARD_BODIES = "1"
 } elseif (-not $env:DISCARD_BODIES) {
   Remove-Item Env:DISCARD_BODIES -ErrorAction SilentlyContinue
+}
+
+if ($RpcOnly) {
+  $env:RPC_ONLY = "1"
+} elseif (-not $env:RPC_ONLY) {
+  Remove-Item Env:RPC_ONLY -ErrorAction SilentlyContinue
 }
 
 if (-not $NoRpc -and $Phone -and $Password) {

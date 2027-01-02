@@ -202,10 +202,10 @@ input[type="range"][dir="ltr"],
   .lp-faq-q::-webkit-details-marker { display: none; }
   .lp-faq-q::after {
     content: ""; width: 0.45rem; height: 0.45rem; flex-shrink: 0;
-    border-inline-end: 2px solid currentColor; border-bottom: 2px solid currentColor;
-    opacity: 0.6; transform: translateY(-2px) rotate(45deg); transition: transform 0.2s;
+    border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+    opacity: 0.65; transform: translateY(-2px) rotate(45deg); transition: transform 0.2s;
   }
-  .lp-faq[open] .lp-faq-q::after { transform: translateY(2px) rotate(225deg); }
+  .lp-faq[open] > .lp-faq-q::after { transform: translateY(2px) rotate(225deg); }
   .lp-faq-a { @apply border-t border-slate-200/80 dark:border-teal-500/15 px-4 py-3.5 text-xs sm:text-sm text-slate-600 dark:text-teal-100/80 leading-relaxed; }
 
   .lp-footer { @apply border-t border-slate-200 bg-white dark:border-teal-500/20 dark:bg-[#040D0E] text-right transition-colors; }

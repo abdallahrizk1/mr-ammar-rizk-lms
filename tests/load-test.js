@@ -15,6 +15,7 @@ const TEST_PHONE = (__ENV.TEST_PHONE || '').replace(/\D/g, '');
 const TEST_PASSWORD = __ENV.TEST_PASSWORD || '';
 const MODE = (__ENV.MODE || 'smoke').toLowerCase();
 const DISCARD_BODIES = __ENV.DISCARD_BODIES === '1';
+const RPC_ONLY = __ENV.RPC_ONLY === '1';
 
 const STAGE_PROFILES = {
   smoke: [
@@ -82,40 +83,66 @@ export function setup() {
   }
 
   const body = authRes.json();
-  console.log('[OK] Authenticated test student once in setup() - running Pages + Supabase RPCs.');
-  return { accessToken: body && body.access_token ? body.access_token : null };
+  const accessToken = body && body.access_token ? body.access_token : null;
+  if (!accessToken) {
+    console.error('[WARN] Login response missing access_token; continuing with public pages only.');
+    return { accessToken: null };
+  }
+
+  // Bind active single-student session so assert_active_student_session() permits get_student_dashboard_data
+  const claimRes = http.post(
+    `${SUPABASE_URL}/rest/v1/rpc/claim_student_active_session`,
+    '{}',
+    {
+      headers: {
+        apikey: SUPABASE_ANON_KEY,
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      responseType: 'text',
+      tags: { endpoint: 'setup:claim_session' },
+    }
+  );
+  if (claimRes.status !== 200) {
+    console.error(`[WARN] claim_student_active_session returned HTTP ${claimRes.status}: ${claimRes.body}`);
+  } else {
+    console.log('[OK] Authenticated & claimed active student session in setup().');
+  }
+  return { accessToken };
 }
 
 export default function (data) {
-  group('Public Pages', () => {
-    const pages = ['/', '/courses', '/login', '/help'];
-    const path = pages[Math.floor(Math.random() * pages.length)];
+  if (!RPC_ONLY) {
+    group('Public Pages', () => {
+      const pages = ['/', '/courses', '/login', '/help'];
+      const path = pages[Math.floor(Math.random() * pages.length)];
 
-    const res = http.get(`${BASE_URL}${path}`, {
-      tags: { endpoint: path },
-      redirects: 2,
+      const res = http.get(`${BASE_URL}${path}`, {
+        tags: { endpoint: path },
+        redirects: 2,
+      });
+
+      pageLatency.add(res.timings.duration);
+      if (res.status === 429) rateLimitedCount.add(1);
+      if (res.status >= 500) serverErrorCount.add(1);
+
+      const cacheHeader = (
+        res.headers['X-Vinext-Cache'] ||
+        res.headers['x-vinext-cache'] ||
+        res.headers['Cf-Cache-Status'] ||
+        res.headers['cf-cache-status'] ||
+        ''
+      ).toUpperCase();
+
+      if (cacheHeader) {
+        cacheHitRate.add(cacheHeader === 'HIT');
+      }
+
+      check(res, {
+        'page status is 200': (r) => r.status === 200,
+      });
     });
-
-    pageLatency.add(res.timings.duration);
-    if (res.status === 429) rateLimitedCount.add(1);
-    if (res.status >= 500) serverErrorCount.add(1);
-
-    const cacheHeader = (
-      res.headers['X-Vinext-Cache'] ||
-      res.headers['x-vinext-cache'] ||
-      res.headers['Cf-Cache-Status'] ||
-      res.headers['cf-cache-status'] ||
-      ''
-    ).toUpperCase();
-
-    if (cacheHeader) {
-      cacheHitRate.add(cacheHeader === 'HIT');
-    }
-
-    check(res, {
-      'page status is 200': (r) => r.status === 200,
-    });
-  });
+  }
 
   if (data && data.accessToken) {
     group('Student Supabase RPCs', () => {
@@ -163,17 +190,21 @@ export function handleSummary(data) {
   const estActiveLow = Math.round(rps * 5);
   const estActiveHigh = Math.round(rps * 12);
 
+  const waiting = data.metrics.http_req_waiting ? data.metrics.http_req_waiting.values : {};
   const lines = [
     '',
     '==============================================================',
-    `  LOAD TEST SUMMARY | MODE: ${MODE.toUpperCase()} | TARGET: ${BASE_URL}${DISCARD_BODIES ? ' | DISCARD_BODIES=1' : ''}`,
+    `  LOAD TEST SUMMARY | MODE: ${MODE.toUpperCase()} | TARGET: ${RPC_ONLY ? SUPABASE_URL : BASE_URL}${DISCARD_BODIES ? ' | DISCARD_BODIES=1' : ''}${RPC_ONLY ? ' | RPC_ONLY=1' : ''}`,
     '==============================================================',
     `  Max Concurrent VUs      : ${vusMax}`,
     `  Total Requests          : ${reqs.count || 0}`,
     `  Throughput (RPS)        : ${fmt(rps, 2)} req/s`,
     `  Est. Active Students    : ~${estActiveLow} - ${estActiveHigh} browsing concurrently`,
     `  Error Rate              : ${fmt(failPct, 2)}% (429: ${r429} | 5xx: ${r5xx})`,
-    `  Pages Latency (avg/p95) : ${fmt(page.avg)}ms / ${fmt(page['p(95)'])}ms (max: ${fmt(page.max)}ms)`,
+    `  Server TTFB (med/avg/p95): ${fmt(waiting.med)}ms / ${fmt(waiting.avg)}ms / ${fmt(waiting['p(95)'])}ms`,
+    page.max > 0
+      ? `  Pages Latency (avg/p95) : ${fmt(page.avg)}ms / ${fmt(page['p(95)'])}ms (max: ${fmt(page.max)}ms)`
+      : '  Pages Latency           : Skipped (RPC_ONLY=1 run)',
     rpc.max > 0
       ? `  Supabase RPC (avg/p95)  : ${fmt(rpc.avg)}ms / ${fmt(rpc['p(95)'])}ms (max: ${fmt(rpc.max)}ms)`
       : '  Supabase RPC            : Skipped (public-pages-only run)',
